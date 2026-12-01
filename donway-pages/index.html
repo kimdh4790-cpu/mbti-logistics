@@ -25296,6 +25296,7 @@ var MENUS_SETTLE = [
   {s:'🤖 AI 정산', items:[
     {ic:'📊',l:'정산 현황',        p:'settle',           plan_key:'settle'},
     {ic:'📋',l:'정산 관리',        p:'settlements',      plan_key:'settle'},
+    {ic:'🧾',l:'월 정산표',        p:'settle_table',     plan_key:'settle'},
     {ic:'👤',l:'기사 관리',        p:'drivers',          plan_key:'settle'},
     {ic:'📝',l:'전자계약서',        p:'ext_contract',     plan_key:'free'},
     {ic:'📅',l:'달력',             p:'schedule',         plan_key:'any_paid'},
@@ -25381,6 +25382,7 @@ var MENUS_FULL = [
   {s:'🤖 AI 정산', items:[
     {ic:'📊',l:'정산 현황',        p:'settle',           plan_key:'settle'},
     {ic:'📋',l:'정산 관리',        p:'settlements',      plan_key:'settle'},
+    {ic:'🧾',l:'월 정산표',        p:'settle_table',     plan_key:'settle'},
     {ic:'👤',l:'기사 관리',        p:'drivers',          plan_key:'free'},
     {ic:'📝',l:'전자계약서',    p:'contract',         plan_key:'settle'},
     {ic:'📅',l:'달력',             p:'schedule',         plan_key:'free'},
@@ -26120,6 +26122,7 @@ var MENUS_MANAGER = [
   {s:'📊 정산', items:[
     {ic:'📊',l:'정산 현황',p:'settle',plan_key:'settle'},
     {ic:'📋',l:'정산 관리',p:'settlements',plan_key:'settle'},
+    {ic:'🧾',l:'월 정산표',p:'settle_table',plan_key:'settle'},
     {ic:'👤',l:'기사 관리',p:'drivers',plan_key:'settle'},
   ]},
 ];
@@ -27279,7 +27282,7 @@ work_settings:pageWorkSettings,
 monthly_stats:pageMonthlyStats,
 message:pageMessage,
 customer:pageCustomer,
-delivery_settle:pageDeliverySettle,delivery_input:pageDeliveryInput,delivery_admin:pageDeliveryDriverAdmin,delivery_drivers:pageDeliveryDrivers,settlements:pageSettlements,drivers:pageDrivers,prices:pagePrices,stats:pageStats,delivery_stats:pageDeliveryStats2,sa_events:pageSaEvents,dispatch_history:pageDispatchHistory,chat:pageChat,contract:pageContract,my_settle:pageMySettle,my_statements:pageMyStatements,home:pageHome,subscription:pageSubscription,schedule:pageSchedule};
+delivery_settle:pageDeliverySettle,delivery_input:pageDeliveryInput,delivery_admin:pageDeliveryDriverAdmin,delivery_drivers:pageDeliveryDrivers,settlements:pageSettlements,settle_table:pageSettleTable,drivers:pageDrivers,prices:pagePrices,stats:pageStats,delivery_stats:pageDeliveryStats2,sa_events:pageSaEvents,dispatch_history:pageDispatchHistory,chat:pageChat,contract:pageContract,my_settle:pageMySettle,my_statements:pageMyStatements,home:pageHome,subscription:pageSubscription,schedule:pageSchedule};
   var cd=window._cachedCompanyDoc||{};
   var planGate={
     
@@ -35902,6 +35905,154 @@ function _statRenderDelivery(){
     html+='</tbody></table></div></div>';
     sc.innerHTML=html;
   }).catch(function(e){sc.innerHTML='<div class="empty">오류: '+e.message+'</div>';});
+}
+
+// ══ AI정산 월 정산표 (읽기 전용, 2026-12-01) ══
+//  ※ AI정산 계산·저장 코드는 건드리지 않음. settlements를 읽어서 보여주기만 함.
+//  · 캠프별로 기사 이름 옆에 총수익, 그 아래 실지급 (엠비티아이 정산표 양식)
+//  · 금액은 '정산 관리' 목록과 같은 기준: 총수익 = totalAmt||vatIncome||calcNet, 실지급 = net||calcNet
+var _STB_CAMP_ORDER=['부산1','부산2','부산3','대구2','진주M'];
+// 정산표 엑셀 양식에 있던 순서 (목록에 있는 이름은 이 순서로, 나머지는 가나다순 뒤에)
+var _STB_NAME_ORDER=['백겸재','신승보','김영범','박종혁','백창민','김동환','윤병인','이도원',
+  '김기현B','김기현','김성운','김강혁','조돌수',
+  '김준표','구자경','정우찬','김창남','황제우','장형욱','신종규',
+  '노병근','이찬혁','최성찬','박성철',
+  '강원삼','조수웅','천승진','정대찬','정원국','이정민','이종훈','강현호','하진구','송철민','손홍주','하현호','고병조','정민욱'];
+function _stbDefaultMonth(){
+  var d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+}
+function pageSettleTable(){
+  if(!isSuperAdmin()&&!_isPlanAllowedNow('settlements')){_renderPaywall('settlements');return;}
+  document.getElementById('page-title').textContent='월 정산표';
+  var tr=document.getElementById('topbar-right');tr.innerHTML='';
+  var c=document.getElementById('content');
+  if(!_db||!_CU){c.innerHTML='<div class="empty"><div class="empty-icon">🔐</div>로그인 후 이용하세요</div>';return;}
+  var ym=window._stbMonth||_stbDefaultMonth();
+  c.innerHTML='<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+    +'<span style="font-weight:700">📊 AI정산 월 정산표</span>'
+    +'<input type="month" id="stb-month" value="'+ym+'" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:13px" onchange="window._stbMonth=this.value;_stbLoad()">'
+    +'<button class="btn btn-sm" onclick="_stbExcel()">📥 엑셀 저장</button>'
+    +'<span style="font-size:11px;color:var(--text3)">보기 전용 · 정산 관리 금액을 그대로 보여줍니다</span>'
+    +'</div></div><div id="stb-body"><div class="loading">로딩 중...</div></div>';
+  _stbLoad();
+}
+function _stbLoad(){
+  var body=document.getElementById('stb-body');if(!body)return;
+  var inp=document.getElementById('stb-month');
+  var ym=(inp&&inp.value)||_stbDefaultMonth();
+  window._stbMonth=ym;
+  body.innerHTML='<div class="loading">로딩 중...</div>';
+  var did=_CU.dealerId||_CU.companyId;
+  var go=function(){
+    Promise.all([
+      _db.collection('settlements').where('dealerId','==',did).where('month','==',ym).get(),
+      _db.collection('settlements').where('dealerId','==',did).where('ym','==',ym).get()
+    ]).then(function(rs){
+      var seen={},rows=[];
+      rs.forEach(function(snap){snap.forEach(function(d){
+        if(seen[d.id])return;seen[d.id]=1;
+        rows.push(Object.assign({id:d.id},d.data()));
+      });});
+      window._stbData={ym:ym,groups:_stbGroup(rows)};
+      _stbRender();
+    }).catch(function(e){body.innerHTML='<div class="empty">⚠️ '+esc(e.message)+'</div>';});
+  };
+  if(Object.keys(_routeCampMap||{}).length)go();else _loadRouteCampMap(go);
+}
+function _stbGroup(rows){
+  var groups={};
+  rows.forEach(function(x){
+    if(x._driverOnly)return;
+    var r={};try{r=calcNet(x)||{};}catch(e){}
+    var name=x.driver||x.name||'';
+    if(!name&&x.userId&&window._drvCache){
+      var f=(window._drvCache||[]).find(function(d){return d.userId===x.userId||d.driverId===x.userId||d.coupangId===x.userId;});
+      if(f)name=f.name||'';
+    }
+    var camp=(_getSettleCamp(x)||'기타').replace('캠프','').trim()||'기타';
+    if(!groups[camp])groups[camp]=[];
+    groups[camp].push({
+      name:name||x.userId||'(이름없음)',
+      income:x.totalAmt||x.vatIncome||r.totalAmt||r.income||0,
+      net:x.net||r.net||0
+    });
+  });
+  Object.keys(groups).forEach(function(k){
+    groups[k].sort(function(a,b){
+      var ia=_STB_NAME_ORDER.indexOf(a.name),ib=_STB_NAME_ORDER.indexOf(b.name);
+      if(ia<0)ia=9999;if(ib<0)ib=9999;
+      return ia!==ib?ia-ib:a.name.localeCompare(b.name,'ko');
+    });
+  });
+  return groups;
+}
+function _stbCampKeys(groups){
+  var keys=_STB_CAMP_ORDER.filter(function(k){return groups[k];});
+  Object.keys(groups).sort().forEach(function(k){if(keys.indexOf(k)<0)keys.push(k);});
+  return keys;
+}
+function _stbRender(){
+  var body=document.getElementById('stb-body');var D=window._stbData;
+  if(!body||!D)return;
+  var keys=_stbCampKeys(D.groups);
+  var mm=parseInt(D.ym.slice(5),10);
+  if(!keys.length){body.innerHTML='<div class="empty"><div class="empty-icon">📋</div>'+mm+'월 정산 데이터가 없습니다.<br><small>정산 관리에서 엑셀을 먼저 올려주세요.</small></div>';return;}
+  var gInc=0,gNet=0,gCnt=0;
+  var cards=keys.map(function(k){
+    var list=D.groups[k];
+    var tInc=0,tNet=0;
+    var rows=list.map(function(p){
+      tInc+=p.income;tNet+=p.net;
+      return '<tr><td rowspan="2" style="padding:6px 8px;border-bottom:1px solid var(--border);font-weight:700;white-space:nowrap">'+esc(p.name)+'</td>'
+        +'<td style="padding:4px 6px;font-size:11px;color:var(--text3)">총수익</td>'
+        +'<td style="padding:4px 8px;text-align:right">'+fmt(p.income)+'</td></tr>'
+        +'<tr><td style="padding:4px 6px;font-size:11px;color:var(--text3);border-bottom:1px solid var(--border)">실지급</td>'
+        +'<td style="padding:4px 8px;text-align:right;font-weight:700;color:var(--purple);border-bottom:1px solid var(--border)">'+fmt(p.net)+'</td></tr>';
+    }).join('');
+    gInc+=tInc;gNet+=tNet;gCnt+=list.length;
+    return '<div class="card" style="flex:1 1 230px;min-width:230px;max-width:100%;padding:0;overflow:hidden">'
+      +'<div style="padding:8px 10px;background:var(--bg3);font-weight:800">'+esc(k)+' <span style="font-weight:400;color:var(--text3)">('+list.length+'명)</span></div>'
+      +'<table style="width:100%;border-collapse:collapse;font-size:13px"><tbody>'+rows+'</tbody>'
+      +'<tfoot><tr style="background:var(--bg3)"><td rowspan="2" style="padding:6px 8px;font-weight:800">합계</td><td style="padding:4px 6px;font-size:11px">총수익</td><td style="padding:4px 8px;text-align:right;font-weight:700">'+fmt(tInc)+'</td></tr>'
+      +'<tr style="background:var(--bg3)"><td style="padding:4px 6px;font-size:11px">실지급</td><td style="padding:4px 8px;text-align:right;font-weight:800;color:var(--purple)">'+fmt(tNet)+'</td></tr></tfoot>'
+      +'</table></div>';
+  }).join('');
+  body.innerHTML='<div class="card" style="margin-bottom:12px;display:flex;gap:16px;flex-wrap:wrap;font-size:13px">'
+    +'<span><b>'+D.ym.slice(0,4)+'년 '+mm+'월</b> · '+gCnt+'명</span>'
+    +'<span>총수익 합계 <b>₩'+fmt(gInc)+'</b></span>'
+    +'<span>실지급 합계 <b style="color:var(--purple)">₩'+fmt(gNet)+'</b></span></div>'
+    +'<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">'+cards+'</div>';
+}
+function _stbExcel(){
+  var D=window._stbData;
+  if(!D||typeof XLSX==='undefined'){toast('❌ 데이터가 없습니다');return;}
+  var keys=_stbCampKeys(D.groups);
+  if(!keys.length){toast('ℹ️ 저장할 데이터가 없습니다');return;}
+  var mm=parseInt(D.ym.slice(5),10);
+  var comp=(window._cachedCompanyDoc&&window._cachedCompanyDoc.companyName)||'';
+  // 엑셀 양식: 캠프마다 [이름|구분|금액] 3칸 + 빈칸 1칸, 이름 줄에 총수익, 아래 줄에 실지급
+  var maxN=0;keys.forEach(function(k){maxN=Math.max(maxN,D.groups[k].length);});
+  var aoa=[[(comp?comp+' ':'')+D.ym.slice(0,4)+'년 '+mm+'월 정산표'],[],[]];
+  keys.forEach(function(k){aoa[1].push(k+'('+D.groups[k].length+'명)','','','');aoa[2].push('이름','구분','금액','');});
+  for(var i=0;i<maxN;i++){
+    var r1=[],r2=[];
+    keys.forEach(function(k){
+      var p=D.groups[k][i];
+      if(p){r1.push(p.name,'총수익',Math.round(p.income),'');r2.push('','실지급',Math.round(p.net),'');}
+      else{r1.push('','','','');r2.push('','','','');}
+    });
+    aoa.push(r1,r2);
+  }
+  var t1=[],t2=[];
+  keys.forEach(function(k){
+    var si=0,sn=0;D.groups[k].forEach(function(p){si+=p.income;sn+=p.net;});
+    t1.push('합계','총수익',Math.round(si),'');t2.push('','실지급',Math.round(sn),'');
+  });
+  aoa.push(t1,t2);
+  var ws=XLSX.utils.aoa_to_sheet(aoa);
+  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'정산표');
+  XLSX.writeFile(wb,(comp?comp+'_':'')+D.ym+'_정산표.xlsx');
 }
 
 // ══ 통합 순수익 (AI정산 + 배달대행) ══
