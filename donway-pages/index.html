@@ -13984,14 +13984,16 @@ function _dwYmShift(ym,n){var y=+ym.slice(0,4),m=+ym.slice(5,7)-1+n;var d=new Da
 //   산재 0.88%(퀵서비스 17‰ + 출퇴근 0.6‰ = 17.6‰의 절반). 2026 요율은 2025 수준 유지(고용노동부 2025-12-31 보도)
 var _DW_EATS_DEFAULT={
   mode:'eats',
-  tiers:[{min:1,rate:2400},{min:200,rate:3600},{min:250,rate:4000},{min:300,rate:4300}],
   taxType:'33', taxRate:0.033, dedRate:0.058, // 원천징수 3.3% · 고용 0.8% · 산재 0.88% 세 항목 (사용자 2026-11-23, 통합 5.8% 폐지)
   empRate:0.008, indRate:0.0088,
   bkType:'won', bkVal:0, // 세무 기장비: 기본 0원(안 뗌), 설정에서 건당 금액(예: 200원) 또는 세전 %. 수수료 명목 아님 (사용자 2026-11-23)
   vatIncl:true, // 업로드 금액(일자별 '총 정산금액')이 부가세 포함 → 마진은 ÷1.1 공급가 기준 (대리점=사업자, 기사=미사업자 3.3%)
   weekStart:3, // 주 시작 요일 0=일 … 3=수 … 6=토 (쿠팡이츠 엑셀 주차: 수~화)
-  // 단가 적용 방식 (대리점마다 다름, 사용자 2026-11-26): prog=구간별 나눠 계산(누진), flat=도달 구간 단가를 1건부터 전체 적용(배민 방식)
-  tierMode:'prog',
+  // 2026-12-03: 단가 구간(tiers·tierMode) 방식 완전 제거 → 아래 마진 방식으로 교체 (예전 저장값의 tiers는 무시)
+  // 마진 방식 (사용자 2026-12-03): 기사 세전 = 쿠팡 지급(부가세 제외) − 회사 마진 + 기준 초과 추가지급
+  //  marginType 'pct' = 쿠팡 지급의 marginVal %, 'won' = 건당 marginVal원. 대리점이 둘 중 하나 선택
+  //  overMin건 초과분 × overAmt원은 기사 세전에 더하고 회사 마진에서 뺌 (주 단위, 이벤트와 별도)
+  marginType:'pct', marginVal:9, overMin:150, overAmt:1700, // overMin=150 → 151건째부터 (사용자 확정: max(0, 건수−150) × 1,700, 대리점 부담)
   // 이벤트(대리점이 정해서 기사에게 추가 지급, 사용자 2026-11-26): 세전에 더해 공제하고, 회사마진에서 빠짐
   //  per: 주간 from건부터 건당 amt원 추가 / week: 주 days일 이상 출근 + min건 이상이면 amt원 / manual: 대리점이 달성 횟수 입력 × amt원 (친구 초대 등)
   events:[], evAcc:0 // evAcc: 이벤트 적용 수락률(% 이상, 0=조건 없음). 수락률 = 건수 ÷ (건수 + 거절)
@@ -14004,11 +14006,11 @@ function _dwEatsCfg(){
   var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG&&_COMPANY_CFG.dwEatsCfg)||{};
   var d=_DW_EATS_DEFAULT, o={};
   Object.keys(d).forEach(function(k){o[k]=(c[k]!==undefined&&c[k]!==null)?c[k]:d[k];});
-  if(!o.tiers||!o.tiers.length) o.tiers=d.tiers.slice();
   // 2026-11-23: 통합 5.8%를 없애고 세 항목으로. 통합 모드(또는 그 이전 저장값)는 3.3% + 고용 0.8% + 산재 0.88%로 전환
   if(!c.dedV||o.taxType==='all'){o.taxType='33';o.empRate=d.empRate;o.indRate=d.indRate;}
   o.bkType=o.bkType==='pct'?'pct':'won';o.bkVal=Math.max(0,+o.bkVal||0);
-  o.tierMode=o.tierMode==='flat'?'flat':'prog';
+  o.marginType=o.marginType==='won'?'won':'pct';o.marginVal=Math.max(0,+o.marginVal||0);
+  o.overMin=Math.max(0,Math.floor(+o.overMin||0));o.overAmt=Math.max(0,Math.round(+o.overAmt||0));
   o.events=(Array.isArray(o.events)?o.events:[]).filter(function(e){return e&&_DW_EV_TYPES[e.type];});
   o.evAcc=Math.max(0,Math.min(100,+o.evAcc||0));
   o.taxRate=o.taxType==='0'?0:(o.taxType==='33'?0.033:(+o.taxRate||0));
@@ -14019,33 +14021,6 @@ function _dwDedRate(){try{var c=_dwEatsCfg();return c.taxType==='all'?c.dedRate:
 // 세무 기장비 (쿠팡이츠): 건당 금액 × 건수 또는 세전의 %
 function _dwBk(cfg,gross,orders){cfg=cfg||{};var v=+cfg.bkVal||0;return cfg.bkType==='pct'?Math.round((gross||0)*v/100):Math.round((orders||0)*v);}
 function _dwBkLabel(cfg){cfg=cfg||{};return cfg.bkType==='pct'?(+cfg.bkVal||0)+'%':'건당 '+(+cfg.bkVal||0).toLocaleString()+'원';}
-function _dwEatsSortedTiers(tiers){
-  return (tiers||[]).filter(function(t){return +t.min>0;}).map(function(t){return {min:+t.min,rate:+t.rate||0};}).sort(function(a,b){return a.min-b.min;});
-}
-function _dwEatsBreakdown(count, tiers, mode){
-  count=Math.max(0,Math.floor(+count||0));
-  var s=_dwEatsSortedTiers(tiers), out=[];
-  if(mode==='flat'){ // 도달 구간 단가를 1건부터 전체 적용
-    if(!count||!s.length)return out;
-    var rt=_dwEatsTopRate(count,tiers);
-    return [{start:1,end:count,rate:rt,count:count,pay:count*rt,flat:true}];
-  }
-  for(var i=0;i<s.length;i++){
-    var start=s[i].min, end=i+1<s.length?s[i+1].min-1:Infinity;
-    if(count<start)break;
-    var n=Math.min(count,end)-start+1;
-    if(n>0) out.push({start:start,end:end,rate:s[i].rate,count:n,pay:n*s[i].rate});
-  }
-  return out;
-}
-function _dwEatsGross(count, tiers, mode){
-  return _dwEatsBreakdown(count,tiers,mode).reduce(function(a,b){return a+b.pay;},0);
-}
-function _dwEatsTopRate(count, tiers){
-  var s=_dwEatsSortedTiers(tiers), r=s.length?s[0].rate:0;
-  s.forEach(function(t){if(count>=t.min)r=t.rate;});
-  return r;
-}
 // 'YYYY-MM-DD' → 그 날짜가 속한 주의 시작일 'YYYY-MM-DD' (ws=시작 요일, 기본 수)
 function _dwEatsWeekKey(ds, ws){
   var p=String(ds||'').slice(0,10).split('-');
@@ -14068,9 +14043,19 @@ function _dwEatsMonthDays(curDays, adjRecords, ym, ws){
   Object.keys(adjRecords||{}).forEach(function(dt){if(!map[dt]){var r=adjRecords[dt];map[dt]={date:dt,orders:Math.round(r.orders||0),amount:Math.round(r.amount||0),rejected:Math.round(r.rejected||0),cancelled:Math.round(r.cancelled||0)};}});
   return Object.keys(map).sort().map(function(k){return map[k];}).filter(function(d){return _dwEatsWeekMonth(d.date, ws)===ym;});
 }
-// 기사 1명 계산. days=[{date,orders,amount}], coupang=엑셀 정산금액 합
+// 마진 방식 표시: '9%' 또는 '건당 350원'
+function _dwMarginLabel(cfg){cfg=cfg||{};var v=+cfg.marginVal||0;return cfg.marginType==='won'?'건당 '+Math.round(v).toLocaleString()+'원':(Math.round(v*100)/100)+'%';}
+function _dwOverLabel(cfg){cfg=cfg||{};return '주 '+((+cfg.overMin||0)+1)+'건째부터 건당 '+Math.round(+cfg.overAmt||0).toLocaleString()+'원';}
+// 주차 계산 줄 글자 (새 방식은 label, 예전 기록은 '건수 × 단가')
+function _dwBdTxt(b){return b.label?b.label:(b.count+'건 × '+Math.round(+b.rate||0).toLocaleString()+'원');}
+// 기사 1명 계산 (마진 방식, 사용자 2026-12-03)
+//  주마다: 회사 마진 = 쿠팡 지급(부가세 제외) × % 또는 건수 × 건당 원
+//          기사 기본 = 쿠팡 지급 − 회사 마진, 추가지급 = max(0, 건수 − overMin) × overAmt
+//  기사 세전 = 기본 + 추가지급 + 이벤트 / 회사 마진(최종) = 마진 − 추가지급 − 이벤트
+//  days=[{date,orders,amount}], coupang=엑셀 정산금액 합(부가세 포함), coupangEx=부가세 제외 쿠팡 지급,
+//  opts.weekCp={주시작일:그 주 쿠팡 지급(부가세 제외)} — 없는 주는 남은 금액을 건수 비율로 나눔
 function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
-  var byWeek={}, wRej={}, wDays={}, noDate=0, mode=cfg.tierMode;
+  var byWeek={}, wRej={}, wDays={}, noDate=0;
   (days||[]).forEach(function(d){
     var wk=_dwEatsWeekKey(d.date, cfg.weekStart);
     if(!wk){noDate+=(+d.orders||0);return;}
@@ -14081,23 +14066,37 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
   var sumDays=Object.keys(byWeek).reduce(function(s,k){return s+byWeek[k];},0)+noDate;
   // 날짜 정보가 없는 건수는 별도 주차로 계산
   if(totalOrders>sumDays) noDate+=totalOrders-sumDays;
+  var cpEx=(coupangEx!=null)?Math.round(coupangEx):Math.round((coupang||0)/(cfg.vatIncl===false?1:1.1));
+  var wcp=(opts&&opts.weekCp)||{};
   var weeks=Object.keys(byWeek).sort().map(function(wk){
     var e=new Date(wk+'T00:00:00Z');e.setUTCDate(e.getUTCDate()+6);
-    var bd=_dwEatsBreakdown(byWeek[wk],cfg.tiers,mode);
-    return {week:wk,weekEnd:e.toISOString().slice(0,10),count:byWeek[wk],rej:wRej[wk]||0,workDays:wDays[wk]||0,breakdown:bd,gross:bd.reduce(function(a,b){return a+b.pay;},0),topRate:_dwEatsTopRate(byWeek[wk],cfg.tiers)};
+    return {week:wk,weekEnd:e.toISOString().slice(0,10),count:byWeek[wk],rej:wRej[wk]||0,workDays:wDays[wk]||0,cp:wcp[wk]!=null?Math.round(+wcp[wk]||0):null};
   });
-  if(noDate>0){var bd0=_dwEatsBreakdown(noDate,cfg.tiers,mode);weeks.push({week:'',weekEnd:'',count:noDate,breakdown:bd0,gross:bd0.reduce(function(a,b){return a+b.pay;},0),topRate:_dwEatsTopRate(noDate,cfg.tiers)});}
-  var base=weeks.reduce(function(s,w){return s+w.gross;},0);
+  if(noDate>0)weeks.push({week:'',weekEnd:'',count:noDate,rej:0,workDays:0,cp:null});
+  // 주별 쿠팡 지급이 없는 주: 남은 금액을 건수 비율로 나눔 (마지막 주가 끝전 흡수)
+  var known=weeks.reduce(function(s,w){return s+(w.cp!=null?w.cp:0);},0), rest=Math.max(0,cpEx-known);
+  var unk=weeks.filter(function(w){return w.cp==null;}), unkN=unk.reduce(function(s,w){return s+w.count;},0), left=rest;
+  unk.forEach(function(w,i){w.cp=i===unk.length-1?left:Math.round(unkN?rest*w.count/unkN:rest/unk.length);left-=w.cp;});
+  var mv=+cfg.marginVal||0, oMin=Math.max(0,+cfg.overMin||0), oAmt=Math.max(0,+cfg.overAmt||0), W=function(n){return Math.round(+n||0).toLocaleString();};
+  weeks.forEach(function(w){
+    w.margin=cfg.marginType==='won'?Math.round(w.count*mv):Math.round(w.cp*mv/100);
+    w.basePay=w.cp-w.margin;
+    w.over=Math.max(0,w.count-oMin);w.overPay=w.over*oAmt;
+    w.gross=w.basePay+w.overPay;
+    w.breakdown=[{kind:'base',label:'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
+    if(w.over>0)w.breakdown.push({kind:'over',label:(oMin+1)+'건째부터 '+w.over+'건 × '+W(oAmt)+'원',count:w.over,rate:oAmt,pay:w.overPay});
+    w.topRate=0;
+  });
+  var base=weeks.reduce(function(s,w){return s+w.basePay;},0), over=weeks.reduce(function(s,w){return s+w.overPay;},0), margin=weeks.reduce(function(s,w){return s+w.margin;},0);
   var evr=_dwEatsEvents(weeks,cfg,(opts&&opts.manual)||{});
-  var gross=base+evr.total;
+  var gross=base+over+evr.total;
   var tax=Math.round(gross*cfg.taxRate);
   var incomeTax=(cfg.taxType!=='all'&&cfg.taxRate>0)?Math.round(gross*cfg.taxRate*(3/3.3)):0;
   var emp=Math.round(gross*cfg.empRate), ind=Math.round(gross*cfg.indRate);
   var deduct=tax+emp+ind, bk=_dwBk(cfg,gross,totalOrders);
-  var cpEx=(coupangEx!=null)?Math.round(coupangEx):Math.round((coupang||0)/(cfg.vatIncl===false?1:1.1));
   return {gross:gross,tax:tax,incomeTax:incomeTax,localTax:tax-incomeTax,emp:emp,ind:ind,deduct:deduct,bk:bk,net:gross-deduct-bk,
-          coupang:cpEx,coupangIncl:Math.round(coupang||0),company:cpEx-gross,weeks:weeks,base:base,ev:evr.total,evItems:evr.items,
-          topRate:weeks.reduce(function(m,w){return Math.max(m,w.topRate);},0)};
+          coupang:cpEx,coupangIncl:Math.round(coupang||0),margin:margin,over:over,company:margin-over-evr.total,weeks:weeks,base:base,ev:evr.total,evItems:evr.items,
+          topRate:0};
 }
 // 이벤트 측정: 주별(per·week)은 그 주 건수·출근일·수락률로, manual은 대리점이 넣은 달성 횟수로 계산
 //  반환 items=[{id,name,type,week,weekEnd,ok,amt,note,hint}] — ok=false여도 진행 상황(note·hint)을 보여 줌
@@ -14143,25 +14142,25 @@ function _dwEvLabel(e){
   if(e.type==='week')return '주 '+(+e.days||0)+'일 출근 + '+(+e.min||0)+'건 이상 '+W(e.amt)+'원';
   return (e.name||'직접 입력')+' 1회 '+W(e.amt)+'원';
 }
-function _dwModeLabel(m){return m==='flat'?'도달 단가 전체 적용':'구간별 누진';}
 // 기사 카드 '상세내역' (탭하면 펼침): 주차별 달성률·구간 계산, 세금, 회사 마진 분석(쿠팡 지급 구성)
 function _dwEatsDetailHtml(r, cfg){
   var W=function(n){return Math.round(n||0).toLocaleString()+'원';};
-  var tiers=_dwEatsSortedTiers(cfg.tiers), topMin=tiers.length?tiers[tiers.length-1].min:0, topRate=tiers.length?tiers[tiers.length-1].rate:0;
+  var topMin=Math.max(0,+cfg.overMin||0), oAmt=Math.round(+cfg.overAmt||0);
   var row=function(l,v,st){return '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;'+(st||'')+'"><span>'+l+'</span><span style="white-space:nowrap">'+v+'</span></div>';};
   var h='';
   (r.weeks||[]).forEach(function(w){
     var pct=topMin?Math.round(w.count/topMin*1000)/10:0;
     h+='<div style="padding:10px 0;border-bottom:1px solid var(--border)">'
-      +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:6px"><span>'+(w.week?esc(w.week.slice(5))+' ~ '+esc(w.weekEnd.slice(5)):'날짜 미상')+'</span><span style="color:#6d28d9">달성률 '+pct+'%</span></div>'
-      +'<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3)"><span>달성기준 '+topMin+'건 · '+topRate.toLocaleString()+'원/건</span><span style="color:#6d28d9;font-weight:700">'+w.count+'건 / '+topMin+'건</span></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:6px"><span>'+(w.week?esc(w.week.slice(5))+' ~ '+esc(w.weekEnd.slice(5)):'날짜 미상')+'</span><span style="color:#6d28d9">'+(w.count>topMin?'추가지급 '+(w.count-topMin)+'건':'추가지급까지 '+(topMin-w.count+1)+'건')+'</span></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3)"><span>추가지급 '+(topMin+1)+'건째부터 · 건당 '+oAmt.toLocaleString()+'원</span><span style="color:#6d28d9;font-weight:700">'+w.count+'건 / '+(topMin+1)+'건</span></div>'
       +'<div style="height:8px;background:var(--bg3);border-radius:99px;margin:6px 0 8px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,pct)+'%;background:#6d28d9;border-radius:99px"></div></div>'
-      +w.breakdown.map(function(b){return row(b.start+(b.end===Infinity?'건+':'~'+b.end+'건')+' × '+b.rate.toLocaleString()+'원 ('+b.count+'건)',W(b.pay),'font-size:12px');}).join('')
+      +(w.margin!=null?row('회사 마진 ('+_dwMarginLabel(cfg)+')','<span style="color:#b45309">'+W(w.margin)+'</span>','font-size:12px;color:var(--text3)'):'')
+      +w.breakdown.map(function(b){return row(_dwBdTxt(b)+(b.label?'':' ('+b.count+'건)'),W(b.pay),'font-size:12px');}).join('')
       +row('주 세전',W(w.gross),'font-size:12px;font-weight:800;border-top:1px dashed var(--border);margin-top:4px;padding-top:6px')
     +'</div>';
   });
   h+='<div style="padding:10px 0;border-bottom:1px solid var(--border);font-size:12px">'
-    +(r.ev?row('단가 지급',W(r.base))+(r.evItems||[]).filter(function(x){return x.ok;}).map(function(x){return row('이벤트 · '+esc(x.name)+(x.week?' ('+esc(x.week.slice(5))+'~)':''),'<span style="color:#059669">+'+W(x.amt)+'</span>');}).join(''):'')
+    +(r.ev||r.over?row('기본 지급 (쿠팡 지급 − 마진)',W(r.base))+(r.over?row(_dwOverLabel(cfg)+' 추가지급','<span style="color:#059669">+'+W(r.over)+'</span>'):'')+(r.evItems||[]).filter(function(x){return x.ok;}).map(function(x){return row('이벤트 · '+esc(x.name)+(x.week?' ('+esc(x.week.slice(5))+'~)':''),'<span style="color:#059669">+'+W(x.amt)+'</span>');}).join(''):'')
     +row('세전 합계',W(r.preTax),'font-weight:800')
     +(cfg.taxType==='all'?row('원천징수·공과금 ('+_dwPct(cfg.dedRate)+')','<span style="color:#dc2626">−'+W(r.tax33)+'</span>'):
      (r.tax33?row('원천징수 ('+_dwPct(cfg.taxRate)+')','<span style="color:#dc2626">−'+W(r.tax33)+'</span>'):'')
@@ -14183,8 +14182,9 @@ function _dwEatsDetailHtml(r, cfg){
   });
   if(!hasDet)h+='<div style="font-size:11px;color:var(--text3);margin-bottom:6px">쿠팡 지급 구성은 엑셀을 다시 올리면 표시됩니다 (종합 시트)</div>';
   h+=row('쿠팡 총지급 (라이더별 실지급액)',W(r.coupang),'font-weight:800;border-top:1px solid var(--border);margin-top:6px;padding-top:8px')
-    +row('기사 지급 (세전'+(r.ev?', 이벤트 포함':'')+')','−'+W(r.preTax),'color:var(--text3)')
-    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:10px 12px;border-radius:10px;background:'+((r.company||0)>=0?'rgba(201,168,76,.15)':'rgba(220,38,38,.1)')+';font-weight:900"><span>회사 마진 (쿠팡 − 기사 세전)</span><span style="color:'+((r.company||0)>=0?'#b45309':'#dc2626')+'">'+((r.company||0)>=0?'+':'−')+W(Math.abs(r.company||0))+'</span></div>'
+    +(r.margin!=null?row('회사 마진 ('+_dwMarginLabel(cfg)+')',W(r.margin),'color:var(--text3)')+(r.over?row(_dwOverLabel(cfg)+' 추가지급','−'+W(r.over),'color:var(--text3)'):'')+(r.ev?row('이벤트 지급','−'+W(r.ev),'color:var(--text3)'):'')
+      :row('기사 지급 (세전'+(r.ev?', 이벤트 포함':'')+')','−'+W(r.preTax),'color:var(--text3)'))
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:10px 12px;border-radius:10px;background:'+((r.company||0)>=0?'rgba(201,168,76,.15)':'rgba(220,38,38,.1)')+';font-weight:900"><span>회사 마진 (마진 − 추가지급'+(r.ev?' − 이벤트':'')+')</span><span style="color:'+((r.company||0)>=0?'#b45309':'#dc2626')+'">'+((r.company||0)>=0?'+':'−')+W(Math.abs(r.company||0))+'</span></div>'
   +'</div>';
   return '<div style="border-bottom:1px solid var(--border)">'
     +'<button type="button" onclick="var b=this.nextElementSibling,o=b.style.display===\'none\';b.style.display=o?\'block\':\'none\';this.querySelector(\'.dw-chev\').style.transform=o?\'rotate(180deg)\':\'\';" style="width:100%;min-height:44px;padding:0 12px;background:none;border:none;display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-size:12px;font-weight:800;color:#6d28d9">상세내역 보기<svg class="dw-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .2s"><path d="m6 9 6 6 6-6"/></svg></button>'
@@ -14198,10 +14198,6 @@ window._dwEatsSettings=function(){
   var cfg=_dwEatsCfg();
   var old=document.getElementById('dw-eats-set');if(old)old.remove();
   var inp='style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:13px"';
-  function tierRow(t){return '<div class="dw-tier-row" style="display:grid;grid-template-columns:1fr 1fr 44px;gap:6px;margin-bottom:6px">'
-    +'<input type="number" min="1" class="dw-tier-min" value="'+t.min+'" placeholder="시작 건수" '+inp+'>'
-    +'<input type="number" min="0" class="dw-tier-rate" value="'+t.rate+'" placeholder="단가" '+inp+'>'
-    +'<button onclick="this.parentNode.remove()" style="min-height:40px;background:#fee2e2;color:#dc2626;border:none;border-radius:8px;cursor:pointer">×</button></div>';}
   var m=document.createElement('div');
   m.id='dw-eats-set';
   m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9000;overflow-y:auto;padding:16px';
@@ -14209,13 +14205,15 @@ window._dwEatsSettings=function(){
     +'<div style="font-size:16px;font-weight:800;margin-bottom:4px">배달대행 정산 방식</div>'
     +'<div style="font-size:11px;color:var(--text3);margin-bottom:14px">회사별로 저장됩니다.</div>'
     +'<label style="font-size:12px;color:var(--text3)">정산 방식</label>'
-    +'<select id="dw-es-mode" '+inp+'><option value="eats"'+(cfg.mode==='eats'?' selected':'')+'>쿠팡이츠 단가표 적용 (주간)</option><option value="raw"'+(cfg.mode==='raw'?' selected':'')+'>쿠팡 정산금액 그대로 (기존 방식)</option></select>'
-    +'<div style="font-size:12px;font-weight:700;margin:16px 0 6px">단가 구간 <span style="font-weight:400;color:var(--text3)">(시작 건수 / 원)</span></div>'
-    +'<div id="dw-es-tiers">'+_dwEatsSortedTiers(cfg.tiers).map(tierRow).join('')+'</div>'
-    +'<button id="dw-es-add" style="width:100%;min-height:40px;margin-bottom:6px;background:var(--bg3);border:1px dashed var(--border);border-radius:8px;cursor:pointer;font-size:12px">+ 구간 추가</button>'
-    +'<label style="font-size:12px;color:var(--text3)">단가 적용 방식</label>'
-    +'<select id="dw-es-tmode" '+inp+'><option value="prog"'+(cfg.tierMode!=='flat'?' selected':'')+'>구간별 누진 (320건 → 199×2,400 + 50×3,600 + 50×4,000 + 21×4,300)</option><option value="flat"'+(cfg.tierMode==='flat'?' selected':'')+'>도달 단가 전체 적용 (320건 → 320×4,300)</option></select>'
-    +'<div style="font-size:11px;color:var(--text3);margin:6px 0 14px">이벤트는 정산 화면의 \'단가표·이벤트 설정\'에서 넣어요.</div>'
+    +'<select id="dw-es-mode" '+inp+'><option value="eats"'+(cfg.mode==='eats'?' selected':'')+'>쿠팡 지급액 기반 마진 (주간)</option><option value="raw"'+(cfg.mode==='raw'?' selected':'')+'>쿠팡 정산금액 그대로 (기존 방식)</option></select>'
+    +'<div style="font-size:12px;font-weight:700;margin:16px 0 6px">회사 마진 <span style="font-weight:400;color:var(--text3)">(쿠팡 지급 부가세 제외 기준, 둘 중 하나)</span></div>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">'
+      +'<div><label style="font-size:12px;color:var(--text3)">마진 방식</label><select id="dw-es-mt" '+inp+'><option value="pct"'+(cfg.marginType!=='won'?' selected':'')+'>퍼센트 (%)</option><option value="won"'+(cfg.marginType==='won'?' selected':'')+'>건당 금액 (원)</option></select></div>'
+      +'<div><label style="font-size:12px;color:var(--text3)">마진 값 (% 또는 원)</label><input id="dw-es-mv" type="number" min="0" step="0.01" value="'+cfg.marginVal+'" '+inp+'></div>'
+      +'<div><label style="font-size:12px;color:var(--text3)">추가지급 시작 (주 N건째부터)</label><input id="dw-es-om" type="number" min="1" value="'+(cfg.overMin+1)+'" '+inp+'></div>'
+      +'<div><label style="font-size:12px;color:var(--text3)">초과 건당 추가 (원)</label><input id="dw-es-oa" type="number" min="0" step="100" value="'+cfg.overAmt+'" '+inp+'></div>'
+    +'</div>'
+    +'<div style="font-size:11px;color:var(--text3);margin:0 0 14px;line-height:1.5">기사 세전 = 쿠팡 지급 − 마진 + 초과분 × 추가 단가. 이벤트는 정산 화면의 \'마진·이벤트 설정\'에서 넣어요.</div>'
     +'<label style="font-size:12px;color:var(--text3)">한 주 시작 요일 <span style="color:var(--text3)">(7일 단위, 마지막 날이 속한 달로 정산)</span></label>'
     +'<select id="dw-es-ws" '+inp+'>'+_DW_DOW.map(function(n,i){return '<option value="'+i+'"'+(_dwEatsWS(cfg.weekStart)===i?' selected':'')+'>'+n+'요일 시작 ('+_dwEatsWeekLabel(i)+')</option>';}).join('')+'</select>'
     +'<label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:8px 0 12px;min-height:44px"><input id="dw-es-vat" type="checkbox"'+(cfg.vatIncl!==false?' checked':'')+' style="width:20px;height:20px">쿠팡 금액이 부가세 포함 (회사마진은 공급가 = ÷1.1 기준)</label>'
@@ -14233,24 +14231,17 @@ window._dwEatsSettings=function(){
       +'<button id="dw-es-close" style="min-height:46px;padding:0 14px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;cursor:pointer;font-size:12px">닫기</button>'
     +'</div></div>';
   document.body.appendChild(m);
-  m.querySelector('#dw-es-add').onclick=function(){var w=document.createElement('div');w.innerHTML=tierRow({min:'',rate:''});m.querySelector('#dw-es-tiers').appendChild(w.firstChild);};
   m.querySelector('#dw-es-close').onclick=function(){m.remove();};
   m.querySelector('#dw-es-reset').onclick=function(){
-    m.querySelector('#dw-es-tiers').innerHTML=_DW_EATS_DEFAULT.tiers.map(tierRow).join('');m.querySelector('#dw-es-tmode').value='prog';
+    var D=_DW_EATS_DEFAULT;m.querySelector('#dw-es-mt').value=D.marginType;m.querySelector('#dw-es-mv').value=D.marginVal;m.querySelector('#dw-es-om').value=D.overMin+1;m.querySelector('#dw-es-oa').value=D.overAmt;
     m.querySelector('#dw-es-tax').value='33';m.querySelector('#dw-es-taxr').value='';m.querySelector('#dw-es-bkt').value=_DW_EATS_DEFAULT.bkType;m.querySelector('#dw-es-bkv').value=_DW_EATS_DEFAULT.bkVal;m.querySelector('#dw-es-ws').value=String(_DW_EATS_DEFAULT.weekStart);m.querySelector('#dw-es-vat').checked=true;
     m.querySelector('#dw-es-emp').value=Math.round(_DW_EATS_DEFAULT.empRate*10000)/100;m.querySelector('#dw-es-ind').value=Math.round(_DW_EATS_DEFAULT.indRate*10000)/100;
   };
   m.querySelector('#dw-es-save').onclick=function(){
-    var tiers=[];
-    m.querySelectorAll('.dw-tier-row').forEach(function(r){
-      var mn=parseInt(r.querySelector('.dw-tier-min').value),rt=parseInt(r.querySelector('.dw-tier-rate').value);
-      if(mn>0&&rt>=0)tiers.push({min:mn,rate:rt});
-    });
-    if(!tiers.length){toast('단가 구간을 1개 이상 입력하세요');return;}
-    tiers=_dwEatsSortedTiers(tiers);
-    if(tiers[0].min!==1){toast('첫 구간 시작 건수는 1이어야 합니다');return;}
+    var mg=_dwMarginRead(m.querySelector('#dw-es-mt'),m.querySelector('#dw-es-mv'),m.querySelector('#dw-es-om'),m.querySelector('#dw-es-oa'));
+    if(mg.err){toast(mg.err);return;}
     var tt=m.querySelector('#dw-es-tax').value;
-    var nc={mode:m.querySelector('#dw-es-mode').value,tiers:tiers,taxType:tt,
+    var nc={mode:m.querySelector('#dw-es-mode').value,marginType:mg.marginType,marginVal:mg.marginVal,overMin:mg.overMin,overAmt:mg.overAmt,taxType:tt,
       taxRate:tt==='custom'?(parseFloat(m.querySelector('#dw-es-taxr').value)||0)/100:(tt==='33'?0.033:0),
       dedV:2,dedRate:_DW_EATS_DEFAULT.dedRate,
       bkType:m.querySelector('#dw-es-bkt').value==='pct'?'pct':'won',bkVal:Math.max(0,parseFloat(m.querySelector('#dw-es-bkv').value)||0),
@@ -14258,7 +14249,7 @@ window._dwEatsSettings=function(){
       indRate:(parseFloat(m.querySelector('#dw-es-ind').value)||0)/100,
       weekStart:parseInt(m.querySelector('#dw-es-ws').value,10),
       vatIncl:m.querySelector('#dw-es-vat').checked,
-      tierMode:m.querySelector('#dw-es-tmode').value==='flat'?'flat':'prog',events:cfg.events,evAcc:cfg.evAcc};
+      events:cfg.events,evAcc:cfg.evAcc};
     var did=_CU.dealerId||_CU.uid||'';
     _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true}).then(function(){
       if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
@@ -14268,7 +14259,17 @@ window._dwEatsSettings=function(){
   };
 };
 
-// ── 단가표·이벤트 설정 (배민처럼 화면에서 바로, 사용자 2026-11-26 "대리점마다 달라서 구간 사용자가 넣을 수 있게") ──
+// 마진 설정 칸 읽기 (모달·정산 화면 공통): 퍼센트는 0~100, 건당 원은 0 이상
+function _dwMarginRead(tEl,vEl,mEl,aEl){
+  var t=tEl&&tEl.value==='won'?'won':'pct',v=parseFloat(vEl&&vEl.value),om=parseInt(mEl&&mEl.value,10),oa=parseFloat(aEl&&aEl.value);
+  if(!(v>=0))return {err:'마진 값을 입력하세요'};
+  if(t==='pct'&&v>=100)return {err:'마진 퍼센트는 100 미만으로 입력하세요'};
+  if(!(om>=1))return {err:'추가지급 시작 건수를 1 이상으로 입력하세요'};
+  om=om-1; // 화면은 'N건째부터', 저장은 'N−1건 초과'
+  if(!(oa>=0))oa=0;
+  return {marginType:t,marginVal:t==='won'?Math.round(v):Math.round(v*100)/100,overMin:om,overAmt:Math.round(oa)};
+}
+// ── 마진·이벤트 설정 (정산 화면에서 바로. 2026-12-03 단가 구간 → 마진 방식으로 교체) ──
 function _dwEvRow(e){
   e=e||{type:'per'};
   var t=_DW_EV_TYPES[e.type]?e.type:'per',v=function(x){return x==null?'':esc(String(x));};
@@ -14278,9 +14279,9 @@ function _dwEvRow(e){
       +'<select class="dw-ev-type" onchange="var r=this.closest(\'.dw-ev-row\');r.outerHTML=_dwEvRow({id:r.dataset.id,type:this.value,amt:r.querySelector(\'.dw-ev-amt\').value})" style="width:100%;min-width:0;min-height:40px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:13px">'
         +Object.keys(_DW_EV_TYPES).map(function(k){return '<option value="'+k+'"'+(k===t?' selected':'')+'>'+_DW_EV_TYPES[k]+'</option>';}).join('')+'</select>'
       +'<button type="button" onclick="this.closest(\'.dw-ev-row\').remove()" aria-label="이벤트 삭제" style="min-height:40px;background:#fee2e2;color:#dc2626;border:none;border-radius:8px;cursor:pointer">×</button></div>'
-    +'<input class="dw-ev-name" value="'+v(e.name)+'" placeholder="이벤트 이름 (예: '+(t==='manual'?'친구 초대 200건 달성':t==='week'?'주 6일 170건 보너스':'151건부터 추가지급')+')" style="width:100%;box-sizing:border-box;min-height:40px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:13px;margin-bottom:6px">'
+    +'<input class="dw-ev-name" value="'+v(e.name)+'" placeholder="이벤트 이름 (예: '+(t==='manual'?'친구 초대 200건 달성':t==='week'?'주 6일 170건 보너스':'200건부터 추가지급')+')" style="width:100%;box-sizing:border-box;min-height:40px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:13px;margin-bottom:6px">'
     +'<div style="display:grid;grid-template-columns:repeat('+(t==='week'?3:2)+',minmax(0,1fr));gap:6px">'
-      +(t==='per'?f('몇 건부터 (주간)','dw-ev-from',e.from,'151'):'')
+      +(t==='per'?f('몇 건부터 (주간)','dw-ev-from',e.from,'200'):'')
       +(t==='week'?f('주 출근일 이상','dw-ev-days',e.days,'6')+f('주 건수 이상','dw-ev-min',e.min,'170'):'')
       +f(t==='per'?'건당 추가 (원)':t==='week'?'달성 시 (원)':'1회 금액 (원)','dw-ev-amt',e.amt,t==='per'?'1700':'50000')
     +'</div></div>';
@@ -14288,19 +14289,19 @@ function _dwEvRow(e){
 function _dwEatsInlineSet(c){
   var W=function(n){return Math.round(+n||0).toLocaleString();};
   var inp='width:100%;box-sizing:border-box;min-width:0;min-height:40px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:13px';
-  var tr=function(t){return '<div class="dw-tier-row" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;margin-bottom:6px"><input type="number" min="1" class="dw-tier-min" value="'+t.min+'" placeholder="시작 건수" style="'+inp+'"><input type="number" min="0" class="dw-tier-rate" value="'+t.rate+'" placeholder="단가 (원)" style="'+inp+'"><button type="button" onclick="this.parentNode.remove()" aria-label="구간 삭제" style="min-height:40px;background:#fee2e2;color:#dc2626;border:none;border-radius:8px;cursor:pointer">×</button></div>';};
-  window._dwTierRowHtml=tr;
   return '<details id="dw-in-set" style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:0 14px;margin-bottom:14px">'
-    +'<summary style="min-height:44px;display:flex;flex-direction:column;justify-content:center;cursor:pointer;padding:8px 0"><b style="font-size:13px">단가표·이벤트 설정</b>'
-      +'<span style="font-size:11px;color:var(--text3);line-height:1.5">'+_dwModeLabel(c.tierMode)+' · '+_dwEatsSortedTiers(c.tiers).map(function(t){return t.min+'건+ '+W(t.rate);}).join(' / ')
+    +'<summary style="min-height:44px;display:flex;flex-direction:column;justify-content:center;cursor:pointer;padding:8px 0"><b style="font-size:13px">마진·이벤트 설정</b>'
+      +'<span style="font-size:11px;color:var(--text3);line-height:1.5">마진 '+_dwMarginLabel(c)+' · '+_dwOverLabel(c)+' 추가'
       +(c.events.length?' · 이벤트 '+c.events.map(_dwEvLabel).join(', ')+(c.evAcc?' (수락률 '+c.evAcc+'% 이상)':''):' · 이벤트 없음')+'</span></summary>'
     +'<div style="padding:4px 0 14px">'
-      +'<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text3);margin-bottom:10px">단가 적용 방식<select id="dw-in-mode" style="'+inp+'">'
-        +'<option value="prog"'+(c.tierMode!=='flat'?' selected':'')+'>구간별 누진 — 250건: 199×2,400 + 50×3,600 + 1×4,000</option>'
-        +'<option value="flat"'+(c.tierMode==='flat'?' selected':'')+'>도달 단가 전체 적용 (배민 방식) — 250건: 250×4,000</option></select></label>'
-      +'<div style="font-size:12px;font-weight:800;margin-bottom:6px">단가 구간 <span style="font-weight:400;color:var(--text3)">(시작 건수 / 원, 주 '+_dwEatsWeekLabel(c.weekStart)+' 기준)</span></div>'
-      +'<div id="dw-in-tiers">'+_dwEatsSortedTiers(c.tiers).map(tr).join('')+'</div>'
-      +'<button type="button" onclick="var w=document.createElement(\'div\');w.innerHTML=_dwTierRowHtml({min:\'\',rate:\'\'});document.getElementById(\'dw-in-tiers\').appendChild(w.firstChild)" style="width:100%;min-height:40px;margin-bottom:14px;background:var(--bg3);border:1px dashed var(--border);border-radius:8px;cursor:pointer;font-size:12px">+ 구간 추가</button>'
+      +'<div style="font-size:12px;font-weight:800;margin-bottom:6px">회사 마진 <span style="font-weight:400;color:var(--text3)">(쿠팡 지급 부가세 제외 기준 · 퍼센트나 건당 금액 중 하나)</span></div>'
+      +'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px">'
+        +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text3)">마진 방식<select id="dw-in-mt" style="'+inp+'" onchange="document.getElementById(\'dw-in-mv-l\').firstChild.nodeValue=this.value===\'won\'?\'건당 마진 (원)\':\'마진 (%)\'"><option value="pct"'+(c.marginType!=='won'?' selected':'')+'>퍼센트 (%)</option><option value="won"'+(c.marginType==='won'?' selected':'')+'>건당 금액 (원)</option></select></label>'
+        +'<label id="dw-in-mv-l" style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text3)">'+(c.marginType==='won'?'건당 마진 (원)':'마진 (%)')+'<input id="dw-in-mv" type="number" min="0" step="0.01" value="'+c.marginVal+'" placeholder="9 또는 350" style="'+inp+'"></label>'
+        +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text3)">추가지급 시작 (주 N건째부터)<input id="dw-in-om" type="number" min="1" value="'+(c.overMin+1)+'" placeholder="151" style="'+inp+'"></label>'
+        +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text3)">초과 건당 추가 (원)<input id="dw-in-oa" type="number" min="0" step="100" value="'+c.overAmt+'" placeholder="1700" style="'+inp+'"></label>'
+      +'</div>'
+      +'<div style="font-size:11px;color:var(--text3);line-height:1.5;margin-bottom:14px">기사 세전 = 쿠팡 지급 − 마진 + 초과분 × 추가 단가 · 회사 마진 = 마진 − 추가지급 − 이벤트 (주 '+_dwEatsWeekLabel(c.weekStart)+' 기준)</div>'
       +'<div style="font-size:12px;font-weight:800;margin-bottom:4px">이벤트 <span style="font-weight:400;color:var(--text3)">(대리점이 주는 추가 지급 · 세전에 더해 공제하고 회사마진에서 빠져요)</span></div>'
       +'<div id="dw-in-evs">'+c.events.map(_dwEvRow).join('')+'</div>'
       +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px">'
@@ -14313,11 +14314,8 @@ function _dwEatsInlineSet(c){
 }
 window._dwEatsInlineSave=function(){
   var box=document.getElementById('dw-in-set');if(!box)return;
-  var tiers=[];
-  box.querySelectorAll('.dw-tier-row').forEach(function(r){var mn=parseInt(r.querySelector('.dw-tier-min').value,10),rt=parseInt(r.querySelector('.dw-tier-rate').value,10);if(mn>0&&rt>=0)tiers.push({min:mn,rate:rt});});
-  if(!tiers.length){toast('단가 구간을 1개 이상 입력하세요');return;}
-  tiers=_dwEatsSortedTiers(tiers);
-  if(tiers[0].min!==1){toast('첫 구간 시작 건수는 1이어야 합니다');return;}
+  var mg=_dwMarginRead(document.getElementById('dw-in-mt'),document.getElementById('dw-in-mv'),document.getElementById('dw-in-om'),document.getElementById('dw-in-oa'));
+  if(mg.err){toast(mg.err);return;}
   var evs=[],bad='';
   box.querySelectorAll('.dw-ev-row').forEach(function(r){
     var g=function(c){var x=r.querySelector(c);return x?Math.max(0,parseFloat(x.value)||0):0;};
@@ -14328,12 +14326,12 @@ window._dwEatsInlineSave=function(){
     evs.push(e);
   });
   if(bad){toast(bad);return;}
-  var nc=Object.assign({},_dwEatsCfg(),{tierMode:document.getElementById('dw-in-mode').value==='flat'?'flat':'prog',tiers:tiers,events:evs,
+  var nc=Object.assign({},_dwEatsCfg(),{marginType:mg.marginType,marginVal:mg.marginVal,overMin:mg.overMin,overAmt:mg.overAmt,events:evs,
     evAcc:Math.max(0,Math.min(100,parseFloat(document.getElementById('dw-in-acc').value)||0)),dedV:2});
   var did=_CU.dealerId||_CU.uid||'';
   _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});}).then(function(){
     if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
-    toast('단가표·이벤트를 저장했어요');_dwDeliveryLoad(did,window._dwSettleYm);
+    toast('마진·이벤트를 저장했어요');_dwDeliveryLoad(did,window._dwSettleYm);
   }).catch(function(e){toast('저장 실패: '+e.message);});
 };
 // 기사 카드: 이벤트 달성 측정 (주별 달성/미달·남은 건수, 직접 입력 이벤트는 달성 횟수 칸)
@@ -14360,7 +14358,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
   if(!res)return;
   var TAX_INC=0.033,TAX_WORK=0.0088,TAX_EMP=0.008;
   var ECFG=_dwEatsCfg(), EATS=ECFG.mode==='eats';
-  window._dwDeliveryCfg=EATS?{eats:true,tierMode:ECFG.tierMode,all:ECFG.taxType==='all',taxRate:ECFG.taxRate,empRate:ECFG.empRate,indRate:ECFG.indRate,vatIncl:ECFG.vatIncl,bkType:ECFG.bkType,bkVal:ECFG.bkVal}:{eats:false,taxRate:TAX_INC,empRate:TAX_EMP,indRate:TAX_WORK,bkType:ECFG.bkType,bkVal:ECFG.bkVal};
+  window._dwDeliveryCfg=EATS?{eats:true,marginType:ECFG.marginType,marginVal:ECFG.marginVal,overMin:ECFG.overMin,overAmt:ECFG.overAmt,all:ECFG.taxType==='all',taxRate:ECFG.taxRate,empRate:ECFG.empRate,indRate:ECFG.indRate,vatIncl:ECFG.vatIncl,bkType:ECFG.bkType,bkVal:ECFG.bkVal}:{eats:false,taxRate:TAX_INC,empRate:TAX_EMP,indRate:TAX_WORK,bkType:ECFG.bkType,bkVal:ECFG.bkVal};
   var CARD_COLORS=['#1d4ed8','#7c3aed','#059669','#d97706','#0891b2','#dc2626','#9333ea','#0d9488'];
 
   // 기사별 집계
@@ -14380,14 +14378,17 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
       var mOrders=mdays.reduce(function(s,x){return s+(+x.orders||0);},0), mAmt=mdays.reduce(function(s,x){return s+(+x.amount||0);},0);
       // 쿠팡 금액: 엑셀 '종합' 시트의 라이더별 실지급액이 있는 주는 그 값(계산기와 동일), 없는 날은 일자별 금액(부가세 설정 반영)
       var wp=Object.assign({},((window._dwAdjPay||{})[d.name])||{},d.weekPay||{}), cpEx=0, usedWp=false;
-      var wkSeen={};
+      var wkSeen={}, wkCp={};
       mdays.forEach(function(x){
-        var wk=_dwEatsWeekKey(x.date,ECFG.weekStart);
-        if(wp[wk]!=null){usedWp=true;if(!wkSeen[wk]){wkSeen[wk]=1;cpEx+=+wp[wk]||0;}}
-        else cpEx+=(+x.amount||0)/(ECFG.vatIncl===false?1:1.1);
+        var wk=_dwEatsWeekKey(x.date,ECFG.weekStart), v;
+        if(wp[wk]!=null){usedWp=true;if(wkSeen[wk])return;wkSeen[wk]=1;v=+wp[wk]||0;}
+        else v=(+x.amount||0)/(ECFG.vatIncl===false?1:1.1);
+        cpEx+=v;if(wk)wkCp[wk]=(wkCp[wk]||0)+v;
       });
-      var ec=_dwEatsCalcDriver(mdays,mAmt,mOrders,ECFG,cpEx,{manual:(window._dwEvManual||{})[d.name]||{}});
-      return{name:d.name,orders:mOrders,preTax:ec.gross,base:ec.base,ev:ec.ev,evItems:ec.evItems,tax33:ec.tax,taxWork:ec.ind,taxEmp:ec.emp,deduct:ec.deduct,bk:ec.bk,net:ec.net,
+      Object.keys(wkCp).forEach(function(k){wkCp[k]=Math.round(wkCp[k]);});
+      cpEx=Object.keys(wkCp).reduce(function(s2,k){return s2+wkCp[k];},0); // 주별 합 = 쿠팡 지급 (반올림 맞춤)
+      var ec=_dwEatsCalcDriver(mdays,mAmt,mOrders,ECFG,cpEx,{manual:(window._dwEvManual||{})[d.name]||{},weekCp:wkCp});
+      return{name:d.name,orders:mOrders,preTax:ec.gross,base:ec.base,over:ec.over,margin:ec.margin,ev:ec.ev,evItems:ec.evItems,tax33:ec.tax,taxWork:ec.ind,taxEmp:ec.emp,deduct:ec.deduct,bk:ec.bk,net:ec.net,
         coupang:ec.coupang,company:ec.company,weeks:ec.weeks,topRate:ec.topRate,days:dailyList,totalRej:totalRej,totalCan:totalCan,
         incomeTax:ec.incomeTax,localTax:ec.localTax,weekPay:wp,weekDetail:Object.assign({},((window._dwAdjDet||{})[d.name])||{},d.weekDetail||{})};
     }
@@ -14435,13 +14436,13 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
       +'</div>'
       +(EATS?'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">'
         +'<div style="background:rgba(255,255,255,.12);border-radius:8px;padding:7px;text-align:center"><div style="font-size:9px;opacity:.7">쿠팡 총지급'+(ECFG.vatIncl!==false?'(공급가)':'')+'</div><div style="font-size:13px;font-weight:800">₩'+tCoupang.toLocaleString()+'</div></div>'
-        +'<div style="background:rgba(201,168,76,.28);border-radius:8px;padding:7px;text-align:center"><div style="font-size:9px;opacity:.8">회사 마진 (쿠팡 − 기사세전)</div><div style="font-size:13px;font-weight:800;color:'+(tCompany>=0?'#fde68a':'#fca5a5')+'">'+(tCompany>=0?'+':'−')+'₩'+Math.abs(tCompany).toLocaleString()+'</div></div>'
+        +'<div style="background:rgba(201,168,76,.28);border-radius:8px;padding:7px;text-align:center"><div style="font-size:9px;opacity:.8">회사 마진 (마진 − 추가지급)</div><div style="font-size:13px;font-weight:800;color:'+(tCompany>=0?'#fde68a':'#fca5a5')+'">'+(tCompany>=0?'+':'−')+'₩'+Math.abs(tCompany).toLocaleString()+'</div></div>'
       +'</div>'
       +(ECFG.events.length?'<div style="background:rgba(255,255,255,.12);border-radius:8px;padding:7px;text-align:center;margin-top:8px"><div style="font-size:9px;opacity:.7">이벤트 지급 합계 (세전에 포함)</div><div style="font-size:13px;font-weight:800">₩'+tEv.toLocaleString()+'</div></div>':'')
-      +'<div style="font-size:10px;opacity:.65;margin-top:8px">쿠팡이츠 단가표 적용 · 주간('+_dwEatsWeekLabel(ECFG.weekStart)+') '+_dwModeLabel(ECFG.tierMode)+' · 마지막 날('+_DW_DOW[(_dwEatsWS(ECFG.weekStart)+6)%7]+')이 이번 달인 주까지 · 공제 '+(ECFG.taxRate>0?'원천세 '+_dwPct(ECFG.taxRate)+' · ':'')+'고용 '+_dwPct(ECFG.empRate)+' · 산재 '+_dwPct(ECFG.indRate)+'</div>':'')
+      +'<div style="font-size:10px;opacity:.65;margin-top:8px">마진 방식 '+_dwMarginLabel(ECFG)+' · 주간('+_dwEatsWeekLabel(ECFG.weekStart)+') '+_dwOverLabel(ECFG)+' 추가지급 · 마지막 날('+_DW_DOW[(_dwEatsWS(ECFG.weekStart)+6)%7]+')이 이번 달인 주까지 · 공제 '+(ECFG.taxRate>0?'원천세 '+_dwPct(ECFG.taxRate)+' · ':'')+'고용 '+_dwPct(ECFG.empRate)+' · 산재 '+_dwPct(ECFG.indRate)+'</div>':'')
     +'</div>'
     +'<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">'
-      +'<button onclick="_dwEatsSettings()" style="padding:9px 18px;background:#08101f;color:#c9a84c;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">정산 방식·단가</button>'
+      +'<button onclick="_dwEatsSettings()" style="padding:9px 18px;background:#08101f;color:#c9a84c;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">정산 방식·마진</button>'
       +'<button onclick="_dwDeliveryExport()" style="padding:9px 18px;background:#059669;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">📊 엑셀 다운로드</button>'
       +'<button onclick="_dwTaxXlsx()" style="padding:9px 18px;min-height:44px;background:#08101f;color:#c9a84c;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">세무사용 엑셀</button>'
       +'<button onclick="_shOpen(\'cpe\')" style="padding:9px 18px;min-height:44px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">정산서 기록</button>'
@@ -14530,7 +14531,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
         +(EATS?'<div style="padding:8px 12px;font-size:11px;border-bottom:1px solid var(--border);background:var(--bg3)">'
           +(r.weeks||[]).map(function(w){
             return '<div style="margin-bottom:4px"><div style="display:flex;justify-content:space-between;font-weight:700"><span>'+(w.week?esc(w.week.slice(5))+'~'+esc(w.weekEnd.slice(5)):'날짜 미상')+' · '+w.count+'건</span><span>₩'+w.gross.toLocaleString()+'</span></div>'
-              +'<div style="color:var(--text3);font-size:10px">'+w.breakdown.map(function(b){return b.count+'건×'+b.rate.toLocaleString();}).join(' + ')+'</div></div>';
+              +'<div style="color:var(--text3);font-size:10px">'+w.breakdown.map(_dwBdTxt).join(' + ')+'</div></div>';
           }).join('')
           +'<div style="display:flex;justify-content:space-between;border-top:1px dashed var(--border);padding-top:5px;margin-top:4px"><span style="color:var(--text3)">쿠팡지급 ₩'+(r.coupang||0).toLocaleString()+'</span>'
           +'<span style="font-weight:800;color:'+((r.company||0)>=0?'#b45309':'#dc2626')+'">회사마진 '+((r.company||0)>=0?'+':'−')+'₩'+Math.abs(r.company||0).toLocaleString()+'</span></div>'
@@ -14682,7 +14683,7 @@ window._dwDeliveryDetail=function(idx){
   });
   html+='</tbody></table></div>'
     +'<div style="background:var(--bg2);border-radius:10px;padding:12px;margin-bottom:14px">'
-      +(r.weeks?r.weeks.map(function(w){return '<div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:11px;color:var(--text3)"><span>'+(w.week?esc(w.week.slice(5))+'~'+esc(w.weekEnd.slice(5)):'날짜 미상')+' '+w.count+'건 ('+w.breakdown.map(function(b){return b.count+'×'+b.rate.toLocaleString();}).join('+')+')</span><span>₩'+w.gross.toLocaleString()+'</span></div>';}).join(''):'')
+      +(r.weeks?r.weeks.map(function(w){return '<div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:11px;color:var(--text3)"><span>'+(w.week?esc(w.week.slice(5))+'~'+esc(w.weekEnd.slice(5)):'날짜 미상')+' '+w.count+'건 ('+w.breakdown.map(_dwBdTxt).join(' + ')+')</span><span>₩'+w.gross.toLocaleString()+'</span></div>';}).join(''):'')
       +'<div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px"><span style="color:var(--text3)">세전금액</span><span>₩'+r.preTax.toLocaleString()+'</span></div>'
       +'<div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px"><span style="color:#dc2626">'+(_DC.all?'원천징수·공과금 ':'원천징수 ')+_dwPct(_DC.taxRate)+'</span><span style="color:#dc2626">−₩'+r.tax33.toLocaleString()+'</span></div>'
       +(_DC.all?'':'<div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px"><span style="color:#f59e0b">산재보험 '+_dwPct(_DC.indRate)+'</span><span style="color:#f59e0b">−₩'+r.taxWork.toLocaleString()+'</span></div>'
@@ -14718,10 +14719,10 @@ window._dwDeliveryExport=function(){
   var ws2=XLSX.utils.aoa_to_sheet(det);ws2['!cols']=[{wch:16},{wch:12},{wch:8},{wch:12}];
   XLSX.utils.book_append_sheet(wb,ws2,'일자별 상세');
   if(_DC.eats){
-    var wk=[['기사명','주차 시작','주차 끝','건수','구간 계산','기사 세전']];
-    results.forEach(function(r){(r.weeks||[]).forEach(function(w){wk.push([r.name,w.week,w.weekEnd,w.count,w.breakdown.map(function(b){return b.count+'×'+b.rate;}).join(' + '),w.gross]);});});
-    var ws4=XLSX.utils.aoa_to_sheet(wk);ws4['!cols']=[{wch:16},{wch:12},{wch:12},{wch:6},{wch:40},{wch:12}];
-    XLSX.utils.book_append_sheet(wb,ws4,'주차별 단가');
+    var wk=[['기사명','주차 시작','주차 끝','건수','쿠팡 지급(부가세 제외)','회사 마진','기본 지급','초과 건수','초과 추가지급','기사 세전']];
+    results.forEach(function(r){(r.weeks||[]).forEach(function(w){wk.push([r.name,w.week,w.weekEnd,w.count,w.cp||0,w.margin||0,w.basePay||0,w.over||0,w.overPay||0,w.gross]);});});
+    var ws4=XLSX.utils.aoa_to_sheet(wk);ws4['!cols']=[{wch:16},{wch:12},{wch:12},{wch:6},{wch:14},{wch:12},{wch:12},{wch:8},{wch:12},{wch:12}];
+    XLSX.utils.book_append_sheet(wb,ws4,'주차별 계산');
   }
   var tax=[['기사명','귀속월','세전금액',_DC.all?'원천징수·공과금('+_dwPct(_DC.taxRate)+')':'원천징수','산재보험','고용보험','세무 기장비','실지급액']];
   results.forEach(function(r){tax.push([r.name,ym,r.preTax,r.tax33,r.taxWork,r.taxEmp,r.bk||0,r.net]);});
@@ -14782,14 +14783,18 @@ window._dwTaxXlsx=function(){
 function _dwCpeStmt(r,ym,DC,au,tiers){
   var R=function(n){return Math.round(+n||0);},P=function(v){return Math.round((+v||0)*10000)/100;};
   var ts=(tiers||[]).slice().sort(function(a,b){return a.min-b.min;});
+  // 마진 방식(2026-12-03~): 주별 건수·기본 지급·초과 추가지급만 (쿠팡 지급·마진 금액은 기사에게 안 보냄)
+  var MG=DC&&DC.overMin!=null;
   var weeks=(r.weeks||[]).map(function(w){
+    if(MG)return {week:w.week||'',weekEnd:w.weekEnd||'',count:R(w.count),gross:R(w.gross),basePay:R(w.basePay),over:R(w.over),overPay:R(w.overPay)};
     var rate=0;(w.breakdown||[]).forEach(function(b){if(b.count>0&&+b.rate>rate)rate=+b.rate;});
     return {week:w.week||'',weekEnd:w.weekEnd||'',count:R(w.count),gross:R(w.gross),rate:R(rate)};
   });
   var lw=weeks[weeks.length-1],nx=null;
-  if(lw)ts.some(function(t){if(+t.min>lw.count){nx={min:R(t.min),rate:R(t.rate),left:R(t.min-lw.count)};return true;}return false;});
+  if(lw&&MG){if(+DC.overAmt>0&&lw.count<=+DC.overMin)nx={min:R(+DC.overMin+1),rate:R(DC.overAmt),left:R(+DC.overMin+1-lw.count)};}
+  else if(lw)ts.some(function(t){if(+t.min>lw.count){nx={min:R(t.min),rate:R(t.rate),left:R(t.min-lw.count)};return true;}return false;});
   var evs=(r.evItems||[]).map(function(x){return {name:String(x.name||''),week:x.week||'',weekEnd:x.weekEnd||'',ok:!!x.ok,amt:R(x.amt),note:String(x.note||''),hint:String(x.hint||'')};});
-  return {ym:ym,name:r.name,n:R(r.orders),rej:R(r.totalRej),can:R(r.totalCan),topRate:R(r.topRate),weeks:weeks,next:nx,mode:DC.tierMode==='flat'?'flat':'prog',base:R(r.base!=null?r.base:r.preTax),ev:R(r.ev),evs:evs,
+  return {ym:ym,name:r.name,n:R(r.orders),rej:R(r.totalRej),can:R(r.totalCan),topRate:R(r.topRate),weeks:weeks,next:nx,mode:MG?'margin':(DC.tierMode==='flat'?'flat':'prog'),base:R(r.base!=null?r.base:r.preTax),over:R(r.over),overMin:MG?R(DC.overMin):0,overAmt:MG?R(DC.overAmt):0,ev:R(r.ev),evs:evs,
     gross:R(r.preTax),tax:R(r.tax33),emp:R(r.taxEmp),ind:R(r.taxWork),bk:R(r.bk),net:R(r.net),
     all:!!DC.all,rates:{wh:P(DC.taxRate),emp:P(DC.empRate),ind:P(DC.indRate)},bkLabel:r.bk?_dwBkLabel(DC):'',forAu:au};
 }
@@ -14805,7 +14810,7 @@ function _dwCpeTargets(results,drvs,ym){
   var list=[],dup=[];
   Object.keys(by).forEach(function(au){
     if(by[au].length>1){dup.push(by[au].map(function(x){return x.r.name;}).join('·'));return;}
-    list.push({au:au,name:by[au][0].r.name,stmt:_dwCpeStmt(by[au][0].r,ym,DC,au,typeof _dwEatsCfg==='function'?_dwEatsSortedTiers(_dwEatsCfg().tiers):[])});
+    list.push({au:au,name:by[au][0].r.name,stmt:_dwCpeStmt(by[au][0].r,ym,DC,au,[])});
   });
   return {list:list,miss:miss,dup:dup};
 }
@@ -15036,7 +15041,7 @@ function _shCpeAdm(r){
   return '<div style="background:var(--bg2);border-radius:14px;padding:14px">'
     +R('<b>'+esc(r.name||'')+'</b>',W(r.orders)+'건 · 거절 '+W(r.totalRej)+' · 취소 '+W(r.totalCan))
     +(r.weeks||[]).map(function(w){return '<div style="padding:6px 0;border-top:1px solid var(--border)">'+R('<b>'+(w.week?esc(w.week.slice(5))+' ~ '+esc(w.weekEnd.slice(5)):'날짜 미상')+'</b> · '+W(w.count)+'건','<b>'+W(w.gross)+'원</b>')
-      +(w.breakdown||[]).filter(function(b){return b.count>0;}).map(function(b){return R(b.count+'건 × '+W(b.rate)+'원',W(b.pay)+'원','font-size:12px;color:var(--text3);padding:2px 0');}).join('')+'</div>';}).join('')
+      +(w.breakdown||[]).filter(function(b){return b.count>0;}).map(function(b){return R(esc(_dwBdTxt(b)),W(b.pay)+'원','font-size:12px;color:var(--text3);padding:2px 0');}).join('')+'</div>';}).join('')
     +'<div style="border-top:1px solid var(--border);margin-top:4px;padding-top:4px">'
     +R('세전',W(r.preTax)+'원')+R('공제 합계','−'+W(r.deduct)+'원','color:var(--text3)')+(r.bk?R('세무 기장비','−'+W(r.bk)+'원','color:var(--text3)'):'')
     +R('<b>실지급</b>','<b>'+W(r.net)+'원</b>')
@@ -16101,6 +16106,8 @@ function _dwCpeDriverCard(c){
   var wk=(c.weeks||[]).map(function(w){
     return '<div style="padding:8px 0;border-bottom:1px solid var(--border)">'
       +R('<b>'+(w.week?esc(w.week.slice(5).replace('-','.'))+' ~ '+esc(w.weekEnd.slice(5).replace('-','.')):'날짜 미상')+'</b> · '+W(w.count)+'건'+(w.rate?' · 도달 단가 '+W(w.rate)+'원':''),'<b>'+W(w.gross)+'원</b>')
+      +(c.mode==='margin'?R('기본 지급',W(w.basePay)+'원','font-size:12px;color:var(--text3);padding:2px 0')
+        +(w.over?R(W(c.overMin+1)+'건째부터 '+W(w.over)+'건 × '+W(c.overAmt)+'원','+'+W(w.overPay)+'원','font-size:12px;color:#059669;padding:2px 0'):''):'')
     +'</div>';
   }).join('');
   var ded=c.all?R('원천징수·공과금 ('+q.wh+'%)','−'+W(c.tax)+'원','color:var(--text3)')
@@ -16112,14 +16119,14 @@ function _dwCpeDriverCard(c){
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">거절</div><div style="font-size:20px;font-weight:900;color:#dc2626">'+W(c.rej)+'</div></div>'
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">취소</div><div style="font-size:20px;font-weight:900;color:#b45309">'+W(c.can)+'</div></div>'
     +'</div>'
-    +(c.next?'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:8px;background:rgba(37,99,235,.1);color:#1d4ed8">마지막 주 '+W(c.next.left)+'건 더 타면 '+(c.mode==='flat'?'그 주 전체가 건당 ':'그 뒤 배달은 건당 ')+W(c.next.rate)+'원이에요</div>':'')
-    +(wk?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">주별 정산 ('+(c.mode==='flat'?'도달 단가 전체 적용':'주 단위 누진 단가')+')</div>'+wk:'')
+    +(c.next?'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:8px;background:rgba(37,99,235,.1);color:#1d4ed8">마지막 주 '+W(c.next.left)+'건 더 타면 '+(c.mode==='margin'?'그 건부터 건당 '+W(c.next.rate)+'원 추가예요':(c.mode==='flat'?'그 주 전체가 건당 ':'그 뒤 배달은 건당 ')+W(c.next.rate)+'원이에요')+'</div>':'')
+    +(wk?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">주별 정산 ('+(c.mode==='margin'?'주 '+W(c.overMin+1)+'건째부터 건당 '+W(c.overAmt)+'원 추가':c.mode==='flat'?'도달 단가 전체 적용':'주 단위 누진 단가')+')</div>'+wk:'')
     +((c.evs||[]).length?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">이벤트</div>'+c.evs.map(function(x){
         return '<div style="padding:6px 0;border-bottom:1px solid var(--border)">'+R(esc(x.name)+(x.week?' <span style="color:var(--text3)">'+esc(x.week.slice(5).replace('-','.'))+'~</span>':''),x.ok?'<b style="color:#059669">+'+W(x.amt)+'원</b>':'<span style="color:var(--text3)">미달</span>')
           +'<div style="font-size:11px;color:var(--text3)">'+esc(x.note)+(x.hint?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</div></div>';
       }).join(''):'')
     +'<div style="margin-top:8px">'
-      +(c.ev?R('단가 지급',W(c.base)+'원','color:var(--text3)')+R('이벤트','+'+W(c.ev)+'원','color:#059669'):'')
+      +(c.ev||c.over?R(c.mode==='margin'?'기본 지급':'단가 지급',W(c.base)+'원','color:var(--text3)')+(c.over?R('추가지급 ('+W(c.overMin+1)+'건째부터)','+'+W(c.over)+'원','color:#059669'):'')+(c.ev?R('이벤트','+'+W(c.ev)+'원','color:#059669'):''):'')
       +R('<b>세전</b>','<b>'+W(c.gross)+'원</b>')
       +ded
       +(c.bk?R('세무 기장비 ('+esc(c.bkLabel||'')+')','−'+W(c.bk)+'원','color:var(--text3)'):'')
