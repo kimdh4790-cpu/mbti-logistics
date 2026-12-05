@@ -1,6 +1,6 @@
 // DONWAY 배달대행 정산 — 쿠팡이츠 마진 방식 테스트 (2026-12-03 단가 구간 방식 → 마진 방식으로 교체)
 //  기사 세전 = 쿠팡 지급(부가세 제외) − 마진(% 또는 건당 원) + max(0, 주 건수 − 150) × 1,700 (+ 이벤트)
-//  회사 마진 = 마진 − 추가지급 − 이벤트
+//  회사 수입 = 부가세(쿠팡 지급 × 10%) + 마진 − 추가지급 − 이벤트 (사용자 확정 2026-12-04)
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -9,7 +9,7 @@ const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
 const a = src.indexOf('var _DW_EATS_DEFAULT=');
 const b = src.indexOf('// ── 정산 방식 설정 모달 ──');
-const api = new Function(src.slice(a, b) + '\nreturn {_DW_EATS_DEFAULT,_dwEatsWeekKey,_dwEatsCalcDriver,_dwEatsWeekMonth,_dwEatsMonthDays,_dwEatsWeekLabel,_dwEatsEvents,_dwMarginLabel,_dwOverLabel,_dwBdTxt};')();
+const api = new Function(src.slice(a, b) + '\nreturn {_DW_EATS_DEFAULT,_dwEatsWeekKey,_dwEatsCalcDriver,_dwEatsWeekMonth,_dwEatsMonthDays,_dwEatsWeekLabel,_dwEatsEvents,_dwMarginLabel,_dwOverLabel,_dwBdTxt,_DW_EATS_EVENTS};')();
 const D = api._DW_EATS_DEFAULT;
 const cfg = Object.assign({}, D, {weekStart:0}); // 일~토로 검증
 
@@ -46,8 +46,9 @@ test('퍼센트 마진: 한 주 200건, 쿠팡 1,000,000원(부가세 제외)', 
   assert.strictEqual(r.base, 1000000 - margin);
   assert.strictEqual(r.over, over);
   assert.strictEqual(r.gross, 1000000*0.91 + over);
-  assert.strictEqual(r.company, margin - over);
-  assert.strictEqual(r.company, r.coupang - r.gross);
+  assert.strictEqual(r.vat, 100000);
+  assert.strictEqual(r.company, 100000 + margin - over);
+  assert.strictEqual(r.company, r.vat + r.coupang - r.gross);
   assert.strictEqual(r.weeks[0].over, 50);
   assert.strictEqual(r.weeks[0].breakdown.length, 2);
   assert.match(api._dwBdTxt(r.weeks[0].breakdown[1]), /151건째부터 50건 × 1,700원/);
@@ -57,7 +58,7 @@ test('건당 금액 마진: 350원 × 건수', () => {
   const r = api._dwEatsCalcDriver([{date:'2026-11-16',orders:180}], 0, 180, c, 800000);
   assert.strictEqual(r.margin, 180*350);
   assert.strictEqual(r.gross, 800000 - 180*350 + 30*1700);
-  assert.strictEqual(r.company, 180*350 - 30*1700);
+  assert.strictEqual(r.company, 80000 + 180*350 - 30*1700);
 });
 test('추가지급 경계: 150건 = 0, 151건 = 1건 (max(0, 건수−150))', () => {
   const r150 = api._dwEatsCalcDriver([{date:'2026-11-16',orders:150}], 0, 150, cfg, 600000);
@@ -84,7 +85,8 @@ test('주별 금액이 없으면 쿠팡 지급을 건수 비율로 나눠도 합
   const days = [{date:'2026-11-16', orders:200}, {date:'2026-11-23', orders:100}];
   const r = api._dwEatsCalcDriver(days, 0, 300, cfg, 900001);
   assert.strictEqual(r.weeks[0].cp + r.weeks[1].cp, 900001);
-  assert.strictEqual(r.company, r.coupang - r.gross);
+  assert.strictEqual(r.vat, r.weeks[0].vat + r.weeks[1].vat);
+  assert.strictEqual(r.company, r.vat + r.coupang - r.gross);
 });
 test('부가세: 포함 금액만 주면 ÷1.1 공급가 기준', () => {
   const r = api._dwEatsCalcDriver([{date:'2026-06-17',orders:100}], 1840974, 100, D);
@@ -116,7 +118,26 @@ test('이벤트는 추가지급과 별도로 더해지고 회사 마진에서 �
   assert.strictEqual(r.over, 30*1700);
   assert.strictEqual(r.ev, 100000);
   assert.strictEqual(r.gross, 910000 + 30*1700 + 100000);
-  assert.strictEqual(r.company, 90000 - 30*1700 - 100000);
+  assert.strictEqual(r.company, 100000 + 90000 - 30*1700 - 100000);
   const wk = r.evItems.filter(x => x.type==='week')[0];
   assert.strictEqual(wk.ok, true);
+});
+
+test('확정 기준(2026-12-04): 기본 이벤트 = 주6일+200건 10만, 친구 초대 200건 10만 (151건 1,700원은 이벤트 아님)', () => {
+  const E = api._DW_EATS_EVENTS;
+  assert.strictEqual(E.length, 2);
+  assert.deepStrictEqual(E.map(e => [e.type, e.days||0, e.min||0, e.amt]), [['week',6,200,100000],['manual',0,0,100000]]);
+  assert.ok(!E.some(e => e.type === 'per'), '151건째 추가지급이 이벤트로 중복되면 안 됨');
+});
+test('확정 기준 예시: 주 6일 250건, 쿠팡 실지급 1,000,000원 + 친구 초대 1회', () => {
+  const days = [];
+  for (let i = 0; i < 6; i++) days.push({date:'2026-11-'+(15+i), orders:i<5?42:40, rejected:0}); // 250건, 6일
+  const c1 = Object.assign({}, cfg, {events: api._DW_EATS_EVENTS});
+  const r = api._dwEatsCalcDriver(days, 0, 250, c1, 1000000, {manual:{evinv200:1}});
+  assert.strictEqual(r.margin, 90000);
+  assert.strictEqual(r.over, 100*1700);
+  assert.strictEqual(r.ev, 200000);
+  assert.strictEqual(r.gross, 910000 + 170000 + 200000);
+  assert.strictEqual(r.vat, 100000);
+  assert.strictEqual(r.company, 100000 + 90000 - 170000 - 200000);
 });
