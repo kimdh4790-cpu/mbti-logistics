@@ -10413,14 +10413,16 @@ function _obRender(step, did, data){
   else if(step===4){
     title.textContent='👤 첫 직원 등록';
     sub.textContent='기사/직원을 1명 이상 등록하거나 나중에 일괄 등록하세요';
+    // 배달대행 업체는 '캠프' 대신 '거점'으로 표시 (사용자 2026-12-06). 택배(쿠팡 물류)를 같이 고르면 기존대로 '캠프'
+    var obT=window._obTypes||[], obDlv=obT.length?(obT.indexOf('delivery')>=0&&obT.indexOf('coupang')<0):_ddIsDlvOnly();
     content.innerHTML='<div style="display:flex;flex-direction:column;gap:10px">'
       +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
       +'<div class="fg"><label style="font-size:11px;color:var(--text3)">이름</label>'
       +'<input id="ob-emp-name" type="text" placeholder="홍길동" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
       +'<div class="fg"><label style="font-size:11px;color:var(--text3)">연락처</label>'
       +'<input id="ob-emp-phone" type="tel" placeholder="010-0000-0000" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
-      +'<div class="fg"><label style="font-size:11px;color:var(--text3)">캠프/소속</label>'
-      +'<input id="ob-emp-camp" type="text" placeholder="부산1" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
+      +'<div class="fg"><label style="font-size:11px;color:var(--text3)">'+(obDlv?'거점/소속':'캠프/소속')+'</label>'
+      +'<input id="ob-emp-camp" type="text" placeholder="'+(obDlv?'동래':'부산1')+'" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
       +'<div class="fg"><label style="font-size:11px;color:var(--text3)">근무유형</label>'
       +'<select id="ob-emp-type" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);font-size:12px">'
       +'<option value="coupang">📦 쿠팡 기사</option>'
@@ -10469,6 +10471,7 @@ function _obNext(did){
       if(el&&el.checked)types.push(v);
     });
     var svcType=types[0]||'full';
+    window._obTypes=types;
     if(_db) _db.collection('companies').doc(did).update({serviceTypes:types,serviceType:svcType,updatedAt:new Date().toISOString()}).catch(function(){});
   }
   else if(step===4){
