@@ -10413,14 +10413,16 @@ function _obRender(step, did, data){
   else if(step===4){
     title.textContent='👤 첫 직원 등록';
     sub.textContent='기사/직원을 1명 이상 등록하거나 나중에 일괄 등록하세요';
+    // 배달대행 업체는 '캠프' 대신 '거점'으로 표시 (사용자 2026-12-06). 택배(쿠팡 물류)를 같이 고르면 기존대로 '캠프'
+    var obT=window._obTypes||[], obDlv=obT.length?(obT.indexOf('delivery')>=0&&obT.indexOf('coupang')<0):_ddIsDlvOnly();
     content.innerHTML='<div style="display:flex;flex-direction:column;gap:10px">'
       +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
       +'<div class="fg"><label style="font-size:11px;color:var(--text3)">이름</label>'
       +'<input id="ob-emp-name" type="text" placeholder="홍길동" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
       +'<div class="fg"><label style="font-size:11px;color:var(--text3)">연락처</label>'
       +'<input id="ob-emp-phone" type="tel" placeholder="010-0000-0000" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
-      +'<div class="fg"><label style="font-size:11px;color:var(--text3)">캠프/소속</label>'
-      +'<input id="ob-emp-camp" type="text" placeholder="부산1" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
+      +'<div class="fg"><label style="font-size:11px;color:var(--text3)">'+(obDlv?'거점/소속':'캠프/소속')+'</label>'
+      +'<input id="ob-emp-camp" type="text" placeholder="'+(obDlv?'동래':'부산1')+'" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>'
       +'<div class="fg"><label style="font-size:11px;color:var(--text3)">근무유형</label>'
       +'<select id="ob-emp-type" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);font-size:12px">'
       +'<option value="coupang">📦 쿠팡 기사</option>'
@@ -10469,6 +10471,7 @@ function _obNext(did){
       if(el&&el.checked)types.push(v);
     });
     var svcType=types[0]||'full';
+    window._obTypes=types;
     if(_db) _db.collection('companies').doc(did).update({serviceTypes:types,serviceType:svcType,updatedAt:new Date().toISOString()}).catch(function(){});
   }
   else if(step===4){
@@ -13644,20 +13647,220 @@ window._dwDeliveryImgLoad=function(file){
   reader.readAsDataURL(file);
 };
 
+// ── 비밀번호 걸린 엑셀(쿠팡이츠 정산 파일 등) 풀기 (2026-12-06) ──
+// 엑셀 '암호로 보호'(ECMA-376 Agile, AES + SHA-512) 파일을 브라우저에서 풀어 일반 xlsx 바이트로 돌려줌. 서버로 보내지 않음.
+var _dwShaK=new Int32Array([0x428a2f98,0xd728ae22,0x71374491,0x23ef65cd,0xb5c0fbcf,0xec4d3b2f,0xe9b5dba5,0x8189dbbc,0x3956c25b,0xf348b538,0x59f111f1,0xb605d019,0x923f82a4,0xaf194f9b,0xab1c5ed5,0xda6d8118,0xd807aa98,0xa3030242,0x12835b01,0x45706fbe,0x243185be,0x4ee4b28c,0x550c7dc3,0xd5ffb4e2,0x72be5d74,0xf27b896f,0x80deb1fe,0x3b1696b1,0x9bdc06a7,0x25c71235,0xc19bf174,0xcf692694,0xe49b69c1,0x9ef14ad2,0xefbe4786,0x384f25e3,0x0fc19dc6,0x8b8cd5b5,0x240ca1cc,0x77ac9c65,0x2de92c6f,0x592b0275,0x4a7484aa,0x6ea6e483,0x5cb0a9dc,0xbd41fbd4,0x76f988da,0x831153b5,0x983e5152,0xee66dfab,0xa831c66d,0x2db43210,0xb00327c8,0x98fb213f,0xbf597fc7,0xbeef0ee4,0xc6e00bf3,0x3da88fc2,0xd5a79147,0x930aa725,0x06ca6351,0xe003826f,0x14292967,0x0a0e6e70,0x27b70a85,0x46d22ffc,0x2e1b2138,0x5c26c926,0x4d2c6dfc,0x5ac42aed,0x53380d13,0x9d95b3df,0x650a7354,0x8baf63de,0x766a0abb,0x3c77b2a8,0x81c2c92e,0x47edaee6,0x92722c85,0x1482353b,0xa2bfe8a1,0x4cf10364,0xa81a664b,0xbc423001,0xc24b8b70,0xd0f89791,0xc76c51a3,0x0654be30,0xd192e819,0xd6ef5218,0xd6990624,0x5565a910,0xf40e3585,0x5771202a,0x106aa070,0x32bbd1b8,0x19a4c116,0xb8d2d0c8,0x1e376c08,0x5141ab53,0x2748774c,0xdf8eeb99,0x34b0bcb5,0xe19b48a8,0x391c0cb3,0xc5c95a63,0x4ed8aa4a,0xe3418acb,0x5b9cca4f,0x7763e373,0x682e6ff3,0xd6b2b8a3,0x748f82ee,0x5defb2fc,0x78a5636f,0x43172f60,0x84c87814,0xa1f0ab72,0x8cc70208,0x1a6439ec,0x90befffa,0x23631e28,0xa4506ceb,0xde82bde9,0xbef9a3f7,0xb2c67915,0xc67178f2,0xe372532b,0xca273ece,0xea26619c,0xd186b8c7,0x21c0c207,0xeada7dd6,0xcde0eb1e,0xf57d4f7f,0xee6ed178,0x06f067aa,0x72176fba,0x0a637dc5,0xa2c898a6,0x113f9804,0xbef90dae,0x1b710b35,0x131c471b,0x28db77f5,0x23047d84,0x32caab7b,0x40c72493,0x3c9ebe0a,0x15c9bebc,0x431d67c4,0x9c100d4c,0x4cc5d4be,0xcb3e42b6,0x597f299c,0xfc657e2a,0x5fcb6fab,0x3ad6faec,0x6c44198c,0x4a475817]),_dwShaW=new Int32Array(160);
+function _dwSha512(bytes){
+  var K=_dwShaK,H=[0x6a09e667,0xf3bcc908,0xbb67ae85,0x84caa73b,0x3c6ef372,0xfe94f82b,0xa54ff53a,0x5f1d36f1,0x510e527f,0xade682d1,0x9b05688c,0x2b3e6c1f,0x1f83d9ab,0xfb41bd6b,0x5be0cd19,0x137e2179];
+  var n=bytes.length,padLen=((n+17+127)>>7)<<7,m=new Uint8Array(padLen);
+  m.set(bytes);m[n]=0x80;var bits=n*8;
+  m[padLen-1]=bits&255;m[padLen-2]=(bits>>>8)&255;m[padLen-3]=(bits>>>16)&255;m[padLen-4]=(bits>>>24)&255;
+  m[padLen-5]=Math.floor(bits/4294967296)&255;
+  var W=_dwShaW;
+  for(var off=0;off<padLen;off+=128){
+    for(var t=0;t<32;t++){var p=off+t*4;W[t]=(m[p]<<24)|(m[p+1]<<16)|(m[p+2]<<8)|m[p+3];}
+    for(t=16;t<80;t++){
+      var xh=W[(t-15)*2],xl=W[(t-15)*2+1];
+      var s0h=((xh>>>1)|(xl<<31))^((xh>>>8)|(xl<<24))^(xh>>>7);
+      var s0l=((xl>>>1)|(xh<<31))^((xl>>>8)|(xh<<24))^((xl>>>7)|(xh<<25));
+      xh=W[(t-2)*2];xl=W[(t-2)*2+1];
+      var s1h=((xh>>>19)|(xl<<13))^((xl>>>29)|(xh<<3))^(xh>>>6);
+      var s1l=((xl>>>19)|(xh<<13))^((xh>>>29)|(xl<<3))^((xl>>>6)|(xh<<26));
+      var l=(s0l>>>0)+(s1l>>>0)+(W[(t-7)*2+1]>>>0)+(W[(t-16)*2+1]>>>0);
+      var h=s0h+s1h+W[(t-7)*2]+W[(t-16)*2]+Math.floor(l/4294967296);
+      W[t*2]=h|0;W[t*2+1]=l|0;
+    }
+    var ah=H[0],al=H[1],bh=H[2],bl=H[3],ch=H[4],cl=H[5],dh=H[6],dl=H[7],eh=H[8],el=H[9],fh=H[10],fl=H[11],gh=H[12],gl=H[13],hh=H[14],hl=H[15];
+    for(t=0;t<80;t++){
+      var S1h=((eh>>>14)|(el<<18))^((eh>>>18)|(el<<14))^((el>>>9)|(eh<<23));
+      var S1l=((el>>>14)|(eh<<18))^((el>>>18)|(eh<<14))^((eh>>>9)|(el<<23));
+      var chh=(eh&fh)^(~eh&gh),chl=(el&fl)^(~el&gl);
+      var t1l=(hl>>>0)+(S1l>>>0)+(chl>>>0)+(K[t*2+1]>>>0)+(W[t*2+1]>>>0);
+      var t1h=hh+S1h+chh+K[t*2]+W[t*2]+Math.floor(t1l/4294967296);
+      var S0h=((ah>>>28)|(al<<4))^((al>>>2)|(ah<<30))^((al>>>7)|(ah<<25));
+      var S0l=((al>>>28)|(ah<<4))^((ah>>>2)|(al<<30))^((ah>>>7)|(al<<25));
+      var mjh=(ah&bh)^(ah&ch)^(bh&ch),mjl=(al&bl)^(al&cl)^(bl&cl);
+      var t2l=(S0l>>>0)+(mjl>>>0),t2h=S0h+mjh+Math.floor(t2l/4294967296);
+      hh=gh;hl=gl;gh=fh;gl=fl;fh=eh;fl=el;
+      var nel=(dl>>>0)+(t1l>>>0);eh=(dh+t1h+Math.floor(nel/4294967296))|0;el=nel|0;
+      dh=ch;dl=cl;ch=bh;cl=bl;bh=ah;bl=al;
+      var nal=(t1l>>>0)+(t2l>>>0);ah=(t1h+t2h+Math.floor(nal/4294967296))|0;al=nal|0;
+    }
+    var add=[ah,al,bh,bl,ch,cl,dh,dl,eh,el,fh,fl,gh,gl,hh,hl];
+    for(var i=0;i<16;i+=2){var lo=(H[i+1]>>>0)+(add[i+1]>>>0);H[i]=(H[i]+add[i]+Math.floor(lo/4294967296))|0;H[i+1]=lo|0;}
+  }
+  var out=new Uint8Array(64);
+  for(i=0;i<16;i++){out[i*4]=H[i]>>>24;out[i*4+1]=(H[i]>>>16)&255;out[i*4+2]=(H[i]>>>8)&255;out[i*4+3]=H[i]&255;}
+  return out;
+}
+function _dwCat(){var n=0,i;for(i=0;i<arguments.length;i++)n+=arguments[i].length;var o=new Uint8Array(n),p=0;for(i=0;i<arguments.length;i++){o.set(arguments[i],p);p+=arguments[i].length;}return o;}
+function _dwB64(s){var b=atob(s),o=new Uint8Array(b.length);for(var i=0;i<b.length;i++)o[i]=b.charCodeAt(i);return o;}
+function _dwLe32(i){return new Uint8Array([i&255,(i>>>8)&255,(i>>>16)&255,(i>>>24)&255]);}
+// 엑셀 파일이 '암호로 보호'된 OLE 파일인지 (zip 'PK'가 아니고 OLE 서명 D0CF11E0 + EncryptionInfo 스트림)
+function _dwXlsxIsLocked(u8){
+  if(!u8||u8.length<8||u8[0]!==0xD0||u8[1]!==0xCF||u8[2]!==0x11||u8[3]!==0xE0)return false;
+  try{var cfb=XLSX.CFB.read(u8,{type:'array'});return !!XLSX.CFB.find(cfb,'EncryptionInfo');}catch(e){return false;}
+}
+// WebCrypto AES-CBC는 패딩 없는 데이터를 못 풀어서, 마지막 블록 뒤에 '빈 패딩 블록'을 암호화해 붙인 뒤 풂
+async function _dwAesCbcRaw(keyBytes,iv,data){
+  var key=await crypto.subtle.importKey('raw',keyBytes,{name:'AES-CBC'},false,['encrypt','decrypt']);
+  var last=data.slice(data.length-16),pad=new Uint8Array(16).fill(16);
+  var extra=new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv:last},key,pad)).slice(0,16);
+  return new Uint8Array(await crypto.subtle.decrypt({name:'AES-CBC',iv:iv},key,_dwCat(data,extra)));
+}
+function _dwFit(b,n,fill){if(b.length>=n)return b.slice(0,n);var o=new Uint8Array(n).fill(fill);o.set(b);return o;}
+// 반환: 풀린 xlsx 바이트. 비밀번호가 틀리면 Error('WRONG_PASSWORD')
+async function _dwXlsxDecrypt(u8,password){
+  var cfb=XLSX.CFB.read(u8,{type:'array'});
+  var info=XLSX.CFB.find(cfb,'EncryptionInfo'),pkg=XLSX.CFB.find(cfb,'EncryptedPackage');
+  if(!info||!pkg)throw new Error('암호 정보가 없는 파일이에요');
+  var ib=new Uint8Array(info.content),eb=new Uint8Array(pkg.content);
+  if(!(ib[0]===4&&ib[2]===4))throw new Error('지원하지 않는 엑셀 암호 방식이에요. 엑셀에서 암호를 풀고 다시 저장해 올려 주세요');
+  var xml=new TextDecoder('utf-8').decode(ib.slice(8));
+  // 태그 속성만 필요해서 정규식으로 읽음 (<keyData .../>, <p:encryptedKey .../>)
+  function el(tag){var m=xml.match(new RegExp('<(?:\\w+:)?'+tag+'\\b([^>]*)>'));if(!m)return null;var at={};m[1].replace(/([\w:]+)="([^"]*)"/g,function(_,k,v){at[k]=v;});return{getAttribute:function(k){return at[k]==null?null:at[k];}};}
+  var kd=el('keyData'),ek=el('encryptedKey');
+  if(!kd||!ek)throw new Error('암호 정보를 읽지 못했어요');
+  if(String(ek.getAttribute('hashAlgorithm')).toUpperCase()!=='SHA512'||String(ek.getAttribute('cipherAlgorithm')).toUpperCase()!=='AES')
+    throw new Error('지원하지 않는 엑셀 암호 방식이에요 ('+ek.getAttribute('hashAlgorithm')+')');
+  var spin=parseInt(ek.getAttribute('spinCount'),10)||100000,keyLen=(parseInt(ek.getAttribute('keyBits'),10)||256)/8;
+  var pw=new Uint8Array(password.length*2);
+  for(var i=0;i<password.length;i++){var c=password.charCodeAt(i);pw[i*2]=c&255;pw[i*2+1]=c>>8;}
+  var h=_dwSha512(_dwCat(_dwB64(ek.getAttribute('saltValue')),pw));
+  var buf=new Uint8Array(68);
+  for(i=0;i<spin;i++){buf[0]=i&255;buf[1]=(i>>>8)&255;buf[2]=(i>>>16)&255;buf[3]=(i>>>24)&255;buf.set(h,4);h=_dwSha512(buf);}
+  var kSalt=_dwB64(ek.getAttribute('saltValue'));
+  async function dec(block,b64){var k=_dwFit(_dwSha512(_dwCat(h,new Uint8Array(block))),keyLen,0x36);return _dwAesCbcRaw(k,kSalt,_dwB64(b64));}
+  var vIn=await dec([0xfe,0xa7,0xd2,0x76,0x3b,0x4b,0x9e,0x79],ek.getAttribute('encryptedVerifierHashInput'));
+  var vHash=await dec([0xd7,0xaa,0x0f,0x6d,0x30,0x61,0x34,0x4e],ek.getAttribute('encryptedVerifierHashValue'));
+  var calc=_dwSha512(vIn.slice(0,parseInt(ek.getAttribute('saltSize'),10)||16));
+  for(i=0;i<64;i++)if(calc[i]!==vHash[i])throw new Error('WRONG_PASSWORD');
+  var secret=(await dec([0x14,0x6e,0x0b,0xe7,0xab,0xac,0xd0,0xd6],ek.getAttribute('encryptedKeyValue'))).slice(0,keyLen);
+  var size=eb[0]+eb[1]*256+eb[2]*65536+eb[3]*16777216+(eb[4]+eb[5]*256)*4294967296;
+  var dSalt=_dwB64(kd.getAttribute('saltValue')),bs=parseInt(kd.getAttribute('blockSize'),10)||16;
+  var out=new Uint8Array(size),body=eb.subarray(8);
+  var key=await crypto.subtle.importKey('raw',secret,{name:'AES-CBC'},false,['encrypt','decrypt']);
+  for(var seg=0,pos=0;pos<size;seg++,pos+=4096){
+    var chunk=body.slice(seg*4096,Math.min(body.length,seg*4096+4096));
+    chunk=chunk.slice(0,chunk.length-chunk.length%16);
+    var iv=_dwSha512(_dwCat(dSalt,_dwLe32(seg))).slice(0,bs);
+    var last=chunk.slice(chunk.length-16);
+    var extra=new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv:last},key,new Uint8Array(16).fill(16))).slice(0,16);
+    var plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-CBC',iv:iv},key,_dwCat(chunk,extra)));
+    out.set(plain.subarray(0,Math.min(plain.length,size-pos)),pos);
+  }
+  if(out[0]!==0x50||out[1]!==0x4B)throw new Error('WRONG_PASSWORD');
+  return out;
+}
+// 비밀번호 입력 창 (휴대폰용: 16px 글자, 보기 토글). 취소하면 null
+function _dwAskXlsxPw(fileName,msg){
+  return new Promise(function(ok){
+    var m=document.createElement('div');
+    m.id='dw-xlsx-pw';
+    m.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px';
+    m.innerHTML='<div style="background:#fff;color:#111;border-radius:14px;padding:18px;width:100%;max-width:360px;box-shadow:0 8px 30px rgba(0,0,0,.25)">'
+      +'<div style="font-size:16px;font-weight:800;margin-bottom:6px">🔒 엑셀 비밀번호</div>'
+      +'<div style="font-size:13px;color:#555;line-height:1.5;margin-bottom:10px;word-break:break-all">'+esc(fileName||'')+' 파일에 비밀번호가 걸려 있어요. 쿠팡이츠에서 받은 비밀번호(보통 사업자번호 숫자만)를 넣어 주세요.</div>'
+      +(msg?'<div style="font-size:13px;color:#dc2626;font-weight:700;margin-bottom:8px">'+esc(msg)+'</div>':'')
+      +'<div style="display:flex;gap:6px"><input id="dw-xlsx-pw-in" type="password" autocomplete="off" inputmode="text" style="flex:1;min-width:0;font-size:16px;padding:11px 12px;border:1.5px solid #cbd5e1;border-radius:10px">'
+      +'<button type="button" id="dw-xlsx-pw-eye" style="min-width:56px;min-height:44px;border:1.5px solid #cbd5e1;background:#f8fafc;border-radius:10px;font-size:13px">보기</button></div>'
+      +'<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:10px 0 14px;min-height:32px"><input id="dw-xlsx-pw-save" type="checkbox" checked style="width:18px;height:18px">이 기기에 기억하기 (다음부터 안 물어봄)</label>'
+      +'<div style="display:flex;gap:8px"><button type="button" id="dw-xlsx-pw-no" style="flex:1;min-height:46px;border:none;background:#e2e8f0;border-radius:10px;font-size:15px;font-weight:700">취소</button>'
+      +'<button type="button" id="dw-xlsx-pw-ok" style="flex:2;min-height:46px;border:none;background:#7c3aed;color:#fff;border-radius:10px;font-size:15px;font-weight:800">열기</button></div></div>';
+    document.body.appendChild(m);
+    var inp=m.querySelector('#dw-xlsx-pw-in');
+    function done(v){m.remove();ok(v);}
+    m.querySelector('#dw-xlsx-pw-eye').onclick=function(){var s=inp.type==='password';inp.type=s?'text':'password';this.textContent=s?'숨기기':'보기';};
+    m.querySelector('#dw-xlsx-pw-no').onclick=function(){done(null);};
+    m.querySelector('#dw-xlsx-pw-ok').onclick=function(){var v=inp.value.trim();if(!v){inp.focus();return;}done({pw:v,save:m.querySelector('#dw-xlsx-pw-save').checked});};
+    inp.addEventListener('keydown',function(e){if(e.key==='Enter')m.querySelector('#dw-xlsx-pw-ok').click();});
+    setTimeout(function(){inp.focus();},50);
+  });
+}
+// 잠긴 엑셀이면 비밀번호로 풀어서, 아니면 그대로 돌려줌. 취소하면 null. 기억한 비밀번호를 먼저 시도
+async function _dwUnlockXlsx(u8,fileName){
+  if(!_dwXlsxIsLocked(u8))return u8;
+  if(!window.crypto||!crypto.subtle)throw new Error('이 브라우저에서는 비밀번호 엑셀을 풀 수 없어요. 엑셀에서 암호를 풀고 다시 올려 주세요');
+  var KEY='dw_xlsxPw', saved='';
+  try{saved=localStorage.getItem(KEY)||'';}catch(e){}
+  if(saved){
+    toast('🔓 기억한 비밀번호로 여는 중...');
+    try{return await _dwXlsxDecrypt(u8,saved);}catch(e){if(e.message!=='WRONG_PASSWORD')throw e;}
+  }
+  var msg=saved?'기억해 둔 비밀번호가 맞지 않아요. 다시 넣어 주세요.':'';
+  for(var tries=0;tries<5;tries++){
+    var a=await _dwAskXlsxPw(fileName,msg);
+    if(!a)return null;
+    toast('🔓 비밀번호 확인 중...');
+    await new Promise(function(r){setTimeout(r,30);}); // 토스트가 먼저 보이게
+    try{
+      var out=await _dwXlsxDecrypt(u8,a.pw);
+      try{if(a.save)localStorage.setItem(KEY,a.pw);else localStorage.removeItem(KEY);}catch(e){}
+      return out;
+    }catch(e){if(e.message!=='WRONG_PASSWORD')throw e;msg='비밀번호가 맞지 않아요. 다시 확인해 주세요.';}
+  }
+  return null;
+}
+// 쿠팡이츠 '일별 정산 리포트'(하루치 파일: 종합 시트에 '라이선스별 정산 예정 금액' 표, '일자별 정산내역' 시트 없음)를
+// 주간 파일의 '일자별 정산내역'과 같은 모양(날짜·성함·총 정산 오더수·정산금액(부가세 포함))으로 바꿔 줌. 해당 없으면 null
+function _dwCpDailyRows(wb){
+  if(wb.SheetNames.some(function(n){return n.indexOf('일자별')>=0||n.indexOf('일별')>=0;}))return null;
+  var sn=wb.SheetNames.find(function(n){return n.indexOf('종합')>=0;});
+  if(!sn)return null;
+  var r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''});
+  var head=r.slice(0,8).map(function(x){return x.join('|');}).join('|');
+  if(head.indexOf('일별 정산')<0&&head.indexOf('일정산')<0)return null;
+  var date=null,hi=-1,cN=-1,cO=-1,cT=-1,cA=-1;
+  for(var i=0;i<Math.min(r.length,10)&&date==null;i++)r[i].forEach(function(v){if(date==null&&typeof v==='number'&&v>40000&&v<80000)date=Math.floor(v);});
+  for(i=0;i<r.length&&hi<0;i++){
+    var n=-1;r[i].forEach(function(v,ci){if(n<0&&String(v).trim()==='성함')n=ci;});
+    if(n<0)continue;
+    hi=i;cN=n;
+    r[i].forEach(function(v,ci){var t=String(v||'').replace(/\s/g,'');
+      if(cO<0&&t.indexOf('총정산오더수')>=0)cO=ci;
+      else if(cT<0&&t.indexOf('총정산예정금액')>=0)cT=ci;
+      else if(cA<0&&t==='정산금액')cA=ci;});
+  }
+  if(hi<0||date==null||cO<0)return null;
+  var rows=[['','날짜','','성함','총 정산 오더수','정산금액']];
+  for(i=hi+1;i<r.length;i++){
+    var nm=String(r[i][cN]||'').trim();if(!nm)continue;
+    var o=parseFloat(r[i][cO])||0;
+    // '총 정산예정 금액(부가세 포함)'은 병합칸이라 값이 오른쪽 칸에 있음. 없으면 정산금액 × 1.1
+    var t=cT>=0?(parseFloat(r[i][cT])||parseFloat(r[i][cT+1])||0):0;
+    if(!t&&cA>=0)t=(parseFloat(r[i][cA])||0)*1.1;
+    if(!o&&!t)continue;
+    rows.push(['',date,'',nm,o,Math.round(t)]);
+  }
+  return rows.length>1?rows:null;
+}
+
 function _dwDeliveryFileLoad(file){
   if(!file)return;
   toast('⏳ 파일 파싱 중...');
   var reader=new FileReader();
   reader.onload=function(ev){
+    // 비밀번호 걸린 엑셀이면 먼저 풀고 (2026-12-06)
+    _dwUnlockXlsx(new Uint8Array(ev.target.result),file.name).then(function(data){
+      if(!data){toast('비밀번호 입력을 취소했어요');return;}
+      _dwDeliveryParseBytes(data,file);
+    }).catch(function(err){toast('❌ '+err.message);});
+  };
+  reader.readAsArrayBuffer(file);
+}
+function _dwDeliveryParseBytes(data,file){
     try{
-      var data=new Uint8Array(ev.target.result);
       // cellDates:false → 날짜를 항상 Excel 시리얼 숫자로 반환
       var wb=XLSX.read(data,{type:'array',cellDates:false,raw:true});
+      // 하루치 '일별 정산 리포트'면 종합 시트의 기사별 표를 일자별 모양으로 바꿔 씀 (주 정산 '종합' 실지급액은 쓰지 않음)
+      var dailyRows=_dwCpDailyRows(wb), sheetName, rows;
+      if(dailyRows){sheetName='종합(일별 리포트)';rows=dailyRows;}
+      else{
       // '일자별 정산내역' 시트 우선, 없으면 두 번째 시트
-      var sheetName=wb.SheetNames.find(function(n){return n.indexOf('일자별')>=0||n.indexOf('일별')>=0;});
+      sheetName=wb.SheetNames.find(function(n){return n.indexOf('일자별')>=0||n.indexOf('일별')>=0;});
       if(!sheetName) sheetName=wb.SheetNames.length>1?wb.SheetNames[1]:wb.SheetNames[0];
-      var ws=wb.Sheets[sheetName];
-      var rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+      rows=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{header:1,defval:''});
+      }
 
       // 헤더 행 탐색 (최대 25행 내 '성함' 또는 '라이선스 ID' 포함 행)
       var hdrRow=-1;
@@ -13717,7 +13920,7 @@ function _dwDeliveryFileLoad(file){
       // 파일 1개 = 쿠팡 정산 1주. 그 주의 시작일(weekKey)에 기사별 금액을 붙여 저장
       try{
         var sumName=wb.SheetNames.find(function(n){return n.indexOf('종합')>=0;});
-        if(sumName){
+        if(sumName&&!dailyRows){
           var srows=XLSX.utils.sheet_to_json(wb.Sheets[sumName],{header:1,defval:''});
           var sh=-1,sNameCol=-1,sPayCol=-1;
           for(var si=0;si<Math.min(srows.length,30)&&sh<0;si++){
@@ -13765,8 +13968,6 @@ function _dwDeliveryFileLoad(file){
       toast('✅ '+parsed.length+'명 | col=날'+colDate+'성'+colName+'건'+colOrders+'금'+colAmount+' | hdr='+hdrRow);
       _dwDeliveryShowPreview(parsed, file.name);
     }catch(err){toast('❌ 파싱 오류: '+err.message);}
-  };
-  reader.readAsArrayBuffer(file);
 }
 
 function _dwDeliveryShowPreview(parsed, fileName){
