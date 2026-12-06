@@ -363,6 +363,8 @@ _checkSlugDuplicate(this.value);
         <div id="j-dlv-wrap" style="display:none;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px">
           <div class="fg"><label>배달 플랫폼 <span style="color:var(--red)">*</span> <span style="color:var(--text3);font-size:10px;font-weight:400">(둘 다 하면 둘 다 선택)</span></label>
             <div style="display:flex;gap:6px" role="group" aria-label="배달 플랫폼"><button type="button" id="j-plat-bm" onclick="_jSetPlat('bm')" style="flex:1;min-height:44px;border:2px solid var(--border);border-radius:8px;background:transparent;color:var(--text);font-size:12px;font-weight:700;cursor:pointer">배민</button><button type="button" id="j-plat-cpe" onclick="_jSetPlat('cpe')" style="flex:1;min-height:44px;border:2px solid var(--border);border-radius:8px;background:transparent;color:var(--text);font-size:12px;font-weight:700;cursor:pointer">쿠팡이츠</button><button type="button" id="j-plat-both" onclick="_jSetPlat('both')" style="flex:1;min-height:44px;border:2px solid var(--border);border-radius:8px;background:transparent;color:var(--text);font-size:12px;font-weight:700;cursor:pointer">둘 다</button></div><input id="j-plat" type="hidden" value=""></div>
+          <div class="fg" id="j-hub-wrap" style="display:none"><label>거점 <span style="color:var(--red)">*</span> <span style="color:var(--text3);font-size:10px;font-weight:400">(일하는 곳)</span></label>
+            <select id="j-hub" aria-label="거점" style="width:100%;min-height:44px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:16px"><option value="">거점 선택</option></select></div>
           <div class="fg" id="j-bmid-wrap" style="display:none"><label>배민 아이디 <span style="color:var(--text3);font-size:10px;font-weight:400">(선택 · 정산 엑셀 자동 연결용)</span></label><input id="j-bmid" type="text" autocomplete="off" placeholder="배민 라이더 아이디"></div>
           <div class="fg"><label>정산 받을 계좌 <span style="color:var(--red)">*</span></label>
             <select id="j-bank" aria-label="은행" style="width:100%;min-height:44px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;margin-bottom:6px"><option value="">은행 선택</option><option value="KB국민">KB국민</option><option value="신한">신한</option><option value="우리">우리</option><option value="하나">하나</option><option value="NH농협">NH농협</option><option value="IBK기업">IBK기업</option><option value="카카오뱅크">카카오뱅크</option><option value="토스뱅크">토스뱅크</option><option value="케이뱅크">케이뱅크</option><option value="SC제일">SC제일</option><option value="iM뱅크(대구)">iM뱅크(대구)</option><option value="부산">부산</option><option value="경남">경남</option><option value="광주">광주</option><option value="전북">전북</option><option value="제주">제주</option><option value="우체국">우체국</option><option value="새마을금고">새마을금고</option><option value="신협">신협</option><option value="수협">수협</option><option value="KDB산업">KDB산업</option><option value="씨티">씨티</option><option value="기타">기타</option></select>
@@ -7163,9 +7165,10 @@ function _quickVerifyCode(code){
             msg.innerHTML='<span style="color:var(--green)">✅ '+esc(data.companyName||'확인됨')+'</span>';
           }
           _jDlvShow(!!data.hasDelivery);
+          _jSetHubs(data.hasDelivery?data.hubs:[]);
         } else {
           if(el){el.dataset.companyId='';el.dataset.companyName='';}
-          _jDlvShow(false);
+          _jDlvShow(false);_jSetHubs([]);
           msg.innerHTML='<span style="color:var(--red)">❌ 코드를 찾을 수 없습니다<br><span style="font-size:10px">관리자에게 정확한 코드 확인 요청</span></span>';
         }
       }).catch(function(e){msg.innerHTML='<span style="color:var(--red)">오류: '+e.message+'</span>';});
@@ -7188,6 +7191,9 @@ function _fullCodeCheck(code){
     }).catch(function(){});
   },500);
 }
+// 배달 거점 목록 (대리점이 '배달 기사 관리'에서 정함). 목록이 있으면 가입 때 꼭 고르게 (2026-12-06)
+function _jSetHubs(hubs){hubs=Array.isArray(hubs)?hubs.filter(Boolean):[];window._joinHubs=hubs;var w=document.getElementById('j-hub-wrap'),s=document.getElementById('j-hub');if(!w||!s)return;
+  s.innerHTML='<option value="">거점 선택</option>'+hubs.map(function(h){return '<option value="'+esc(h)+'">'+esc(h)+'</option>';}).join('');if(hubs.length===1)s.value=hubs[0];w.style.display=hubs.length?'':'none';}
 function _jDlvShow(on){window._joinIsDlv=!!on;var w=document.getElementById('j-dlv-wrap');if(w)w.style.display=on?'':'none';var r=document.getElementById('j-ssn-req');if(r){r.textContent=on?'*':'(선택)';r.style.color=on?'var(--red)':'var(--text3)';}}
 function _jSetPlat(k){var h=document.getElementById('j-plat');if(h)h.value=k;['bm','cpe','both'].forEach(function(x){var b=document.getElementById('j-plat-'+x);if(!b)return;var on=x===k;b.style.borderColor=on?'var(--brand)':'var(--border)';b.style.background=on?'rgba(0,200,248,.1)':'transparent';b.style.color=on?'var(--brand)':'var(--text)';b.setAttribute('aria-pressed',on?'true':'false');});var bw=document.getElementById('j-bmid-wrap');if(bw)bw.style.display=(k==='bm'||k==='both')?'':'none';}
 function _jSsnFmt(v){var d=String(v||'').replace(/[^0-9]/g,'');return d.length===13?d.slice(0,6)+'-'+d.slice(6):'';}
@@ -7213,11 +7219,13 @@ function doQuickJoin(){
   var bizKind=isBiz?((document.getElementById('j-biz-kind')||{}).value||'').trim():'';
   var bizAddr=isBiz?((document.getElementById('j-biz-addr')||{}).value||'').trim():'';
   var ssn=((document.getElementById('j-ssn')||{}).value||'').trim();
-  var platform='',bmUserId='',bankName='',bankAccount='',accountHolder='';
+  var platform='',bmUserId='',bankName='',bankAccount='',accountHolder='',hub='';
   if(window._joinIsDlv){
     platform=((document.getElementById('j-plat')||{}).value||'');
     bmUserId=(platform==='bm'||platform==='both')?((document.getElementById('j-bmid')||{}).value||'').trim():'';
     if(!platform){if(err){err.textContent='배민, 쿠팡이츠, 둘 다 중에서 골라 주세요';err.style.display='';}return;}
+    hub=((document.getElementById('j-hub')||{}).value||'');
+    if((window._joinHubs||[]).length&&!hub){if(err){err.textContent='거점을 골라 주세요';err.style.display='';}return;}
     if(!_jSsnOk(ssn)){if(err){err.textContent='주민번호 13자리를 정확히 입력해 주세요 (같은 이름 기사 구분용)';err.style.display='';}return;}
     ssn=_jSsnFmt(ssn);
     bankName=((document.getElementById('j-bank')||{}).value||'').trim();
@@ -7269,7 +7277,7 @@ function doQuickJoin(){
       driverId:driverId,role:joinRoleQ,isBiz:isBiz,bizNum:bizNum,bizName:bizName,
       bizType:bizType,bizKind:bizKind,bizAddr:bizAddr,ssn:ssn,joinDate:joinDate,pw:pwHash,
       uid:authUid,email:email};
-    if(platform){payload.platform=platform;if(bmUserId)payload.bmUserId=bmUserId;}
+    if(platform){payload.platform=platform;if(bmUserId)payload.bmUserId=bmUserId;if(hub)payload.camp=hub;}
     if(bankName&&bankAccount){payload.bankName=bankName;payload.bankAccount=bankAccount;payload.accountHolder=accountHolder;}
     fetch('/api/driver-join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
       .then(function(r){return r.json();})
@@ -13778,8 +13786,15 @@ function _dwAskXlsxPw(fileName,msg){
   });
 }
 // 잠긴 엑셀이면 비밀번호로 풀어서, 아니면 그대로 돌려줌. 취소하면 null. 기억한 비밀번호를 먼저 시도
-async function _dwUnlockXlsx(u8,fileName){
-  if(!_dwXlsxIsLocked(u8))return u8;
+function _dwUnlockXlsx(u8,fileName){
+  if(!_dwXlsxIsLocked(u8))return Promise.resolve(u8);
+  // 여러 파일을 한꺼번에 올려도 비밀번호 창이 하나씩 뜨게 차례로 처리 (두 번째부터는 기억한 비밀번호로 바로 열림)
+  var p=(window._dwUnlockQ||Promise.resolve()).then(function(){return _dwUnlockXlsx1(u8,fileName);});
+  window._dwUnlockQ=p.catch(function(){});return p;
+}
+// 쿠팡이츠 정산 파일인지 (배민 칸에 잘못 올렸을 때 안내용)
+function _dwIsEatsWb(wb){var n=wb.SheetNames.join('|');return n.indexOf('종합')>=0&&(n.indexOf('일자별')>=0||n.indexOf('오더별 상세')>=0||n.indexOf('협력사 자체 미션')>=0);}
+async function _dwUnlockXlsx1(u8,fileName){
   if(!window.crypto||!crypto.subtle)throw new Error('이 브라우저에서는 비밀번호 엑셀을 풀 수 없어요. 엑셀에서 암호를 풀고 다시 올려 주세요');
   var KEY='dw_xlsxPw', saved='';
   try{saved=localStorage.getItem(KEY)||'';}catch(e){}
@@ -14047,7 +14062,7 @@ function _dwDeliveryShowPreview(parsed, fileName){
     +'<div style="font-size:10px;color:#f59e0b;white-space:nowrap">'+totalAmt.toLocaleString()+'원</div>'
     +'</td></tr>';
   html+='</tbody></table></div>';
-  res.innerHTML=html;
+  res.innerHTML=document.getElementById('bs-root')?'<div data-s="settle">'+html+'</div>':html; // 새 화면: 업로드 결과는 정산 메뉴에서만 보이게
 }
 
 window._dwDeliverySave=function(){
@@ -16812,15 +16827,17 @@ window._bmUpload=function(files){
     return new Promise(function(ok,bad){
       var rd=new FileReader();
       rd.onload=function(ev){
-        try{
-          var wb=XLSX.read(new Uint8Array(ev.target.result),{type:'array',raw:true});
+        // 비밀번호 걸린 엑셀이면 먼저 풀기 (2026-12-06)
+        _dwUnlockXlsx(new Uint8Array(ev.target.result),f.name).then(function(u8){
+          if(!u8)return bad(new Error('비밀번호 입력을 취소했어요'));
+          var wb=XLSX.read(u8,{type:'array',raw:true});
           var got=null;
           wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});
-          if(!got)return bad(new Error(f.name+': 배달번호·라이더명 열을 찾지 못했어요'));
+          if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));
           tot.rows+=got.rows;tot.dup+=got.dup;tot.skipped+=got.skipped;
           Object.keys(got.byDate).forEach(function(d){all[d]=got.byDate[d];});
           ok();
-        }catch(e){bad(e);}
+        }).catch(bad);
       };
       rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};
       rd.readAsArrayBuffer(f);
@@ -17490,7 +17507,7 @@ window._bsUpload=function(files){
   var did=window._bsDid,st=document.getElementById('bs-xl-st');function say(t){if(st)st.innerHTML=t;}
   say('엑셀 읽는 중…');
   var all={},tot={rows:0,dup:0},names=[],mis={};
-  Promise.all(Array.prototype.map.call(files,function(f){names.push(f.name);return new Promise(function(ok,bad){var rd=new FileReader();rd.onload=function(ev){try{var wb=XLSX.read(new Uint8Array(ev.target.result),{type:'array',raw:true}),got=null;wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});wb.SheetNames.forEach(function(sn){_bsParseMission(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}),mis);});if(!got)return bad(new Error(f.name+': 배달번호·라이더명 열을 찾지 못했어요'));tot.rows+=got.rows;tot.dup+=got.dup;Object.keys(got.byDate).forEach(function(d){all[d]=got.byDate[d];});ok();}catch(e){bad(e);}};rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};rd.readAsArrayBuffer(f);});}))
+  Promise.all(Array.prototype.map.call(files,function(f){names.push(f.name);return new Promise(function(ok,bad){var rd=new FileReader();rd.onload=function(ev){_dwUnlockXlsx(new Uint8Array(ev.target.result),f.name).then(function(u8){if(!u8)return bad(new Error('비밀번호 입력을 취소했어요'));var wb=XLSX.read(u8,{type:'array',raw:true}),got=null;wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});wb.SheetNames.forEach(function(sn){_bsParseMission(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}),mis);});if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));tot.rows+=got.rows;tot.dup+=got.dup;Object.keys(got.byDate).forEach(function(d){all[d]=got.byDate[d];});ok();}).catch(bad);};rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};rd.readAsArrayBuffer(f);});}))
   .then(function(){
     var dates=Object.keys(all).sort();if(!dates.length)throw new Error('날짜가 있는 배달 내역이 없어요');
     var weeks={};dates.forEach(function(d){var w=_bmWeekStart(d);(weeks[w]=weeks[w]||[]).push(d);});
@@ -18192,6 +18209,8 @@ function pageDeliveryDrivers(){
   var did=_CU.dealerId||_CU.uid||'';window._bsDid=did;
   c.innerHTML=_bsStyle()+'<div class="bs" id="dd-root"><div class="bs-empty">불러오는 중…</div></div>';
   _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){}).then(function(){
+    return _db.collection('companies').doc(did).get().then(function(cs){window._ddHubs=((cs.exists&&cs.data().dlvHubs)||[]).filter(Boolean);}).catch(function(){window._ddHubs=window._ddHubs||[];});
+  }).then(function(){
     if(window._ddUnsub)window._ddUnsub();
     window._ddUnsub=_db.collection('drivers').where('dealerId','==',did).onSnapshot(function(snap){
       var seen={};window._ddAll=[];
@@ -18210,16 +18229,17 @@ function _ddActive(d){return d.is_active!==false&&['탈퇴','퇴직','거부'].i
 function _ddRender(){
   var r=document.getElementById('dd-root');if(!r)return;window._ddEditing=null;
   var S=window._ddState,all=_ddList(),q=S.q.trim().toLowerCase();
-  var cnt={all:0,bm:0,cpe:0,none:0,nobank:0,edu:0,eduWait:0,off:0};
-  all.forEach(function(d){var p=_ddPlatOf(d);if(!_ddActive(d)){cnt.off++;return;}cnt.all++;if(p==='bm'||p==='both')cnt.bm++;if(p==='cpe'||p==='both')cnt.cpe++;if(!p)cnt.none++;if(!(d.accountNumber||d.bankAccount))cnt.nobank++;if(d.safetyEduStatus!=='ok')cnt.edu++;if(d.safetyEduStatus==='submitted')cnt.eduWait++;});
+  var cnt={all:0,bm:0,cpe:0,none:0,nohub:0,nobank:0,edu:0,eduWait:0,off:0},hubs=window._ddHubs||[];
+  all.forEach(function(d){var p=_ddPlatOf(d);if(!_ddActive(d)){cnt.off++;return;}cnt.all++;if(hubs.length&&!d.camp)cnt.nohub++;if(p==='bm'||p==='both')cnt.bm++;if(p==='cpe'||p==='both')cnt.cpe++;if(!p)cnt.none++;if(!(d.accountNumber||d.bankAccount))cnt.nobank++;if(d.safetyEduStatus!=='ok')cnt.edu++;if(d.safetyEduStatus==='submitted')cnt.eduWait++;});
   var list=all.filter(function(d){var p=_ddPlatOf(d),act=_ddActive(d);
     if(S.tab==='off')return !act;if(!act)return false;
-    if(S.tab==='bm'&&!(p==='bm'||p==='both'))return false;if(S.tab==='cpe'&&!(p==='cpe'||p==='both'))return false;if(S.tab==='none'&&p)return false;if(S.tab==='nobank'&&(d.accountNumber||d.bankAccount))return false;if(S.tab==='edu'&&d.safetyEduStatus==='ok')return false;
-    if(q&&[d.name,d.phone,d.bmUserId,d.bankName].join(' ').toLowerCase().indexOf(q)<0)return false;return true;});
+    if(S.tab==='bm'&&!(p==='bm'||p==='both'))return false;if(S.tab==='cpe'&&!(p==='cpe'||p==='both'))return false;if(S.tab==='none'&&p)return false;if(S.tab==='nohub'&&d.camp)return false;if(S.tab.indexOf('hub:')===0&&d.camp!==S.tab.slice(4))return false;if(S.tab==='nobank'&&(d.accountNumber||d.bankAccount))return false;if(S.tab==='edu'&&d.safetyEduStatus==='ok')return false;
+    if(q&&[d.name,d.phone,d.bmUserId,d.bankName,d.camp].join(' ').toLowerCase().indexOf(q)<0)return false;return true;});
   var PS=10,pages=Math.max(1,Math.ceil(list.length/PS));if(S.page>=pages)S.page=pages-1;
-  var tabs=[['all','전체',cnt.all],['bm','배민',cnt.bm],['cpe','쿠팡이츠',cnt.cpe],['none','소속 미지정',cnt.none],['nobank','계좌 미입력',cnt.nobank],['edu','교육 미확인',cnt.edu],['off','퇴직',cnt.off]].filter(function(t){return t[0]==='all'||t[2]>0||S.tab===t[0];});
+  var tabs=[['all','전체',cnt.all],['bm','배민',cnt.bm],['cpe','쿠팡이츠',cnt.cpe],['none','소속 미지정',cnt.none]].concat(hubs.map(function(h){return ['hub:'+h,h,all.filter(function(d){return _ddActive(d)&&d.camp===h;}).length];}),[['nohub','거점 미지정',cnt.nohub],['nobank','계좌 미입력',cnt.nobank],['edu','교육 미확인',cnt.edu],['off','퇴직',cnt.off]]).filter(function(t){return t[0]==='all'||t[2]>0||S.tab===t[0];});
   var h='<div class="bs-card"><div class="bs-h">배달 기사 관리</div><div class="bs-sub">기사가 가입 링크로 가입하면 여기에 바로 나와요. 이름을 누르면 정보를 고칠 수 있어요.</div>'
     +'<div class="bs-code" id="bs-join-code">'+_bsJoinInner()+'</div></div>'
+    +_ddHubCard()
     +(cnt.edu?'<div class="bs-card" style="border-color:rgba(220,38,38,.35)"><div class="bs-h" style="font-size:14px">교통안전 교육 확인 안 된 기사 '+cnt.edu+'명'+(cnt.eduWait?' (이수증 확인 대기 '+cnt.eduWait+'명)':'')+'</div><div class="bs-sub">2026년 12월 3일부터 법정 교통안전 교육을 이수한 기사만 배달할 수 있어요. 기사가 올린 이수증을 열어 확인해 주세요. <button type="button" class="bs-btn ghost" style="margin-left:4px" onclick="_ddTab(\'edu\')">목록 보기</button></div></div>':'')
     +'<div class="bs-tabs" role="tablist">'+tabs.map(function(t){return '<button type="button" class="'+(S.tab===t[0]?'on':'')+'" onclick="_ddTab(\''+t[0]+'\')">'+t[1]+' '+t[2]+'</button>';}).join('')+'</div>'
     +'<input type="search" id="dd-q" placeholder="이름·연락처·배민 아이디 검색" value="'+esc(S.q)+'" oninput="window._ddState.q=this.value;window._ddState.page=0;_ddRenderList()" style="width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);padding:0 12px;font-size:16px">'
@@ -18233,12 +18253,39 @@ function _ddRenderList(list){
   if(!list.length){box.innerHTML='<div class="bs-empty">'+((window._ddAll||[]).length||S.q?'조건에 맞는 기사가 없어요.':'아직 가입한 배달 기사가 없어요. 위 가입 링크를 기사에게 보내 주세요.')+'</div>';return;}
   box.innerHTML='<div style="display:grid;gap:8px">'+list.slice(pg*PS,pg*PS+PS).map(function(d){var p=_ddPlatOf(d),acc=d.accountNumber||d.bankAccount||'';
     return '<button type="button" class="bs-card" style="text-align:left;cursor:pointer;color:var(--text);font:inherit;width:100%" onclick="_ddEdit(\''+esc(d._id)+'\')">'
-      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
       +'<div class="bs-sub">'+[d.phone?String(d.phone).replace(/^(\d{3})(\d{3,4})(\d{4})$/,'$1-$2-$3'):'연락처 없음',d.ssn?'주민 '+_bsSsnMask(d.ssn):'주민번호 미입력',d.bmUserId?'배민 '+esc(d.bmUserId):''].filter(Boolean).map(esc).join(' · ')+'</div>'
       +'<div class="bs-sub">'+(acc?'계좌 '+esc([d.bankName||'',acc,d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' ')):'<span style="color:#92400e;font-weight:700">계좌 미입력</span>')+'</div>'
       +'<div class="bs-sub">'+_ddEduBadge(d)+'</div></button>';}).join('')+'</div>'
     +(pages>1?'<div class="bs-pg" style="margin-top:8px"><button type="button" class="bs-btn ghost"'+(pg?'':' disabled')+' onclick="window._ddState.page--;_ddRender()">이전</button><span>'+(pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost"'+(pg<pages-1?'':' disabled')+' onclick="window._ddState.page++;_ddRender()">다음</button></div>':'');
 }
+// ── 거점 (2026-12-06): 대리점이 거점 목록을 정하고(companies.dlvHubs), 기사 가입·수정 때 목록에서 고름. 기사 문서의 camp 칸에 저장 ──
+function _ddHubCard(){
+  var hubs=window._ddHubs||[];
+  return '<div class="bs-card"><div class="bs-h" style="font-size:15px">거점</div><div class="bs-sub">기사가 일하는 거점(예: 동래중앙, 수영중앙)을 정해 두면 기사 가입 화면과 기사 정보 수정에서 목록으로 골라요.</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">'+(hubs.length?hubs.map(function(h,i){return '<span class="bs-badge on" style="display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:4px 4px 4px 10px">'+esc(h)+'<button type="button" aria-label="'+esc(h)+' 지우기" onclick="_ddHubDel('+i+')" style="min-width:32px;min-height:32px;border:none;background:transparent;color:inherit;font-size:16px;cursor:pointer">×</button></span>';}).join(''):'<span class="bs-sub">아직 거점이 없어요.</span>')+'</div>'
+    +'<div style="display:flex;gap:6px"><input id="dd-hub-new" maxlength="30" placeholder="거점 이름 (예: 동래중앙)" aria-label="새 거점 이름" onkeydown="if(event.key===\'Enter\')_ddHubAdd()" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"><button type="button" class="bs-btn" onclick="_ddHubAdd()">추가</button></div></div>';
+}
+function _ddHubSelect(cur){
+  var hubs=(window._ddHubs||[]).slice();if(cur&&hubs.indexOf(cur)<0)hubs.push(cur);
+  if(!hubs.length)return '';
+  return '<label class="bs-sub" style="display:grid;gap:4px">거점<select id="dd-hub" style="max-width:none;min-height:44px;font-size:16px"><option value="">미지정</option>'+hubs.map(function(h){return '<option'+(h===cur?' selected':'')+'>'+esc(h)+'</option>';}).join('')+'</select></label>';
+}
+function _ddHubSave(list){
+  var did=_CU.dealerId||_CU.uid||'';
+  return _db.collection('companies').doc(did).update({dlvHubs:list,updatedAt:new Date().toISOString()}).then(function(){window._ddHubs=list;_ddRender();});
+}
+window._ddHubAdd=function(){
+  var el=document.getElementById('dd-hub-new'),h=String((el||{}).value||'').trim().slice(0,30);if(!h){toast('거점 이름을 넣어 주세요');return;}
+  var list=(window._ddHubs||[]).slice();if(list.indexOf(h)>=0){toast('이미 있는 거점이에요');return;}
+  list.push(h);_ddHubSave(list).then(function(){toast(h+' 거점을 추가했어요');}).catch(function(e){toast('저장 실패: '+e.message);});
+};
+window._ddHubDel=function(i){
+  var list=(window._ddHubs||[]).slice(),h=list[i];if(h==null)return;
+  var n=(window._ddAll||[]).filter(function(d){return d.camp===h;}).length;
+  if(n&&!confirm(h+' 거점에 기사 '+n+'명이 있어요. 목록에서만 지우고 기사 정보는 그대로 둘까요?'))return;
+  list.splice(i,1);_ddHubSave(list).then(function(){toast(h+' 거점을 지웠어요');}).catch(function(e){toast('저장 실패: '+e.message);});
+};
 window._ddTab=function(t){window._ddState.tab=t;window._ddState.page=0;_ddRender();};
 window._ddEdit=function(id){
   var d=(window._ddAll||[]).filter(function(x){return x._id===id;})[0];if(!d)return;var p=_ddPlatOf(d);
@@ -18247,6 +18294,7 @@ window._ddEdit=function(id){
   r.innerHTML='<div class="bs-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="bs-h">기사 정보 수정</div><button type="button" class="bs-btn ghost" onclick="_ddRender()">목록으로</button></div>'
     +inp('dd-name','이름',d.name)+inp('dd-phone','연락처',d.phone,'inputmode="tel"')
     +'<div class="bs-sub">소속 플랫폼</div><div class="bs-seg" role="group">'+['bm','cpe','both'].map(function(k){return '<button type="button" id="dd-p-'+k+'" class="'+(p===k?'on':'')+'" onclick="[\'bm\',\'cpe\',\'both\'].forEach(function(x){document.getElementById(\'dd-p-\'+x).classList.toggle(\'on\',x===\''+k+'\')})">'+_BS_PL[k]+'</button>';}).join('')+'</div>'
+    +_ddHubSelect(d.camp)
     +inp('dd-bmid','배민 아이디',d.bmUserId,'autocomplete="off"')
     +'<label class="bs-sub" style="display:grid;gap:4px">은행<select id="dd-bank" style="max-width:none;min-height:44px;font-size:16px"><option value="">선택</option>'+_DD_BANKS.concat(d.bankName&&_DD_BANKS.indexOf(d.bankName)<0?[d.bankName]:[]).map(function(b){return '<option'+(b===d.bankName?' selected':'')+'>'+esc(b)+'</option>';}).join('')+'</select></label>'
     +inp('dd-acc','계좌번호',d.accountNumber||d.bankAccount,'inputmode="numeric" autocomplete="off"')+inp('dd-holder','예금주',d.accountHolder||'','autocomplete="off"')
@@ -18339,6 +18387,7 @@ window._ddSave=function(id){
   var acc=v('dd-acc').replace(/[^0-9\-]/g,''),st=v('dd-status')||'재직';
   var upd={name:name,phone:v('dd-phone').replace(/[^0-9]/g,''),bmUserId:v('dd-bmid'),bankName:v('dd-bank'),bankAccount:acc,accountNumber:acc,accountHolder:v('dd-holder'),status:st,is_active:st!=='퇴직',updatedAt:new Date().toISOString()};
   if(plat)upd.platform=plat;
+  if(document.getElementById('dd-hub'))upd.camp=v('dd-hub');
   var sw=document.getElementById('dd-ssn-wrap');if(sw&&sw.style.display!=='none'){
     var sc=_ddSsnCheck(v('dd-ssn-in'),d.ssn?_bsSsnFull(d.ssn):'',(window._ddAll||[]).filter(function(x){return x._id!==id;}).map(function(x){return x.ssn;}));
     if(sc&&sc.err){toast(sc.err);return;}if(sc&&sc.ssn)upd.ssn=sc.ssn;}

@@ -165,7 +165,8 @@ service cloud.firestore {
     match /daily_detail/{docId}           { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
     // 배달정산 원본(주간 엑셀·SLA·설정·운영현황)은 대리점 전용 (2026-11-25 권한 분리)
     //  기사 계정(@donway.internal)은 푸시 등록 때 users 문서에 dealerId가 남아도 읽기·수정 불가. 기사 본인 문서({did}_{uid}_…)만 허용
-    match /delivery_sessions/{docId}      { allow read: if (canRead() && notDrvAcct()) || drvOwnSession(docId); allow create: if (canWrite() && notDrvAcct()) || drvOwnSession(docId); allow update: if (canOwn() && notDrvAcct()) || drvOwnSession(docId); allow delete: if canOwn() && notDrvAcct(); }
+    //  아직 없는 문서 읽기(get)는 로그인만 되어 있으면 허용 — resource가 없어 ownsDoc()이 오류 나서 첫 저장 전 get()이 막히던 문제 (2026-12-06, 이츠 '날짜 누적 저장' 권한 오류)
+    match /delivery_sessions/{docId}      { allow read: if (isAuth() && resource == null) || (canRead() && notDrvAcct()) || drvOwnSession(docId); allow create: if (canWrite() && notDrvAcct()) || drvOwnSession(docId); allow update: if (canOwn() && notDrvAcct()) || drvOwnSession(docId); allow delete: if canOwn() && notDrvAcct(); }
     match /devices/{docId}                { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
     match /driver_safety_edu/{docId}      { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
     match /driverDocs/{docId}             { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
