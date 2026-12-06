@@ -18319,7 +18319,7 @@ window._ddEdit=function(id){
       :'<div class="bs-sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">주민번호: 미입력 <button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_ddSsnEditOpen()">입력하기</button></div>')
     +'<label class="bs-sub" id="dd-ssn-wrap" style="display:none;gap:4px">주민번호 (13자리, 저장을 누르면 바뀌어요)<input id="dd-ssn-in" value="" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="예: 850101-1234567" style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 12px;font-size:16px"></label>'
     +'<label class="bs-sub" style="display:grid;gap:4px">상태<select id="dd-status" style="max-width:none;min-height:44px;font-size:16px">'+['재직','휴직','퇴직'].map(function(s){return '<option'+((d.status||'재직')===s?' selected':'')+'>'+s+'</option>';}).join('')+'</select></label>'
-    +'<div><button type="button" class="bs-btn" onclick="_ddSave(\''+esc(id)+'\')">저장</button></div></div>'
+    +'<div class="bs-sub" id="dd-autosave" role="status" aria-live="polite" style="font-weight:700">고치면 바로 저장돼요</div></div>'
     +_ddEduCard(d)
     // ★ 로그인 비밀번호 재설정 (기사가 로그인 못 할 때)
     +'<div class="bs-card" style="margin-top:12px"><div class="bs-h">로그인 비밀번호 재설정</div>'
@@ -18329,6 +18329,9 @@ window._ddEdit=function(id){
     +'<div><button type="button" class="bs-btn" onclick="_ddResetPw(\''+esc(id)+'\')">비밀번호 재설정</button></div></div>';
   r.scrollIntoView({block:'start'});
   _ddEduLoadImg(id);
+  // 자동 저장 (사용자 2026-12-06 "저장버튼 없이 실시간 자동"): 칸을 다 쓰고 나가거나(change) 고르면 바로 저장
+  ['dd-name','dd-phone','dd-bmid','dd-hub','dd-bank','dd-acc','dd-holder','dd-status','dd-ssn-in'].forEach(function(k){var el=document.getElementById(k);if(el)el.addEventListener('change',function(){_ddSave(id,true);});});
+  ['bm','cpe','both'].forEach(function(k){var b=document.getElementById('dd-p-'+k);if(b)b.addEventListener('click',function(){setTimeout(function(){_ddSave(id,true);},0);});});
 };
 // ── 교통안전 교육 이수 확인 (2026-11-23) ──
 function _ddEduBadge(d){
@@ -18393,21 +18396,27 @@ window._ddResetPw=function(id){
     else toast('재설정 실패: '+((d&&d.error)||'알 수 없는 오류'));
   }).catch(function(e){toast('재설정 실패: '+e.message);});
 };
-window._ddSave=function(id){
+window._ddSave=function(id,auto){
   var d=(window._ddAll||[]).filter(function(x){return x._id===id;})[0];if(!d)return;
+  var st0=document.getElementById('dd-autosave'),say=function(t,c){if(st0){st0.textContent=t;st0.style.color=c||'';}};
   var v=function(k){return String((document.getElementById(k)||{}).value||'').trim();};
   var plat='';['bm','cpe','both'].forEach(function(k){var b=document.getElementById('dd-p-'+k);if(b&&b.classList.contains('on'))plat=k;});
-  var name=v('dd-name');if(!name){toast('이름을 입력해 주세요');return;}
+  var name=v('dd-name');if(!name){if(auto)say('이름을 넣으면 저장돼요','#b45309');else toast('이름을 입력해 주세요');return;}
   var acc=v('dd-acc').replace(/[^0-9\-]/g,''),st=v('dd-status')||'재직';
   var upd={name:name,phone:v('dd-phone').replace(/[^0-9]/g,''),bmUserId:v('dd-bmid'),bankName:v('dd-bank'),bankAccount:acc,accountNumber:acc,accountHolder:v('dd-holder'),status:st,is_active:st!=='퇴직',updatedAt:new Date().toISOString()};
   if(plat)upd.platform=plat;
   if(document.getElementById('dd-hub'))upd.camp=v('dd-hub');
   var sw=document.getElementById('dd-ssn-wrap');if(sw&&sw.style.display!=='none'){
     var sc=_ddSsnCheck(v('dd-ssn-in'),d.ssn?_bsSsnFull(d.ssn):'',(window._ddAll||[]).filter(function(x){return x._id!==id;}).map(function(x){return x.ssn;}));
-    if(sc&&sc.err){toast(sc.err);return;}if(sc&&sc.ssn)upd.ssn=sc.ssn;}
+    if(sc&&sc.err){if(!auto){toast(sc.err);return;}if(v('dd-ssn-in'))say(sc.err+' (주민번호 말고 나머지는 저장해요)','#b45309');}else if(sc&&sc.ssn)upd.ssn=sc.ssn;}
   var jobs=[_db.collection('drivers').doc(id).update(upd)];
   if(plat){var pl=Object.assign({},((window._bsCfg||{}).plat)||{});if(pl[d._uid]!==plat){pl[d._uid]=plat;jobs.push(_bsSaveCfgObj({plat:pl}));}}
-  Promise.all(jobs).then(function(){toast('기사 정보를 저장했어요');_ddRender();}).catch(function(e){toast('저장 실패: '+e.message);});
+  if(auto)say('저장 중…');
+  Promise.all(jobs).then(function(){
+    Object.assign(d,upd);if(plat)d.platform=plat;
+    if(auto){var t=new Date();say('저장됨 '+t.getHours()+':'+String(t.getMinutes()).padStart(2,'0'),'var(--green,#059669)');return;}
+    toast('기사 정보를 저장했어요');_ddRender();
+  }).catch(function(e){if(auto)say('저장 실패: '+e.message,'var(--red,#dc2626)');toast('저장 실패: '+e.message);});
 };
 
 function pageDeliveryDriverAdmin(){
