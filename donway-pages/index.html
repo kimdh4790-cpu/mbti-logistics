@@ -13610,7 +13610,7 @@ function pageDeliverySettle(){
   //  메뉴: 정산 / 정산서 / 단가·이벤트 설정. 계산·저장은 기존 쿠팡이츠 정산법(_dwEatsCalcDriver, delivery_sessions/{did}_coupang_{월}) 그대로
   if(['settle','stmt','setup'].indexOf(window._cpSec)<0)window._cpSec='settle';
   c.innerHTML=_bsStyle()+'<div class="bs" id="bs-root" data-sec="'+window._cpSec+'">'
-    +'<div class="bs-tabs"><button type="button" onclick="window._dwPlatTab=\'baemin\';pageDeliverySettle()">배민 정산</button><button class="on" type="button">쿠팡이츠 정산</button></div>'
+    +'<div class="bs-tabs"><button type="button" onclick="_dwSetPlatTab(\'baemin\')">배민 정산</button><button class="on" type="button">쿠팡이츠 정산</button></div>'
     +_cpSecNav()
     +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 쿠팡이츠 정산 엑셀</div><div class="bs-sub">쿠팡이츠 정산 엑셀(일자별 정산내역·종합 시트)을 올리면 날짜별로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌어요. 주('+_dwEatsWeekLabel()+')는 마지막 날이 속한 달로 정산해요.</div>'
       +'<label class="bs-btn" id="dw-upload-zone">엑셀 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls" hidden onchange="_dwDeliveryFileLoad(this.files[0]);this.value=\'\'"></label></div></div>'
@@ -13621,9 +13621,10 @@ function pageDeliverySettle(){
   _dwDeliveryLoad(did, ym);
 }
 
+window._dwSetPlatTab=function(k){var _pv=window._dwPlatTab==='coupang'?'coupang':'baemin';if(_pv!==k)_navPush(function(){window._dwPlatTab=_pv;pageDeliverySettle();});window._dwPlatTab=k;pageDeliverySettle();};
 var _CP_SECS=[['settle','정산'],['stmt','정산서'],['setup','마진·이벤트 설정']];
 function _cpSecNav(){var cur=window._cpSec||'settle';return '<nav class="bs-sec" aria-label="쿠팡이츠 정산 메뉴">'+_CP_SECS.map(function(x){return '<button type="button" data-k="'+x[0]+'" class="'+(cur===x[0]?'on':'')+'" aria-current="'+(cur===x[0]?'page':'false')+'" onclick="_cpGoSec(\''+x[0]+'\')">'+x[1]+'</button>';}).join('')+'</nav>';}
-window._cpGoSec=function(k){window._cpSec=k;var r=document.getElementById('bs-root');if(r)r.setAttribute('data-sec',k);
+window._cpGoSec=function(k){var _pv=window._cpSec||'settle';if(_pv!==k)_navPush(function(){_cpGoSec(_pv);});window._cpSec=k;var r=document.getElementById('bs-root');if(r)r.setAttribute('data-sec',k);
   document.querySelectorAll('.bs-sec button').forEach(function(b){var on=b.getAttribute('data-k')===k;b.className=on?'on':'';b.setAttribute('aria-current',on?'page':'false');});
   try{window.scrollTo(0,0);}catch(e){}};
 window._dwDeliveryDrop=function(e){
@@ -16420,6 +16421,7 @@ function _dwRenderDriverDash(s){
   }
 
   window._dwRenderTab=function(tab){
+    var _pv=window._dwDashTab;if(_pv!==tab)_navPush(function(){if(window._dwRenderTab)window._dwRenderTab(_pv);});
     window._dwDashTab=tab;
     el.innerHTML=buildUI(tab);
   };
@@ -17087,7 +17089,7 @@ function pageBaeminSettle(){
   var did=_CU.dealerId||_CU.uid||'';window._bsDid=did;
   if(!window._bsSec)window._bsSec='settle';
   c.innerHTML=_bsStyle()+'<div class="bs" id="bs-root" data-sec="'+window._bsSec+'">'
-    +'<div class="bs-tabs"><button class="on" type="button">배민 정산</button><button type="button" onclick="window._dwPlatTab=\'coupang\';pageDeliverySettle()">쿠팡이츠 정산</button></div>'
+    +'<div class="bs-tabs"><button class="on" type="button">배민 정산</button><button type="button" onclick="_dwSetPlatTab(\'coupang\')">쿠팡이츠 정산</button></div>'
     +_bsSecNav()
     +'<div class="bs-up">'
       +'<div class="bs-card" data-s="settle"><div class="bs-h">① 배민 배달처리비 엑셀</div><div class="bs-sub">하루치 파일을 매일 올리면 주간(수~화)으로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌고, 같은 배달번호는 한 번만 셉니다.</div>'
@@ -17117,7 +17119,7 @@ function pageBaeminSettle(){
 // 메뉴별 페이지 (사용자 2026-11-24: 한곳에서 다 보면 복잡 → 정산 / 수락률 / 실시간 현황 / 정산서 / 기사 연결·설정 분리)
 var _BS_SECS=[['settle','정산'],['sla','수락률(SLA)'],['live','실시간 현황'],['stmt','정산서'],['setup','기사 연결·설정']];
 function _bsSecNav(){var cur=window._bsSec||'settle';return '<nav class="bs-sec" aria-label="배민 정산 메뉴">'+_BS_SECS.map(function(x){return '<button type="button" data-k="'+x[0]+'" class="'+(cur===x[0]?'on':'')+'" aria-current="'+(cur===x[0]?'page':'false')+'" onclick="_bsGoSec(\''+x[0]+'\')">'+x[1]+'</button>';}).join('')+'</nav>';}
-window._bsGoSec=function(k){window._bsSec=k;var r=document.getElementById('bs-root');if(r)r.setAttribute('data-sec',k);
+window._bsGoSec=function(k){var _pv=window._bsSec||'settle';if(_pv!==k)_navPush(function(){_bsGoSec(_pv);});window._bsSec=k;var r=document.getElementById('bs-root');if(r)r.setAttribute('data-sec',k);
   document.querySelectorAll('.bs-sec button').forEach(function(b){var on=b.getAttribute('data-k')===k;b.className=on?'on':'';b.setAttribute('aria-current',on?'page':'false');});
   try{window.scrollTo(0,0);}catch(e){}};
 function _bsStyle(){
@@ -18128,7 +18130,7 @@ function _bsCoupangBar(){
   var tr=document.getElementById('topbar-right');if(!tr||document.getElementById('bs-back-bm'))return;
   var b=document.createElement('button');b.id='bs-back-bm';b.type='button';b.className='btn btn-sm';
   b.style.cssText='background:#08101f;color:#e9cf8c;font-size:11px;font-weight:800;margin-right:6px';
-  b.textContent='배민 정산으로';b.onclick=function(){window._dwPlatTab='baemin';pageDeliverySettle();};
+  b.textContent='배민 정산으로';b.onclick=function(){_dwSetPlatTab('baemin');};
   tr.insertBefore(b,tr.firstChild);
 }
 
@@ -18241,7 +18243,7 @@ function _ddList(){
 function _ddJoinDate(d){var t=d.createdAt;if(!t)return '';if(t.toDate)t=t.toDate();else if(t.seconds)t=new Date(t.seconds*1000);else t=new Date(t);return isNaN(t)?'':(t.getMonth()+1)+'/'+t.getDate();}
 function _ddActive(d){return d.is_active!==false&&['탈퇴','퇴직','거부'].indexOf(d.status||'')<0;}
 function _ddRender(){
-  var r=document.getElementById('dd-root');if(!r)return;window._ddEditing=null;
+  var r=document.getElementById('dd-root');if(!r)return;if(window._ddEditing)_navLeave();window._ddEditing=null;
   var S=window._ddState,all=_ddList(),q=S.q.trim().toLowerCase();
   var cnt={all:0,bm:0,cpe:0,none:0,nohub:0,nobank:0,edu:0,eduWait:0,off:0},hubs=window._ddHubs||[];
   all.forEach(function(d){var p=_ddPlatOf(d);if(!_ddActive(d)){cnt.off++;return;}cnt.all++;if(hubs.length&&!d.camp)cnt.nohub++;if(p==='bm'||p==='both')cnt.bm++;if(p==='cpe'||p==='both')cnt.cpe++;if(!p)cnt.none++;if(!(d.accountNumber||d.bankAccount))cnt.nobank++;if(d.safetyEduStatus!=='ok')cnt.edu++;if(d.safetyEduStatus==='submitted')cnt.eduWait++;});
@@ -18303,7 +18305,7 @@ window._ddHubDel=function(i){
 window._ddTab=function(t){window._ddState.tab=t;window._ddState.page=0;_ddRender();};
 window._ddEdit=function(id){
   var d=(window._ddAll||[]).filter(function(x){return x._id===id;})[0];if(!d)return;var p=_ddPlatOf(d);
-  var r=document.getElementById('dd-root');if(!r)return;window._ddEditing=id;
+  var r=document.getElementById('dd-root');if(!r)return;if(!window._ddEditing)_navPush(function(){_ddRender();});window._ddEditing=id;
   var inp=function(idn,lab,val,extra){return '<label class="bs-sub" style="display:grid;gap:4px">'+lab+'<input id="'+idn+'" value="'+esc(val||'')+'" '+(extra||'')+' style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"></label>';};
   r.innerHTML='<div class="bs-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="bs-h">기사 정보 수정</div><button type="button" class="bs-btn ghost" onclick="_ddRender()">목록으로</button></div>'
     +inp('dd-name','이름',d.name)+inp('dd-phone','연락처',d.phone,'inputmode="tel"')
@@ -18568,7 +18570,7 @@ function _daTabs(cur){
   var b=function(k,l){var on=cur===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_daSetPlat(\''+k+'\')" style="flex:1;min-height:44px;border:none;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;background:'+(on?'#08101f':'transparent')+';color:'+(on?'#c9a84c':'var(--text3)')+'">'+l+'</button>';};
   return '<div role="tablist" aria-label="플랫폼" style="display:flex;gap:4px;padding:4px;background:var(--bg2);border-radius:14px;margin-bottom:12px">'+b('bm','배민')+b('cpe','쿠팡이츠')+'</div>';
 }
-window._daSetPlat=function(k){window._daPlat=k==='cpe'?'cpe':'bm';try{localStorage.setItem('dw_daPlat',window._daPlat);}catch(e){}pageDeliveryDriverAdmin();};
+window._daSetPlat=function(k){var _pv=window._daPlat==='cpe'?'cpe':'bm',_nk=k==='cpe'?'cpe':'bm';if(_pv!==_nk)_navPush(function(){window._daSetPlat(_pv);});window._daPlat=_nk;try{localStorage.setItem('dw_daPlat',window._daPlat);}catch(e){}pageDeliveryDriverAdmin();};
 function _daCpePage(){
   document.getElementById('page-title').textContent='🛵 기사 현황 입력';
   var el=document.getElementById('content');
@@ -27834,6 +27836,32 @@ function _initFCMReceiver(){
   } catch(e){}
 }
 
+// ★ 화면 안 이동(탭·목록→상세)도 휴대폰 뒤로가기로 한 단계씩 돌아가게 (사용자 2026-12-06 "뒤로가기하니 첫화면으로 가네")
+//  · _navPush(되돌리는 함수): 같은 메뉴 안에서 화면을 바꿀 때 기록 한 칸 추가. 뒤로가기 → 그 함수로 이전 화면 복원
+//  · _navLeave(): 화면 안의 '목록으로'·저장 등으로 이미 돌아왔을 때 남은 기록 한 칸을 조용히 지움
+window._navSubs=window._navSubs||[];window._navSilent=0;
+function _navPush(back){
+  if(!window._dwPopstateInited||window._navRestoring||typeof back!=='function')return;
+  window._navSubs.push(back);
+  try{history.pushState({page:window._currentPage,sub:window._navSubs.length},'');}catch(e){window._navSubs.pop();}
+}
+function _navLeave(){
+  if(!window._navSubs.length||window._navRestoring)return;
+  window._navSubs.pop();window._navSilent++;
+  try{history.back();}catch(e){window._navSilent--;}
+}
+function _navPop(st){
+  var p=(st&&st.page)||'home',sub=(st&&st.sub)||0,S=window._navSubs;
+  if(p!==window._currentPage)return false;
+  if(S.length>sub){
+    var back;while(S.length>sub)back=S.pop();
+    window._navRestoring=true;try{back();}catch(e){}window._navRestoring=false;
+    return true;
+  }
+  // 같은 메뉴의 빈 기록(이미 닫힌 상세·새로 고친 메뉴) → 한 번 더 뒤로
+  history.back();return true;
+}
+
 function goPage(page, _fromPopstate){
   // ★ 기사·직원 계정은 대리점 배달대행 화면(정산·기사관리·현황입력 등)을 열 수 없음 → 본인 정산서로 (2026-11-25)
   if(_dwIsDriverAcct()&&_DW_ADMIN_PAGES.indexOf(page)>=0)page='delivery_input';
@@ -27843,13 +27871,18 @@ function goPage(page, _fromPopstate){
     history.replaceState({page:'_base'},'');
     history.pushState({page:page},'');
     window.addEventListener('popstate',function(e){
+      if(window._navSilent>0){window._navSilent--;return;}
       var p=(e.state&&e.state.page)||'home';
-      if(p==='_base'){history.pushState({page:window._currentPage||'home'},'');return;}
+      if(p==='_base'){window._navSubs=[];history.pushState({page:window._currentPage||'home'},'');return;}
+      if(_navPop(e.state))return;
       goPage(p, true);
     });
   } else if(!_fromPopstate){
-    history.pushState({page:page},'');
+    // 같은 메뉴를 다시 열면 기록을 늘리지 않음 (뒤로가기 한 번이 헛도는 것 방지)
+    if(page===window._currentPage)history.replaceState({page:page},'');
+    else history.pushState({page:page},'');
   }
+  window._navSubs=[];
   window._currentPage=page;  // 현재 페이지 추적
   // ★ 배달대행 탭 떠날 때 dw-engine-wrap 보존 (body로 이동)
   if(page!=='delivery_input'){
