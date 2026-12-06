@@ -13614,6 +13614,7 @@ function pageDeliverySettle(){
     +_cpSecNav()
     +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 쿠팡이츠 정산 엑셀</div><div class="bs-sub">쿠팡이츠 정산 엑셀(일자별 정산내역·종합 시트)을 올리면 날짜별로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌어요. 주('+_dwEatsWeekLabel()+')는 마지막 날이 속한 달로 정산해요.</div>'
       +'<label class="bs-btn" id="dw-upload-zone">엑셀 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls" hidden onchange="_dwDeliveryFileLoad(this.files[0]);this.value=\'\'"></label></div></div>'
+    +'<div id="dw-cp-preview" data-s="settle"></div>'
     +'<div id="dw-settle-results"><div class="bs-empty">불러오는 중…</div></div>'
   +'</div>';
 
@@ -13868,7 +13869,7 @@ function _dwDeliveryParseBytes(data,file){
       // cellDates:false → 날짜를 항상 Excel 시리얼 숫자로 반환
       var wb=XLSX.read(data,{type:'array',cellDates:false,raw:true});
       var R=_dwCpParseWb(wb);
-      toast('✅ '+R.parsed.length+'명 | col=날'+R.colDate+'성'+R.colName+'건'+R.colOrders+'금'+R.colAmount+' | hdr='+R.hdrRow);
+      toast('✅ 기사 '+R.parsed.length+'명 읽었어요. 확인하고 저장을 눌러 주세요');
       _dwDeliveryShowPreview(R.parsed, file.name);
     }catch(err){toast('❌ '+(err.dwMsg?err.message:'파싱 오류: '+err.message));}
 }
@@ -14062,7 +14063,10 @@ function _dwDeliveryShowPreview(parsed, fileName){
     +'<div style="font-size:10px;color:#f59e0b;white-space:nowrap">'+totalAmt.toLocaleString()+'원</div>'
     +'</td></tr>';
   html+='</tbody></table></div>';
-  res.innerHTML=document.getElementById('bs-root')?'<div data-s="settle">'+html+'</div>':html; // 새 화면: 업로드 결과는 정산 메뉴에서만 보이게
+  // 새 화면: 업로드 결과는 정산 메뉴의 따로 된 칸에 보여 줌 → 정산서·설정 탭 내용은 그대로 남음 (2026-12-06)
+  var pv=document.getElementById('dw-cp-preview');
+  if(pv&&document.getElementById('bs-root')){pv.innerHTML=html;pv.scrollIntoView({block:'start'});}
+  else res.innerHTML=html;
 }
 
 window._dwDeliverySave=function(){
@@ -14117,7 +14121,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
   }
   var jobs=targets.map(function(ym){
     var docRef=_db.collection('delivery_sessions').doc(did+'_coupang_'+ym);
-    return docRef.get().then(function(snap){
+    return _dwCpGet(did,ym).then(function(snap){
       var exDrivers=((snap.exists?snap.data():{}).drivers||[]).slice();
       Object.values(byYm[ym]).forEach(function(p){
         var ex=exDrivers.find(function(d){return d.name===p.name;});
@@ -14138,7 +14142,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
   // 보고 있던 달이 대상이 아니면, 그 문서에 잘못 들어간 같은 날짜들을 지움 (교체)
   if(viewYm&&targets.indexOf(viewYm)<0){
     var vRef=_db.collection('delivery_sessions').doc(did+'_coupang_'+viewYm);
-    jobs.push(vRef.get().then(function(snap){
+    jobs.push(_dwCpGet(did,viewYm).then(function(snap){
       if(!snap.exists)return;
       var changed=false;
       var drs=(snap.data().drivers||[]).map(function(d){
@@ -14152,11 +14156,21 @@ function _dwCpSaveParsed(parsed,did,viewYm){
   return Promise.all(jobs).then(function(){return targets;});
 }
 
+// 쿠팡이츠 월 문서 읽기: doc().get() 대신 dealerId 조건 query로 읽음 (2026-12-06)
+//  그 달 문서가 아직 없을 때 get()은 보안 규칙(ownsDoc의 resource.data)에서 거부되어 '날짜 누적 저장'이 권한 오류로 실패했음.
+//  query는 dealerId 조건으로 규칙을 통과하고, 없으면 빈 결과. 배민 주 문서도 같은 방식으로 읽음
+function _dwCpGet(did,ym){
+  var id=did+'_coupang_'+ym;
+  return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','coupang_settle').where('ym','==',ym).get().then(function(qs){
+    var hit=null;qs.forEach(function(x){if(x.id===id)hit=x;});
+    return hit||{exists:false,id:id,data:function(){return {};}};
+  });
+}
 function _dwDeliveryLoad(did, ym){
   var res=document.getElementById('dw-settle-results');
   if(!res)return;
   window._dwCpeSent=null;window._dwCpeReads={};
-  _db.collection('delivery_sessions').doc(did+'_coupang_'+ym).get().then(function(snap){
+  _dwCpGet(did,ym).then(function(snap){
     window._dwCpeSent=(snap.exists&&snap.data().cpeSent)||null;
     window._dwEvManual=(snap.exists&&snap.data().evManual)||{};
     if(!snap.exists||!(snap.data().drivers||[]).length){
@@ -14170,7 +14184,7 @@ function _dwDeliveryLoad(did, ym){
     window._dwAdjDaily={};window._dwAdjPay={};window._dwAdjDet={};
     if(_dwEatsCfg().mode!=='eats'){_dwDeliveryRender(drivers, ym, did, data.savedAt||'');return;}
     var adj=[_dwYmShift(ym,-1),_dwYmShift(ym,1)].map(function(m){
-      return _db.collection('delivery_sessions').doc(did+'_coupang_'+m).get().then(function(s2){return s2.exists?(s2.data().drivers||[]):[];}).catch(function(){return [];});
+      return _dwCpGet(did,m).then(function(s2){return s2.exists?(s2.data().drivers||[]):[];}).catch(function(){return [];});
     });
     Promise.all(adj).then(function(lists){
       var names={};drivers.forEach(function(d){names[d.name]=1;});
@@ -14909,7 +14923,7 @@ window._dwDeliverySaveExtra=function(did, ym){
     else if(type==='can')extras[key].cancelled=parseInt(inp.value)||0;
   });
   var docRef=_db.collection('delivery_sessions').doc(did+'_coupang_'+ym);
-  docRef.get().then(function(snap){
+  _dwCpGet(did,ym).then(function(snap){
     if(!snap.exists)throw new Error('정산 문서가 없습니다.');
     var data=snap.data();
     var drivers=(data.drivers||[]).map(function(drv){
