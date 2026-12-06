@@ -13852,6 +13852,15 @@ function _dwDeliveryParseBytes(data,file){
     try{
       // cellDates:false → 날짜를 항상 Excel 시리얼 숫자로 반환
       var wb=XLSX.read(data,{type:'array',cellDates:false,raw:true});
+      var R=_dwCpParseWb(wb);
+      toast('✅ '+R.parsed.length+'명 | col=날'+R.colDate+'성'+R.colName+'건'+R.colOrders+'금'+R.colAmount+' | hdr='+R.hdrRow);
+      _dwDeliveryShowPreview(R.parsed, file.name);
+    }catch(err){toast('❌ '+(err.dwMsg?err.message:'파싱 오류: '+err.message));}
+}
+// 쿠팡이츠 정산 엑셀(주간 '일자별 정산내역' 또는 하루치 '일별 정산 리포트') → 기사별 {name,orders,amount,days,weekPay?,weekDetail?}
+// 정산 화면과 기사 현황 입력(쿠팡이츠 탭)이 같이 씀 (2026-12-06 분리). 읽을 수 없으면 Error(dwMsg) 던짐
+function _dwCpErr(m){var e=new Error(m);e.dwMsg=true;return e;}
+function _dwCpParseWb(wb){
       // 하루치 '일별 정산 리포트'면 종합 시트의 기사별 표를 일자별 모양으로 바꿔 씀 (주 정산 '종합' 실지급액은 쓰지 않음)
       var dailyRows=_dwCpDailyRows(wb), sheetName, rows;
       if(dailyRows){sheetName='종합(일별 리포트)';rows=dailyRows;}
@@ -13868,7 +13877,7 @@ function _dwDeliveryParseBytes(data,file){
         var joined=rows[i].map(function(v){return String(v||'');}).join('');
         if(joined.indexOf('성함')>=0||joined.indexOf('라이선스')>=0){hdrRow=i;break;}
       }
-      if(hdrRow<0){toast('❌ 헤더를 찾을 수 없습니다 (시트: '+sheetName+')');return;}
+      if(hdrRow<0)throw _dwCpErr('헤더를 찾을 수 없습니다 (시트: '+sheetName+')');
 
       // 컬럼 자동 감지 (기본값: 쿠팡이츠 일자별 정산내역 기준)
       var hdr=rows[hdrRow];
@@ -13915,7 +13924,7 @@ function _dwDeliveryParseBytes(data,file){
       }
 
       var parsed=Object.values(byDriver);
-      if(!parsed.length){toast('❌ 파싱된 데이터 없음 (파일 형식 확인)');return;}
+      if(!parsed.length)throw _dwCpErr('파싱된 데이터 없음 (파일 형식 확인)');
       // '종합' 시트의 기사별 '라이더별 실지급액'(부가세 제외, 쿠팡 공제 후) = 배달 정산 계산기가 쓰는 쿠팡 금액
       // 파일 1개 = 쿠팡 정산 1주. 그 주의 시작일(weekKey)에 기사별 금액을 붙여 저장
       try{
@@ -13965,9 +13974,7 @@ function _dwDeliveryParseBytes(data,file){
           }
         }
       }catch(e2){console.warn('종합 시트 파싱 실패',e2);}
-      toast('✅ '+parsed.length+'명 | col=날'+colDate+'성'+colName+'건'+colOrders+'금'+colAmount+' | hdr='+hdrRow);
-      _dwDeliveryShowPreview(parsed, file.name);
-    }catch(err){toast('❌ 파싱 오류: '+err.message);}
+      return {parsed:parsed,sheetName:sheetName,hdrRow:hdrRow,colDate:colDate,colName:colName,colOrders:colOrders,colAmount:colAmount,daily:!!dailyRows};
 }
 
 function _dwDeliveryShowPreview(parsed, fileName){
@@ -14049,6 +14056,20 @@ window._dwDeliverySave=function(){
   if(!_db||!_CU){toast('로그인 필요');return;}
   var did=_CU.dealerId||_CU.uid||'';
   var viewYm=window._dwSettleYm;
+  toast('⏳ 저장 중...');
+  var p=_dwCpSaveParsed(parsed,did,viewYm);
+  if(!p){toast('❌ 날짜 정보가 없습니다');return;}
+  p.then(function(targets){
+    var last=targets[targets.length-1];
+    toast('✅ 저장 완료 — '+targets.join(', ')+' 정산'+(last!==viewYm?'으로 이동':''));
+    window._dwParsedDelivery=null;
+    window._dwSettleYm=last;
+    pageDeliverySettle();
+  }).catch(function(e){toast('❌ 저장 실패: '+e.message);});
+};
+// 쿠팡이츠 엑셀 읽은 결과를 delivery_sessions/{did}_coupang_{YYYY-MM}에 날짜별로 누적 저장 → Promise(저장한 달 목록). 날짜가 없으면 null
+// 정산 화면 '날짜 누적 저장'과 기사 현황 입력(쿠팡이츠 탭)이 같이 씀 (2026-12-06 분리)
+function _dwCpSaveParsed(parsed,did,viewYm){
   var eats=_dwEatsCfg().mode==='eats', ws=_dwEatsCfg().weekStart;
   // 날짜가 속한 정산 월 (이츠 방식: 그 주 마지막 날의 달 / 기존 방식: 날짜의 달)
   function tm(dt){return eats?_dwEatsWeekMonth(dt,ws):String(dt).slice(0,7);}
@@ -14069,8 +14090,7 @@ window._dwDeliverySave=function(){
     });
   });
   var targets=Object.keys(byYm).sort();
-  if(!targets.length){toast('❌ 날짜 정보가 없습니다');return;}
-  toast('⏳ 저장 중...');
+  if(!targets.length)return null;
   function recalc(ex){ex.orders=0;ex.amount=0;Object.values(ex.dailyRecords||{}).forEach(function(dr){ex.orders+=(dr.orders||0);ex.amount+=(dr.amount||0);});}
   function write(ref,ym,drivers){
     return ref.set({
@@ -14114,14 +14134,8 @@ window._dwDeliverySave=function(){
       if(changed)return write(vRef,viewYm,drs);
     }));
   }
-  Promise.all(jobs).then(function(){
-    var last=targets[targets.length-1];
-    toast('✅ 저장 완료 — '+targets.join(', ')+' 정산'+(last!==viewYm?'으로 이동':''));
-    window._dwParsedDelivery=null;
-    window._dwSettleYm=last;
-    pageDeliverySettle();
-  }).catch(function(e){toast('❌ 저장 실패: '+e.message);});
-};
+  return Promise.all(jobs).then(function(){return targets;});
+}
 
 function _dwDeliveryLoad(did, ym){
   var res=document.getElementById('dw-settle-results');
@@ -16255,6 +16269,8 @@ function _dwRenderDriverDash(s){
     if(tab==='live'){
       // 배민 실시간 운영현황 — 메뉴 따로 (사용자 2026-11-24). 대리점이 캡처를 올리고 고친 값만 보임
       html+='<div id="dw-bl">'+((window._blV||{})['dw-bl']?_blBoard('dw-bl'):_blDrvEmpty())+'</div>';
+    } else if(tab==='main'&&_cpDriverOnly(s)){
+      html+=_cpDriverWeekCard(s.cpDays); // 쿠팡이츠만 하는 기사 (2026-12-06)
     } else if(tab==='main'){
       // 2×2 피크 카드 — 배민 엑셀 기준이면 어느 날짜 숫자인지 표시 (배달정보 탭은 주간 합계)
       var _lt='';try{_lt=s.bmDays?(JSON.parse(s.bmDays).latest||''):'';}catch(e){_lt='';}
@@ -16274,6 +16290,7 @@ function _dwRenderDriverDash(s){
         +'<span style="font-size:15px;font-weight:800">'+pc.etc+'<span style="font-size:12px;font-weight:400">건</span></span>'
       +'</div>';
       html+=_bmDriverWeekCard(s.bmDays,s);
+      html+=_cpDriverWeekCard(s.cpDays); // 배민·쿠팡이츠 둘 다 하는 기사
       // SLA 현황
       // 수락률: 배민 정산서(SLA 완료÷(완료+거절)) → 관리자 입력 수락률 → 없으면 '-' (2026-11-20)
       var accept=null,_bmS=null;try{_bmS=s.bmDays?(JSON.parse(s.bmDays).settle||null):null;}catch(e){_bmS=null;}
@@ -18085,6 +18102,42 @@ function _bsCoupangBar(){
 }
 
 // ═══ /배민 배달정산 v2 ═══
+// 기사 화면: 쿠팡이츠 이번 주 누적 카드 — 대리점 '기사 현황 입력 > 쿠팡이츠' 탭에서 올린 엑셀 (dw_driver_stats.cpDays, 2026-12-06)
+function _cpDriverWeekCard(raw){
+  var b=null;try{b=raw?JSON.parse(raw):null;}catch(e){b=null;}
+  if(!b||!b.week||!b.days||!b.days.length)return '';
+  if(_CU&&_CU.role==='driver'&&b.forAu&&b.forAu!==_CU.uid)return ''; // 본인 것만
+  var byD={};b.days.forEach(function(x){byD[x.date]=x;});
+  var max=1;b.days.forEach(function(x){if(x.done>max)max=x.done;});
+  var rows='';
+  for(var i=0;i<7;i++){
+    var d=_bmAddDays(b.week,i),x=byD[d],on=d===b.latest;
+    rows+='<div style="display:grid;grid-template-columns:64px 1fr 56px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--border)">'
+      +'<span style="font-size:12px;font-weight:'+(on?800:600)+';color:'+(x?'var(--text1)':'var(--text3)')+'">'+d.slice(5).replace('-','.')+' '+_bmDow(d)+'</span>'
+      +'<div style="height:8px;background:var(--bg3);border-radius:4px;overflow:hidden"><div style="height:100%;width:'+(x?Math.round(x.done/max*100):0)+'%;background:'+(on?'#00a2ff':'#93d5ff')+'"></div></div>'
+      +'<span style="font-size:13px;font-weight:800;text-align:right">'+(x?x.done+'<span style="font-size:11px;font-weight:400">건</span>':'<span style="color:var(--text3);font-weight:400">-</span>')+'</span>'
+    +'</div>';
+  }
+  var t=b.total||{},we=b.weekEnd||_bmAddDays(b.week,6);
+  var box=function(l,v,u,c){return '<div style="flex:1;background:var(--bg1,#fff);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">'+l+'</div><div style="font-size:22px;font-weight:900'+(c?';color:'+c:'')+'">'+v+'<span style="font-size:12px;font-weight:400">'+u+'</span></div></div>';};
+  return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">'
+      +'<span style="font-size:14px;font-weight:800">쿠팡이츠 이번 주 누적</span>'
+      +'<span style="font-size:11px;color:var(--text3)">'+b.week.slice(5).replace('-','.')+'('+_bmDow(b.week)+') ~ '+we.slice(5).replace('-','.')+'('+_bmDow(we)+')</span>'
+    +'</div>'
+    +'<div style="display:flex;gap:8px;margin-bottom:10px">'
+      +box('완료',(+t.done||0).toLocaleString(),'건','#00a2ff')+box('거절',+t.rej||0,'건','#dc2626')+box('일수',b.days.length,'일')
+    +'</div>'
+    +rows
+    +(b.latest?'<div style="font-size:11px;color:var(--text3);margin-top:8px">'+b.latest.slice(5).replace('-','.')+'('+_bmDow(b.latest)+')까지 쿠팡이츠 정산 기준</div>':'')
+  +'</div>';
+}
+// 쿠팡이츠 현황만 있고 배민 현황이 없는 기사: 메인 탭에 배민 칸(시간대·SLA) 대신 쿠팡이츠 카드만
+function _cpDriverOnly(s){
+  if(!s||s.bmDays||!_cpDriverWeekCard(s.cpDays))return false;
+  var p=s.peaks||{},d=s.daily||{};
+  return !((+p.am||0)+(+p.pm||0)+(+p.eve||0)+(+p.ngt||0)+(+p.etc||0)+(+d.done||0)+(+d.rej||0));
+}
 // 기사 화면: 이번 주(수~화) 누적 카드 — 엑셀 등록분(bmDays)
 function _bmDriverWeekCard(raw,st){
   var b=null;try{b=raw?JSON.parse(raw):null;}catch(e){b=null;}
@@ -18296,12 +18349,16 @@ window._ddSave=function(id){
 
 function pageDeliveryDriverAdmin(){
   if(!_CU||_CU.role==='driver'||_CU.role==='member'){return;}
+  // 배민 / 쿠팡이츠 탭 (2026-12-06). 마지막으로 본 탭을 기억
+  if(!window._daPlat){try{window._daPlat=localStorage.getItem('dw_daPlat')==='cpe'?'cpe':'bm';}catch(e){window._daPlat='bm';}}
+  if(window._daPlat==='cpe')return _daCpePage();
   document.getElementById('page-title').textContent='🛵 기사 현황 입력';
   var el=document.getElementById('content');
   var did=_CU.dealerId||'';
   var period=_dwPeriodStr();
 
   el.innerHTML='<div style="max-width:600px;margin:0 auto;padding:8px">'
+    +_daTabs('bm')
     +'<div style="font-size:14px;font-weight:800;margin-bottom:12px">기사 현황 직접 입력 <span style="font-size:11px;font-weight:400;color:var(--text3)">'+_dwPeriodLabel(period)+'</span></div>'
     +'<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:12px">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">'
@@ -18439,6 +18496,189 @@ function pageDeliveryDriverAdmin(){
   // 행 추가 초기값
   _daAddRow();
 }
+
+// ══ 기사 현황 입력 — 배민 / 쿠팡이츠 탭 (사용자 2026-12-06 "배민·이츠 분리해서 나눌까" → "맞어") ══
+//  · 배민 탭 = 기존 화면 그대로. 쿠팡이츠 탭 = 쿠팡이츠 엑셀(비밀번호·하루치 일별 리포트 포함) 올리기 → 주간 누적표 → 기사 앱 반영
+//  · 저장은 정산 화면과 같은 delivery_sessions/{did}_coupang_{YYYY-MM} (_dwCpSaveParsed) → 쿠팡이츠 정산에도 같이 쌓임
+//  · 기사 앱에는 dw_driver_stats.cpDays(JSON: 주간 날짜별 완료·거절 건수)만 보냄. 쿠팡 지급액 등 금액은 안 보냄
+function _daTabs(cur){
+  var b=function(k,l){var on=cur===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_daSetPlat(\''+k+'\')" style="flex:1;min-height:44px;border:none;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;background:'+(on?'#08101f':'transparent')+';color:'+(on?'#c9a84c':'var(--text3)')+'">'+l+'</button>';};
+  return '<div role="tablist" aria-label="플랫폼" style="display:flex;gap:4px;padding:4px;background:var(--bg2);border-radius:14px;margin-bottom:12px">'+b('bm','배민')+b('cpe','쿠팡이츠')+'</div>';
+}
+window._daSetPlat=function(k){window._daPlat=k==='cpe'?'cpe':'bm';try{localStorage.setItem('dw_daPlat',window._daPlat);}catch(e){}pageDeliveryDriverAdmin();};
+function _daCpePage(){
+  document.getElementById('page-title').textContent='🛵 기사 현황 입력';
+  var el=document.getElementById('content');
+  var did=_CU.dealerId||_CU.uid||'';
+  window._cpaDid=did;
+  el.innerHTML='<div style="max-width:600px;margin:0 auto;padding:8px">'
+    +_daTabs('cpe')
+    +'<div style="font-size:14px;font-weight:800;margin-bottom:12px">쿠팡이츠 기사 현황 <span style="font-size:11px;font-weight:400;color:var(--text3)">주 '+_dwEatsWeekLabel()+' 기준</span></div>'
+    +'<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:12px">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">'
+        +'<div style="font-size:13px;font-weight:800">쿠팡이츠 엑셀 등록 <span style="font-size:11px;font-weight:400;color:var(--text3)">정산 리포트 · 하루치씩 누적</span></div>'
+        +'<label style="display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;background:#08101f;color:#c9a84c;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap">'
+          +'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>엑셀 올리기'
+          +'<input type="file" accept=".xlsx,.xls" multiple style="display:none" onchange="_daCpUpload(this.files);this.value=\'\'">'
+        +'</label>'
+      +'</div>'
+      +'<div style="font-size:11px;color:var(--text3);line-height:1.5">비밀번호 걸린 파일도 열려요. 올리면 같은 이름의 기사 앱에 이번 주 건수가 바로 떠요. 같은 날짜를 다시 올리면 그 날짜만 새 값으로 바뀌고, 쿠팡이츠 정산 화면에도 같이 들어가요.</div>'
+      +'<div id="cpa-status" style="font-size:12px;margin-top:8px"></div>'
+      +'<div id="cpa-table" style="margin-top:10px"><div style="font-size:12px;color:var(--text3)">불러오는 중...</div></div>'
+    +'</div>'
+    +'<div id="cpa-detail"></div>'
+  +'</div>';
+  if(!_db)return;
+  _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){
+    var seen={};window._daDrivers=[];
+    snap.forEach(function(doc){var d=doc.data(),u=d.uid||d.userId||doc.id;if(seen[u])return;seen[u]=1;window._daDrivers.push({uid:u,name:(d.name||d.driverName||'')});});
+  }).catch(function(){window._daDrivers=window._daDrivers||[];}).then(function(){return _daCpLoad(did);});
+}
+// 저장된 쿠팡이츠 월 문서를 모두 읽어 기사 × 날짜 표로 정리 → window._cpaData={byName:{이름:{name,days:{날짜:{done,rej}}}}, weeks:[주 시작일...]}
+function _daCpLoad(did){
+  return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','coupang_settle').get().then(function(qs){
+    var ws=_dwEatsCfg().weekStart,by={},wk={};
+    qs.forEach(function(x){(x.data().drivers||[]).forEach(function(d){
+      var nm=String(d.name||'').trim();if(!nm)return;
+      var r=by[nm]||(by[nm]={name:nm,days:{}});
+      Object.keys(d.dailyRecords||{}).forEach(function(dt){
+        var v=d.dailyRecords[dt]||{};
+        r.days[dt]={done:Math.round(+v.orders||0),rej:Math.round(+v.rejected||0)};
+        var k=_dwEatsWeekKey(dt,ws);if(k)wk[k]=1;
+      });
+    });});
+    window._cpaData={byName:by,weeks:Object.keys(wk).sort()};
+    var w=window._cpaData.weeks;
+    if(!window._cpaWeek||w.indexOf(window._cpaWeek)<0)window._cpaWeek=w[w.length-1]||'';
+    _daCpRender();
+  }).catch(function(e){var t=document.getElementById('cpa-table');if(t)t.innerHTML='<div style="color:#dc2626;font-size:12px">불러오기 실패: '+esc(e.message)+'</div>';});
+}
+// 기사 1명의 한 주 요약 (기사 앱으로 보내는 모양)
+function _daCpWeekOf(r,week){
+  var days=[],t={done:0,rej:0};
+  for(var i=0;i<7;i++){var d=_bmAddDays(week,i),x=r.days[d];if(!x)continue;days.push({date:d,done:x.done,rej:x.rej});t.done+=x.done;t.rej+=x.rej;}
+  return {week:week,weekEnd:_bmAddDays(week,6),latest:days.length?days[days.length-1].date:'',total:t,days:days};
+}
+function _daCpRender(){
+  var box=document.getElementById('cpa-table');if(!box)return;
+  var D=window._cpaData||{byName:{},weeks:[]},w=window._cpaWeek;
+  if(!D.weeks.length){box.innerHTML='<div style="font-size:12px;color:var(--text3);padding:8px 0">아직 등록된 쿠팡이츠 엑셀이 없어요.</div>';var dt=document.getElementById('cpa-detail');if(dt)dt.innerHTML='';return;}
+  var days=[];for(var i=0;i<7;i++)days.push(_bmAddDays(w,i));
+  var rows=Object.keys(D.byName).map(function(nm){
+    var r=D.byName[nm],tot=0,rej=0;
+    var cells=days.map(function(d){var x=r.days[d];if(x){tot+=x.done;rej+=x.rej;}return x?x.done:null;});
+    return {name:nm,cells:cells,tot:tot,rej:rej,drv:_bmMatchDriver(r)};
+  }).filter(function(r){return r.cells.some(function(v){return v!=null;});}).sort(function(a,b){return b.tot-a.tot;});
+  var colTot=days.map(function(_,i){return rows.reduce(function(s,r){return s+(r.cells[i]||0);},0);});
+  var th='padding:6px 2px;font-size:10px;color:var(--text3);font-weight:700;text-align:right;white-space:nowrap';
+  var td='padding:9px 2px;font-size:12px;text-align:right;border-top:1px solid var(--border);white-space:nowrap';
+  var miss=rows.filter(function(r){return !r.drv;}).length;
+  box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">'
+      +'<select id="cpa-week" aria-label="주 선택" style="flex:1;min-height:44px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg1);color:var(--text1);font-size:14px">'
+        +D.weeks.slice().reverse().map(function(x){return '<option value="'+x+'"'+(x===w?' selected':'')+'>'+x.slice(5)+'('+_bmDow(x)+') ~ '+_bmAddDays(x,6).slice(5)+'('+_bmDow(_bmAddDays(x,6))+')</option>';}).join('')
+      +'</select>'
+      +'<span style="font-size:11px;color:var(--text3);white-space:nowrap">'+rows.length+'명 · '+rows.reduce(function(s,r){return s+r.tot;},0).toLocaleString()+'건</span>'
+    +'</div>'
+    +'<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="width:100%;border-collapse:collapse;table-layout:auto">'
+      +'<thead><tr><th style="'+th+';text-align:left">기사</th>'+days.map(function(d){return '<th style="'+th+'">'+d.slice(8)+'<br><span style="font-weight:400">'+_bmDow(d)+'</span></th>';}).join('')+'<th style="'+th+';color:#5b4ff5">합계</th></tr></thead>'
+      +'<tbody>'+rows.map(function(r){
+        return '<tr data-cpa="'+esc(r.name)+'" style="cursor:pointer"><td style="'+td+';text-align:left;font-weight:700;white-space:normal;word-break:keep-all">'+esc(r.name)
+          +(r.drv?'':'<div style="font-size:9px;color:#b45309;font-weight:600">미매칭</div>')+'</td>'
+          +r.cells.map(function(v){return '<td style="'+td+(v==null?';color:var(--text3)':'')+'">'+(v==null?'-':v)+'</td>';}).join('')
+          +'<td style="'+td+';font-weight:900;color:#5b4ff5">'+r.tot+(r.rej?'<div style="font-size:9px;font-weight:600;color:#dc2626">거절'+r.rej+'</div>':'')+'</td></tr>';
+      }).join('')
+      +'<tr><td style="'+td+';text-align:left;font-weight:800">합계</td>'+colTot.map(function(v){return '<td style="'+td+';font-weight:800">'+(v||'-')+'</td>';}).join('')
+        +'<td style="'+td+';font-weight:900">'+colTot.reduce(function(a,b){return a+b;},0)+'</td></tr>'
+      +'</tbody></table></div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.5">숫자는 완료(정산) 건수. 거절은 쿠팡이츠 정산 화면에서 넣은 값이에요. 기사 이름을 누르면 아래에 자세히 나와요.'
+      +(miss?' <b style="color:#b45309">미매칭 '+miss+'명</b>은 기사 목록에서 같은 이름을 못 찾아 기사 앱에 안 떠요 (배달 기사 관리에서 이름 확인).':'')+'</div>'
+    +'<button type="button" onclick="_daCpPushWeek()" style="width:100%;margin-top:10px;min-height:46px;background:#5b4ff5;color:#fff;border:none;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer">이 주 현황 기사 앱에 반영</button>';
+  var wsel=document.getElementById('cpa-week');
+  if(wsel)wsel.onchange=function(){window._cpaWeek=this.value;window._cpaSel='';_daCpRender();};
+  box.querySelectorAll('tr[data-cpa]').forEach(function(tr){tr.onclick=function(){window._cpaSel=tr.getAttribute('data-cpa');_daCpDetail();var d=document.getElementById('cpa-detail');if(d)d.scrollIntoView({behavior:'smooth',block:'start'});};});
+  _daCpDetail();
+}
+function _daCpDetail(){
+  var box=document.getElementById('cpa-detail');if(!box)return;
+  var D=window._cpaData||{byName:{}},r=D.byName[window._cpaSel||''];
+  if(!r){box.innerHTML='';return;}
+  var s=_daCpWeekOf(r,window._cpaWeek),drv=_bmMatchDriver(r);
+  var acc=(s.total.done+s.total.rej)>0?Math.round(s.total.done/(s.total.done+s.total.rej)*1000)/10:null;
+  box.innerHTML='<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:12px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px"><span style="font-size:15px;font-weight:800">'+esc(r.name)+'</span>'
+      +'<span style="font-size:11px;color:'+(drv?'var(--text3)':'#b45309')+'">'+(drv?'기사 앱 연결됨':'기사 목록에 같은 이름 없음')+'</span></div>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">'
+      +[['완료',s.total.done+'건','#5b4ff5'],['거절',s.total.rej+'건','#dc2626'],['수락률',acc==null?'-':acc+'%','var(--text1)']].map(function(x){return '<div style="background:var(--bg1);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">'+x[0]+'</div><div style="font-size:18px;font-weight:900;color:'+x[2]+'">'+x[1]+'</div></div>';}).join('')
+    +'</div>'
+    +s.days.map(function(x){return '<div style="display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--border);font-size:13px"><span>'+x.date.slice(5).replace('-','.')+' ('+_bmDow(x.date)+')</span><span style="font-weight:800">'+x.done+'건'+(x.rej?' <span style="color:#dc2626;font-weight:600">거절 '+x.rej+'</span>':'')+'</span></div>';}).join('')
+    +(drv?'<button type="button" onclick="_daCpPushWeek(window._cpaSel)" style="width:100%;margin-top:10px;min-height:44px;background:#08101f;color:#c9a84c;border:none;border-radius:12px;font-size:13px;font-weight:800;cursor:pointer">이 기사 앱에 반영</button>':'')
+  +'</div>';
+}
+// 선택한 주(기본 최근 주)의 현황을 매칭된 기사 앱(dw_driver_stats.cpDays)으로 보냄. onlyName이 있으면 그 기사만
+window._daCpPushWeek=function(onlyName,week){
+  var D=window._cpaData||{byName:{}},did=window._cpaDid||(_CU&&(_CU.dealerId||_CU.uid))||'';
+  week=week||window._cpaWeek;if(!week)return Promise.resolve({done:0,miss:[]});
+  var done=0,miss=[],fail=0;
+  var jobs=Object.keys(D.byName).filter(function(nm){return !onlyName||nm===onlyName;}).map(function(nm){
+    var r=D.byName[nm],s=_daCpWeekOf(r,week);
+    if(!s.days.length)return Promise.resolve();
+    var drv=_bmMatchDriver(r);
+    if(!drv){miss.push(nm);return Promise.resolve();}
+    s.name=nm;s.forAu=drv.uid;s.at=new Date().toISOString();
+    return _dwStatsPost({cpDaysOnly:true,dealerId:did,driverUid:drv.uid,driverName:drv.name,period:_dwPeriodStr(),cpDays:JSON.stringify(s)})
+      .then(function(res){if(res&&res.ok)done++;else fail++;}).catch(function(){fail++;});
+  });
+  return Promise.all(jobs).then(function(){
+    toast('기사 앱 반영 '+done+'명'+(fail?' · 실패 '+fail+'명':'')+(miss.length?' · 미매칭 '+miss.length+'명':''));
+    return {done:done,miss:miss,fail:fail};
+  });
+};
+// 쿠팡이츠 엑셀 여러 개 → 차례로 (비밀번호 풀고) 읽기 → 정산 문서에 누적 저장 → 표 새로고침 → 최근 주 기사 앱 반영
+window._daCpUpload=function(files){
+  if(!files||!files.length)return;
+  if(!_db||!_CU){toast('로그인 필요');return;}
+  if(typeof XLSX==='undefined'){toast('엑셀 라이브러리 로딩 중이에요. 잠시 후 다시 시도해주세요.');return;}
+  var did=window._cpaDid||_CU.dealerId||_CU.uid||'';
+  var st=document.getElementById('cpa-status');function say(t){if(st)st.innerHTML=t;}
+  var list=Array.prototype.slice.call(files),merged={},names=[];
+  say('엑셀 읽는 중...');
+  function readOne(f){
+    return new Promise(function(ok,bad){var rd=new FileReader();rd.onload=function(ev){ok(new Uint8Array(ev.target.result));};rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};rd.readAsArrayBuffer(f);})
+      .then(function(u8){return _dwUnlockXlsx(u8,f.name);})
+      .then(function(u8){
+        if(!u8)throw new Error('비밀번호 입력을 취소했어요');
+        var wb=XLSX.read(u8,{type:'array',cellDates:false,raw:true});
+        if(!wb.SheetNames.some(function(n){return n.indexOf('종합')>=0||n.indexOf('일자별')>=0;}))throw new Error(f.name+': 쿠팡이츠 정산 파일이 아니에요. 배민 파일은 배민 탭에서 올려 주세요');
+        var R;try{R=_dwCpParseWb(wb);}catch(e){throw new Error(f.name+': '+e.message);}
+        names.push(f.name);
+        R.parsed.forEach(function(p){
+          var m=merged[p.name]||(merged[p.name]={name:p.name,orders:0,amount:0,days:{}});
+          Object.keys(p.days||{}).forEach(function(dt){m.days[dt]=p.days[dt];});
+          if(p.weekPay)m.weekPay=Object.assign(m.weekPay||{},p.weekPay);
+          if(p.weekDetail)m.weekDetail=Object.assign(m.weekDetail||{},p.weekDetail);
+        });
+      });
+  }
+  var chain=Promise.resolve();
+  list.forEach(function(f){chain=chain.then(function(){return readOne(f);});});
+  var lastDate='';
+  chain.then(function(){
+    var parsed=Object.values(merged).map(function(m){
+      m.orders=0;m.amount=0;Object.keys(m.days).forEach(function(dt){m.orders+=m.days[dt].orders||0;m.amount+=m.days[dt].amount||0;if(dt>lastDate)lastDate=dt;});return m;});
+    if(!parsed.length)throw new Error('기사 정산 내역이 없어요');
+    say('저장 중...');
+    var p=_dwCpSaveParsed(parsed,did,null);
+    if(!p)throw new Error('날짜가 있는 정산 내역이 없어요');
+    return p.then(function(){return parsed;});
+  }).then(function(parsed){
+    window._cpaWeek=_dwEatsWeekKey(lastDate,_dwEatsCfg().weekStart);window._cpaSel='';
+    return _daCpLoad(did).then(function(){return window._daCpPushWeek(null,window._cpaWeek);}).then(function(r){
+      var tot=parsed.reduce(function(s,x){return s+Math.round(x.orders||0);},0);
+      say('<b>'+parsed.length+'명 · '+tot.toLocaleString()+'건</b> 등록 ('+names.length+'개 파일) · 기사 앱 반영 <b>'+r.done+'명</b>'
+        +(r.miss.length?'<div style="margin-top:6px;color:#b45309">기사 목록에서 이름을 못 찾음: '+r.miss.map(esc).join(', ')+'</div>':''));
+    });
+  }).catch(function(e){say('<span style="color:#dc2626">'+esc(e.message)+'</span>');toast('등록 실패: '+e.message);});
+};
 
 window._daAddRow=function(){
   var wrap=document.getElementById('da-rows-wrap');if(!wrap)return;

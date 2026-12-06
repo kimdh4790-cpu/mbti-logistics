@@ -7321,6 +7321,7 @@ service cloud.firestore {
             bmReadAt:f.bmReadAt?.stringValue||'',
             cpeStmt:f.cpeStmt?.stringValue||'',
             cpeReadAt:f.cpeReadAt?.stringValue||'',
+            cpDays:f.cpDays?.stringValue||'',
             updatedAt:f.updatedAt?.timestampValue||''
           };
           return new Response(JSON.stringify({ok:true,data}),{headers:_dsH});
@@ -7340,6 +7341,14 @@ service cloud.firestore {
           const _dsPeriod = period||new Date().toISOString().slice(0,7);
           const docId = `${dealerId}_${driverUid}_${_dsPeriod}`;
           if (/[\/?#]/.test(dealerId+driverUid+_dsPeriod)) return new Response(JSON.stringify({ok:false,error:'bad id'}),{status:400,headers:_dsH});
+          // 쿠팡이츠 기사 현황(기사 현황 입력 '쿠팡이츠' 탭, 2026-12-06)만 저장 — 배민 현황·정산서 필드는 그대로 둠
+          if (body.cpDaysOnly) {
+            const pf={dealerId:{stringValue:dealerId},driverUid:{stringValue:driverUid},driverName:{stringValue:driverName||''},period:{stringValue:_dsPeriod},cpDays:{stringValue:String(body.cpDays||'').slice(0,20000)},updatedAt:{timestampValue:new Date().toISOString()}};
+            const pm=Object.keys(pf).map(k=>'updateMask.fieldPaths='+k).join('&');
+            const pRes = await fetch(`${fsBase}/dw_driver_stats/${docId}?${pm}`,{method:'PATCH',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:pf})});
+            if (!pRes.ok){const err=await pRes.text();return new Response(JSON.stringify({ok:false,error:err}),{status:500,headers:_dsH});}
+            return new Response(JSON.stringify({ok:true,docId}),{headers:_dsH});
+          }
           // 쿠팡이츠 기사 정산서만 저장 (2026-11-25) — 배민 등 다른 필드는 그대로 둠
           if (body.cpeOnly) {
             const cf={dealerId:{stringValue:dealerId},driverUid:{stringValue:driverUid},driverName:{stringValue:driverName||''},period:{stringValue:_dsPeriod},cpeStmt:{stringValue:String(body.cpeStmt||'').slice(0,20000)},updatedAt:{timestampValue:new Date().toISOString()}};
