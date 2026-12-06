@@ -169,3 +169,19 @@ test('배민 기사용 정산서: 미만 건 부족액·마이너스 추가지�
   assert.match(cut('function _bsStmtHtml(', 'var _ex='), /if\(r\.on&&r\.hasFb&&!forDriver\)h\+=R\(_bsW\(r\.rate\)\+'원 미만 건 부족액/);
   assert.ok(!cut('function _bsDriverCard(', 'function _bsDriverWait(').includes('부족액'));
 });
+
+test('쿠팡이츠 기사 정산서 (마진 방식): 기본 지급·추가지급만, 쿠팡 지급액·마진은 기사 데이터에 없음', () => {
+  const code = cut('function _dwTaxMatch(', 'window._dwTaxXlsx=') + cut('function _dwCpeStmt(', 'window._dwCpePublish=');
+  const f = new Function('_dwBkLabel', '_dwEatsCfg', code + '\nreturn {_dwCpeStmt};')(() => '건당 200원', () => ({}));
+  const DC = { taxRate: 0.033, empRate: 0.008, indRate: 0.0088, bkType: 'won', bkVal: 200, marginType: 'pct', marginVal: 9, overMin: 150, overAmt: 1700 };
+  const r = { name: '홍길동', orders: 320, preTax: 1450000, base: 1365000, over: 85000, margin: 135000, tax33: 47850, taxEmp: 11600, taxWork: 12760, bk: 64000, net: 1313790,
+    coupang: 1500000, company: 50000, totalRej: 0, totalCan: 0, topRate: 0,
+    weeks: [{ week: '2026-11-15', weekEnd: '2026-11-21', count: 200, cp: 1000000, margin: 90000, basePay: 910000, over: 50, overPay: 85000, gross: 995000 },
+            { week: '2026-11-22', weekEnd: '2026-11-28', count: 120, cp: 500000, margin: 45000, basePay: 455000, over: 0, overPay: 0, gross: 455000 }] };
+  const s = f._dwCpeStmt(r, '2026-11', DC, 'U1', []);
+  const j = JSON.stringify(s);
+  for (const k of ['coupang', 'company', '"margin":', '"cp"', '1500000', '135000', '90000']) assert.ok(!j.includes(k), k + ' 가 기사 데이터에 들어감');
+  assert.strictEqual(s.mode, 'margin'); assert.strictEqual(s.over, 85000); assert.strictEqual(s.overMin, 150);
+  assert.deepStrictEqual(s.weeks[0], { week: '2026-11-15', weekEnd: '2026-11-21', count: 200, gross: 995000, basePay: 910000, over: 50, overPay: 85000 });
+  assert.deepStrictEqual(s.next, { min: 151, rate: 1700, left: 31 }); // 마지막 주 120건 → 31건 더
+});
