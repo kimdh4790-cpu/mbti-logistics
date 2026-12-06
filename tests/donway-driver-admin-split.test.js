@@ -33,7 +33,8 @@ test('역할이 비어 있는 다른 회사 소속 계정은 대리점으로 보
 });
 test('Firestore: 기사 계정은 배달정산 원본(delivery_sessions)을 못 읽고 못 고침', () => {
   const line = rules.split('\n').find(l => l.includes('match /delivery_sessions/'));
-  assert.match(line, /allow read: if \(canRead\(\) && notDrvAcct\(\)\) \|\| drvOwnSession\(docId\)/);
+  // 2026-12-06: 아직 없는 문서(resource == null) get()만 추가 허용 — 내용이 없으니 기사에게 보이는 것 없음
+  assert.match(line, /allow read: if \(isAuth\(\) && resource == null\) \|\| \(canRead\(\) && notDrvAcct\(\)\) \|\| drvOwnSession\(docId\)/);
   assert.match(line, /allow update: if \(canOwn\(\) && notDrvAcct\(\)\)/);
   assert.ok(!/allow create: if canWrite\(\) \|\| isAuth\(\)/.test(line));
 });
