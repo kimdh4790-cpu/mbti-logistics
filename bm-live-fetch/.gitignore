@@ -1,0 +1,7 @@
+# 배민 로그인 상태·연결 키 — 절대 저장소에 올리지 말 것
+bm-state.json
+config.json
+fetch.log
+last-*.txt
+last-*.png
+node_modules/

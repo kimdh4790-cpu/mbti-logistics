@@ -17972,7 +17972,8 @@ function _blAdminRender(){
     +'<div class="bs-sub">배민커넥트비즈 <b>실시간 운영 현황</b> 화면을 캡처해서 올리면 숫자를 읽어 같은 모양으로 보여줘요. 잘못 읽힌 칸은 고친 뒤 <b>저장하고 기사에게 공유</b>를 누르면 기사 앱에는 고친 값으로 떠요.</div>'
     +'<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="bs-btn">운영현황 캡처 올리기<input type="file" accept="image/*" hidden onchange="_blUpload(this.files[0]);this.value=\'\'"></label>'
     +(v?'<button class="bs-btn ghost" type="button" onclick="_blSave()">저장하고 기사에게 공유</button>':'')+'</div>'
-    +'<div id="bl-st" class="bs-st">'+(A.dirty?'<span style="color:#92400e;font-weight:700">고친 값이 아직 기사에게 공유되지 않았어요.</span> ':'')+sh+'</div>';
+    +'<div id="bl-st" class="bs-st">'+(A.dirty?'<span style="color:#92400e;font-weight:700">고친 값이 아직 기사에게 공유되지 않았어요.</span> ':'')+sh+'</div>'
+    +_blAutoHtml(d);
   if(v){
     var O=A.ocr||{},os=O.slots||[];
     var inp=function(path,val,ov,attr){var ed=ov!==undefined&&String(ov==null?'':ov)!==String(val==null?'':val);
@@ -17994,6 +17995,40 @@ function _blAdminRender(){
   el.innerHTML=h;
   if(v){(window._blV||(window._blV={}))['bl-prev']=v;var p=document.getElementById('bl-prev');if(p)p.innerHTML=_blBoard('bl-prev');}
 }
+// ── 자동 수집 (2026-12-07): 오라클 서버가 30분마다 배민 화면을 읽어 /api/bm-live-push 로 보냄. 여기선 상태 표시 + 연결 키 만들기
+function _blHm(iso){var t=new Date(iso);if(isNaN(t))return '';return (t.getMonth()+1)+'.'+t.getDate()+' '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');}
+function _blAutoHtml(d){
+  d=d||{};var A=window._blA||{},h='<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0;display:grid;gap:6px">'
+    +'<div style="font-weight:700;font-size:13px">자동 수집 (오라클 서버, 30분마다)</div>';
+  if(d.needLogin){
+    h+='<div style="background:rgba(220,38,38,.1);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.5">배민 로그인이 풀려서 자동 수집이 멈췄어요'+(d.needLoginAt?' ('+_blHm(d.needLoginAt)+')':'')+'.<br><span style="font-weight:400">PC에서 bm-live-fetch 폴더의 <b>npm run login</b>을 다시 실행해 배민에 로그인(인증번호 포함)해 주세요.</span></div>';
+  }
+  if(d.autoAt){
+    var old=Date.now()-new Date(d.autoAt).getTime()>90*60000;
+    h+='<div class="bs-sub" style="margin:0">마지막 자동 수집: <b>'+_blHm(d.autoAt)+'</b>'+(old&&!d.needLogin?' <span style="color:#92400e;font-weight:700">· 1시간 반 넘게 안 들어왔어요 (오라클 서버 확인 필요)</span>':'')+'</div>';
+  }else if(d.pushKeyHash){
+    h+='<div class="bs-sub" style="margin:0">연결 키는 만들어졌어요. 오라클 서버 설치가 끝나면 여기에 마지막 수집 시각이 떠요.</div>';
+  }else{
+    h+='<div class="bs-sub" style="margin:0">아직 연결 안 됨. 아래 버튼으로 연결 키를 만들어 PC의 배민 로그인 도구에 붙여넣으면 30분마다 자동으로 들어와요. 들어온 값은 바로 기사에게 공유돼요.</div>';
+  }
+  if(A.newKey){
+    h+='<div style="display:flex;gap:6px"><input readonly value="'+esc(A.newKey)+'" onclick="this.select()" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;padding:0 8px;font-size:12px;background:var(--bg);color:var(--text)">'
+      +'<button class="bs-btn" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(window._blA.newKey).then(function(){toast(\'복사했어요\');})">복사</button></div>'
+      +'<div class="bs-sub" style="margin:0;color:#92400e">이 키는 지금 한 번만 보여요. 복사해서 로그인 도구에 붙여넣어 주세요. 남에게 보내지 마세요.</div>';
+  }
+  h+='<div><button class="bs-btn ghost" type="button" onclick="_blMakeKey()">'+(d.pushKeyHash?'연결 키 다시 만들기':'자동 수집 연결 키 만들기')+'</button></div></div>';
+  return h;
+}
+window._blMakeKey=function(){
+  var A=window._blA;if(!A)return;
+  if(A.doc&&A.doc.pushKeyHash&&!confirm('새 키를 만들면 지금 오라클 서버에 넣어 둔 키는 더 이상 안 돼요. 계속할까요?'))return;
+  var b=new Uint8Array(24);crypto.getRandomValues(b);var sec=Array.prototype.map.call(b,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');
+  crypto.subtle.digest('SHA-256',new TextEncoder().encode(sec)).then(function(buf){
+    var hash=Array.prototype.map.call(new Uint8Array(buf),function(x){return ('0'+x.toString(16)).slice(-2);}).join(''),now=new Date().toISOString();
+    var up={dealerId:window._bsDid,type:'bm_live',pushKeyHash:hash,pushKeyAt:now};
+    return _blRef().set(up,{merge:true}).then(function(){A.doc=Object.assign({},A.doc||{},up);A.newKey=window._bsDid+'.'+sec;_blAdminRender();toast('연결 키를 만들었어요');});
+  }).catch(function(e){toast('키 만들기 실패: '+(e&&e.message||''));});
+};
 window._blEdit=function(path,val){
   var v=window._blA.draft;if(!v)return;var m=path.match(/^s(\d)\.(\w+)$/),o=m?v.slots[+m[1]]:v,k=m?m[2]:path;
   var txt=(k==='at'||k==='accTag'||k==='st');o[k]=txt?String(val).trim().slice(0,30):(val===''?null:Math.max(0,+val||0));
@@ -18004,7 +18039,8 @@ window._blSave=function(){
   var A=window._blA;if(!A||!A.draft)return;var now=new Date().toISOString(),js=JSON.stringify(A.draft);
   var doc={dealerId:window._bsDid,type:'bm_live',vals:js,draft:js,ocr:JSON.stringify(A.ocr||null),img:A.img||'',updatedAt:now,sharedAt:now};
   toast('저장하는 중...');
-  _blRef().set(doc).then(function(){A.doc=doc;A.dirty=false;_blAdminRender();toast('저장했어요. 기사 앱에 고친 값으로 떠요');})
+  // merge: 자동 수집 연결 키(pushKeyHash)·자동 수집 상태를 지우지 않음
+  _blRef().set(doc,{merge:true}).then(function(){A.doc=Object.assign({},A.doc||{},doc);A.dirty=false;_blAdminRender();toast('저장했어요. 기사 앱에 고친 값으로 떠요');})
     .catch(function(e){toast('저장 실패: '+(e&&e.message||''));});
 };
 function _blShrink(file){return new Promise(function(ok,no){var img=new Image();img.onload=function(){var sc=Math.min(1,1400/img.width),cv=document.createElement('canvas');cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);var q=0.75,u=cv.toDataURL('image/jpeg',q);while(u.length>700000&&q>0.3){q-=0.15;u=cv.toDataURL('image/jpeg',q);}ok({url:u,img:img});};img.onerror=function(){no(new Error('이미지를 열지 못했어요'));};img.src=URL.createObjectURL(file);});}

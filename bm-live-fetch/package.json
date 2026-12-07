@@ -1,0 +1,13 @@
+{
+  "name": "bm-live-fetch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "배민커넥트비즈 실시간 운영 현황을 30분마다 읽어 DONWAY로 보냄 (오라클 서버)",
+  "scripts": {
+    "login": "node login.js",
+    "fetch": "node fetch.js"
+  },
+  "dependencies": {
+    "playwright": "^1.47.0"
+  }
+}

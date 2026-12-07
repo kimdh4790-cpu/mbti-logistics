@@ -7278,6 +7278,51 @@ service cloud.firestore {
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_blH}); }
     }
 
+    // ── 배민 실시간 운영현황 자동 수집 (2026-12-07): 오라클 서버(bm-live-fetch/fetch.js)가 30분마다 보냄 ──
+    // 인증 = 대리점 화면에서 만든 연결 키 '{dealerId}.{비밀}' — 비밀의 SHA-256 만 delivery_sessions/{did}_bmlive.pushKeyHash 에 저장
+    // 배민 비밀번호·로그인 정보는 여기로 오지 않음. 값만 받아 vals(기사 공유값)를 덮어씀.
+    if (path === '/api/bm-live-push' && method === 'POST') {
+      const _bpH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      const _bpErr = (st,m) => new Response(JSON.stringify({ok:false,error:m}),{status:st,headers:_bpH});
+      try {
+        const _bpKey = String(request.headers.get('X-Bm-Key')||'');
+        const _bpDot = _bpKey.lastIndexOf('.');
+        const _bpDid = _bpDot>0 ? _bpKey.slice(0,_bpDot) : '';
+        const _bpSec = _bpDot>0 ? _bpKey.slice(_bpDot+1) : '';
+        if (!_bpDid || /[\/?#\s]/.test(_bpDid) || _bpDid.length>80 || !/^[0-9a-f]{40,128}$/.test(_bpSec)) return _bpErr(401,'bad key');
+        const _bpTok = await getAccessToken(env);
+        const _bpDoc = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bpDid}_bmlive`;
+        const _bpCur = await fetch(`${_bpDoc}?mask.fieldPaths=pushKeyHash`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
+        const _bpWant = _bpCur.ok ? ((await _bpCur.json()).fields?.pushKeyHash?.stringValue||'') : '';
+        const _bpGot = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(_bpSec)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+        let _bpDiff = _bpWant.length === _bpGot.length ? 0 : 1;
+        for (let i=0;i<_bpGot.length;i++) _bpDiff |= (_bpGot.charCodeAt(i) ^ (_bpWant.charCodeAt(i)||0));
+        if (!_bpWant || _bpDiff) return _bpErr(401,'key mismatch');
+        const _bpB = await request.json().catch(()=>null);
+        if (!_bpB || typeof _bpB !== 'object') return _bpErr(400,'bad body');
+        const _bpNow = new Date().toISOString();
+        let _bpF;
+        if (_bpB.needLogin) {
+          _bpF = {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_bpNow}, autoErr:{stringValue:String(_bpB.reason||'login').slice(0,60)}};
+        } else {
+          const V = _bpB.vals || {};
+          const n = x => (x===null||x===undefined||x===''||isNaN(+x)) ? null : Math.max(0, Math.min(1e6, Math.round(+x*10)/10));
+          const t = (x,l) => String(x==null?'':x).replace(/[<>]/g,'').slice(0,l);
+          const ST = ['달성','진행중','미달','예정'];
+          const v = {at:t(V.at,30), acc:n(V.acc), accTag:t(V.accTag,10), done:n(V.done), prog:n(V.prog), can:n(V.can), rej:n(V.rej), otDone:n(V.otDone), otRiders:n(V.otRiders),
+            slots:[0,1,2,3].map(i => { const s=(Array.isArray(V.slots)&&V.slots[i])||{}; return {pct:n(s.pct), done:n(s.done), tg:n(s.tg), st:ST.includes(s.st)?s.st:''}; })};
+          if (v.acc===null && v.done===null) return _bpErr(400,'empty vals');
+          const js = JSON.stringify(v);
+          _bpF = {vals:{stringValue:js}, draft:{stringValue:js}, ocr:{stringValue:js}, img:{stringValue:''}, sharedAt:{stringValue:_bpNow}, updatedAt:{stringValue:_bpNow},
+            autoAt:{stringValue:_bpNow}, needLogin:{booleanValue:false}, autoErr:{stringValue:''}};
+        }
+        const _bpMask = Object.keys(_bpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
+        const _bpW = await fetch(`${_bpDoc}?${_bpMask}&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_bpF})});
+        if (!_bpW.ok) return _bpErr(500,'save failed '+_bpW.status);
+        return new Response(JSON.stringify({ok:true,at:_bpNow}),{headers:_bpH});
+      } catch(e) { return _bpErr(500, e.message); }
+    }
+
     if (path === '/api/delivery-driver-stats') {
       const _dsH ={'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization'};
       if (method === 'OPTIONS') return new Response(null,{status:204,headers:_dsH});
