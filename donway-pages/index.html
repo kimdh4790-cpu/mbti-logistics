@@ -18074,13 +18074,17 @@ function _blBoard(id){
   return h+'</div>';
 }
 // 거점 탭 (2026-12-07): 자동 수집이 거점별(siteVals {거점:{v,at}})로 들어오면 거점 버튼으로 골라 봄
-function _blSitesHtml(box,sites){
-  var names=Object.keys(sites||{}).filter(function(n){return sites[n]&&sites[n].v&&sites[n].v.slots;});if(!names.length)return '';
+// 사용자 2026-12-07: 거점은 등록된 곳만(대리점 = 거점 목록 companies.dlvHubs, 기사 = 본인 줄이 있는 거점), 하나면 버튼 없음. 아래 옛 '실시간 운영 현황' 판(수락률 중복)은 뺌
+function _blSitesHtml(box,sites,only){
+  var names=Object.keys(sites||{}).filter(function(n){return sites[n]&&sites[n].v&&sites[n].v.slots;});
+  if(Array.isArray(only)&&only.length){var nf=names.filter(function(n){return only.indexOf(n)>=0;});if(nf.length)names=nf;}
+  if(!names.length)return '';
   var C=window._blSiteCur||(window._blSiteCur={}),cur=names.indexOf(C[box])>=0?C[box]:names[0];C[box]=cur;(window._blSiteMap||(window._blSiteMap={}))[box]=sites;
   var bid=box+'-b';(window._blV||(window._blV={}))[bid]=sites[cur].v;
-  return '<div role="tablist" style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">'+names.map(function(n){var on=n===cur;
-    return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_blSitePick(\''+box+'\',\''+esc(n).replace(/'/g,'')+'\')" style="min-height:44px;padding:0 16px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer">'+esc(n)+'</button>';}).join('')+'</div>'
-    +_blBotHtml(box,cur,sites[cur])+'<div id="'+bid+'">'+_blBoard(bid)+'</div>';
+  (window._blSiteOnly||(window._blSiteOnly={}))[box]=only||null;
+  return (names.length>1?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">'+names.map(function(n){var on=n===cur;
+    return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_blSitePick(\''+box+'\',\''+esc(n).replace(/'/g,'')+'\')" style="min-height:44px;padding:0 16px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer">'+esc(n)+'</button>';}).join('')+'</div>':'')
+    +_blBotHtml(box,cur,sites[cur]);
 }
 // 거점 현황 카드 (사용자 2026-12-07 '아까 이미지처럼' = 라이더봇 단톡방 카드 형식): 운행중 n명 · 시간대별 완료/목표 · 달성률 막대 · 완료·거절취소·수락률 · 시간외 포함
 // 완료 합계 = 일일 현황 완료(슬롯 9~24시) + 시간 외 완료 (라이더봇 카드와 같은 셈). 대리점 화면에는 이미지 저장·공유 버튼
@@ -18162,6 +18166,15 @@ window._blAllSave=function(){
 // 기사 한 명 오늘 현황 이미지 (대리점 기사별 표의 '이미지')
 window._blRdShare=function(i){
   var R=window._blRidersData||{},S=window._blRdSt||{},site=S.site,e=R[site]||{},o=(e.list||[])[i];if(!o)return;
+  _blShareCanvas(_blRdCanvas(o,site,e.at),o.n+'_현황.png',o.n+' 오늘 현황');
+};
+// 기사 앱 '내 오늘 현황' 이미지 (사용자 2026-12-07 '기사별 이미지는 안 보이네')
+window._blMineShare=function(i){
+  var m=(window._blDrvMine||[])[i];if(!m||!m.r)return;var nm=m.r.n||(_CU&&_CU.name)||'내';
+  _blShareCanvas(_blRdCanvas(Object.assign({},m.r,{n:nm}),m.site,m.at),nm+'_현황.png',nm+' 오늘 현황');
+};
+function _blRdCanvas(o,site,at){
+  var e={at:at};
   var W=720,H=430,c=document.createElement('canvas');c.width=W;c.height=H;var g=c.getContext('2d'),pad=40;
   var F=function(sz,b){g.font=(b?'800 ':'500 ')+sz+'px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';};
   g.fillStyle='#08101f';g.fillRect(0,0,W,H);
@@ -18174,8 +18187,8 @@ window._blRdShare=function(i){
   var x0=pad+220,kv=[['완료',o.done],['거절',o.rej],['취소',o.can],['상태',o.st||'-']];
   kv.forEach(function(k,j){var x=x0+(j%2)*210,y=pad+165+Math.floor(j/2)*100;g.fillStyle='rgba(255,255,255,.6)';F(22);g.fillText(k[0],x,y);g.fillStyle='#fff';F(36,1);g.fillText(k[1]==null?'-':String(k[1])+(j<3?'건':''),x,y+44);});
   g.fillStyle='rgba(255,255,255,.45)';F(20);g.fillText('DONWAY · 수락률 = 완료 ÷ (완료 + 거절)',pad,H-30);
-  _blShareCanvas(c,o.n+'_현황.png',o.n+' 오늘 현황');
-};
+  return c;
+}
 // 숫자 카운트업(0 → 값, 0.9초). 한 번 센 칸은 다시 안 셈
 function _blBotAnim(){
   var els=document.querySelectorAll('[data-cu]:not([data-cud])');if(!els.length)return;
@@ -18208,7 +18221,7 @@ function _blBotCanvas(D){
 window._blBotSave=function(box){
   var D=(window._blBotD||{})[box];if(!D)return;_blShareCanvas(_blBotCanvas(D),(D.site||'거점')+'_현황.png',D.site+' 현황');
 };
-window._blSitePick=function(box,n){(window._blSiteCur||(window._blSiteCur={}))[box]=n;var el=document.getElementById(box);if(el)el.innerHTML=box==='dw-bl'?_blDrvInner():_blSitesHtml(box,(window._blSiteMap||{})[box]);};
+window._blSitePick=function(box,n){(window._blSiteCur||(window._blSiteCur={}))[box]=n;var el=document.getElementById(box);if(el)el.innerHTML=box==='dw-bl'?_blDrvInner():_blSitesHtml(box,(window._blSiteMap||{})[box],(window._blSiteOnly||{})[box]);};
 // 기사별 오늘 현황 (2026-12-07): 자동 수집이 '라이더 운행 현황' 표를 거점별로 보냄 (siteRiders {거점:{at,list:[{n,st,done,rej,can,acc,id,u}]}})
 // u = 연결된 DONWAY 기사(배민 아이디 → 휴대폰번호 → 같은 이름 1명 순으로 서버가 연결). 10명씩 페이지
 function _blRidersHtml(){
@@ -18222,13 +18235,13 @@ function _blRidersHtml(){
   var rows=L.slice(S.pg*per,S.pg*per+per).map(function(o){
     var on=/운행중/.test(o.st||'');
     return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+(o.id?'<div style="font-size:11px;color:var(--text3);font-weight:400">'+esc(o.id)+'</div>':'')+'</td>'
+      +'<td style="white-space:nowrap"><button type="button" class="bl-rb" onclick="_blRdShare('+L.indexOf(o)+')">이미지</button>'+(o.u?'<button type="button" class="bl-rb" onclick="_blSendNow({uid:\''+esc(o.u).replace(/'/g,'')+'\',name:\''+esc(o.n).replace(/'/g,'')+'\'})">알림</button>':'')+'</td>'
       +'<td><span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;'+(on?'background:rgba(22,163,74,.12);color:#15803d':'background:var(--bg2);color:var(--text3)')+'">'+f(o.st||'-')+'</span></td>'
       +'<td>'+f(o.done)+'</td><td>'+f(o.rej)+'</td><td>'+f(o.can)+'</td><td style="font-weight:700;color:'+_accCol(o.acc,'bm')+'">'+(o.acc==null?'-':f(o.acc)+'%')+'</td>'
-      +'<td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td>'
-      +'<td style="white-space:nowrap"><button type="button" class="bl-rb" onclick="_blRdShare('+L.indexOf(o)+')">이미지</button>'+(o.u?'<button type="button" class="bl-rb" onclick="_blSendNow({uid:\''+esc(o.u).replace(/'/g,'')+'\',name:\''+esc(o.n).replace(/'/g,'')+'\'})">알림</button>':'')+'</td></tr>';}).join('');
+      +'<td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
   var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg?'':'disabled')+' onclick="_blRdGo(null,'+(S.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(S.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg<pages-1?'':'disabled')+' onclick="_blRdGo(null,'+(S.pg+1)+')">다음</button></div>':'';
   return tabs+'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+(R[S.site].at?_blHm(R[S.site].at)+' 기준 · ':'')+L.length+'명 · DONWAY 기사 연결 '+linked+'명'+(linked<L.length?' (미연결은 기사 가입 때 배민 아이디나 같은 이름·휴대폰번호로 연결돼요)':'')+'</div>'
-    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums" class="bl-rt"><thead><tr><th style="text-align:left">이름</th><th>상태</th><th>완료</th><th>거절</th><th>취소</th><th>수락률</th><th>연결</th><th>공유</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums" class="bl-rt"><thead><tr><th style="text-align:left">이름</th><th>공유</th><th>상태</th><th>완료</th><th>거절</th><th>취소</th><th>수락률</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav
     +'<style>.bl-rt th,.bl-rt td{padding:8px 6px;border-bottom:1px solid var(--border);white-space:nowrap}.bl-rt th{font-size:12px;color:var(--text3);font-weight:600}.bl-rb{min-height:36px;min-width:44px;padding:0 8px;margin:0 2px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}</style>';
 }
 window._blRdGo=function(site,pg){var S=window._blRdSt||(window._blRdSt={});if(site!=null)S.site=site;S.pg=Math.max(0,pg|0);var el=document.getElementById('bl-riders');if(el)el.innerHTML=_blRidersHtml();};
@@ -18236,15 +18249,17 @@ window._blRdGo=function(site,pg){var S=window._blRdSt||(window._blRdSt={});if(si
 function _blMineHtml(mine){
   if(!Array.isArray(mine)||!mine.length)return '';
   var f=function(x){return x==null?'-':esc(String(x));};
-  return mine.map(function(m){var r=m.r||{},on=/운행중/.test(r.st||'');
+  return mine.map(function(m,mi){var r=m.r||{},on=/운행중/.test(r.st||'');
     var box=function(lab,val,c){return '<div style="flex:1;min-width:0;text-align:center"><div style="font-size:12px;color:var(--text3)">'+lab+'</div><div style="font-size:24px;font-weight:800;'+(c||'')+'">'+val+'</div></div>';};
     return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><div style="font-size:16px;font-weight:800">내 오늘 현황'+(m.site&&m.site!=='기본'?' · '+esc(m.site):'')+'</div>'
       +'<span style="padding:2px 8px;border-radius:6px;font-size:12px;'+(on?'background:rgba(22,163,74,.12);color:#15803d':'background:var(--bg);color:var(--text3)')+'">'+f(r.st||'-')+'</span></div>'
       +'<div style="display:flex;gap:8px">'+box('완료',f(r.done))+box('거절',f(r.rej),r.rej?'color:#b91c1c':'')+box('취소',f(r.can))+box('수락률',r.acc==null?'-':f(r.acc)+'%','color:'+_accCol(r.acc,'bm'))+'</div>'
-      +'<div style="font-size:12px;color:var(--text3);margin-top:8px">배민 기준'+(m.at?' '+_blHm(m.at):'')+' · 30분마다 바뀌어요</div></div>';}).join('');
+      +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px"><span style="font-size:12px;color:var(--text3)">배민 기준'+(m.at?' '+_blHm(m.at):'')+' · 30분마다 바뀌어요</span>'
+      +'<button type="button" onclick="_blMineShare('+mi+')" style="min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:inherit">내 현황 이미지</button></div></div>';}).join('');
 }
 function _blDrvInner(){
-  return _blMineHtml(window._blDrvMine)+(window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):(window._blDrvMine&&window._blDrvMine.length?'':_blDrvEmpty()));
+  var my=(window._blDrvMine||[]).map(function(m){return m.site;}).filter(Boolean);
+  return _blMineHtml(window._blDrvMine)+(window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites,my):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):(window._blDrvMine&&window._blDrvMine.length?'':_blDrvEmpty()));
 }
 function _blSitesOf(raw){var s=raw;if(typeof s==='string'){try{s=JSON.parse(s);}catch(e){s=null;}}return s&&typeof s==='object'&&Object.keys(s).length?s:null;}
 window._blGo=function(id,tab,slot){var S=(window._blSt||(window._blSt={}))[id]||(window._blSt[id]={});S.tab=tab;S.slot=slot==null?-1:slot;var el=document.getElementById(id);if(el)el.innerHTML=_blBoard(id);};
@@ -18259,8 +18274,8 @@ function _blAdminInit(){
     qs.forEach(function(x){window._blA.doc=x.data();});
     var d=window._blA.doc;
     if(d){try{window._blA.draft=JSON.parse(d.draft||d.vals||'null');}catch(e){}try{window._blA.ocr=JSON.parse(d.ocr||'null');}catch(e){}window._blA.img=d.img||'';}
-    _blAdminRender();
-  }).catch(function(){_blAdminRender();});
+    return (window._ddHubs?null:_dhLoad(window._bsDid));
+  }).then(function(){_blAdminRender();}).catch(function(){_blAdminRender();});
 }
 function _blAdminRender(){
   var el=document.getElementById('bl-admin');if(!el)return;var A=window._blA,v=A.draft,d=A.doc||{};
@@ -18276,7 +18291,7 @@ function _blAdminRender(){
   if(sites){window._blAllSites=sites;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">거점별 자동 수집 (기사 앱에도 거점 버튼으로 보여요)</div>'
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="bs-btn" onclick="_blSendNow({})">전체 기사에게 지금 알림 보내기</button><button type="button" class="bs-btn ghost" onclick="_blAllSave()">전체 거점 이미지 공유</button></div>'
     +'<div class="bs-sub" style="margin-top:-4px">30분 자동 알림은 그대로 가요. 버튼은 지금 한 번 더 보내는 거예요.</div>'
-    +'<div id="bl-sites">'+_blSitesHtml('bl-sites',sites)+'</div>';}
+    +'<div id="bl-sites">'+_blSitesHtml('bl-sites',sites,window._ddHubs)+'</div>';}
   var riders=_blSitesOf(d.siteRiders);
   if(riders){window._blRidersData=riders;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">기사별 오늘 현황 (기사에게는 본인 줄만 보여요)</div><div id="bl-riders">'+_blRidersHtml()+'</div>';}
   if(v){
