@@ -370,10 +370,6 @@ _checkSlugDuplicate(this.value);
             <select id="j-bank" aria-label="은행" style="width:100%;min-height:44px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;margin-bottom:6px"><option value="">은행 선택</option><option value="KB국민">KB국민</option><option value="신한">신한</option><option value="우리">우리</option><option value="하나">하나</option><option value="NH농협">NH농협</option><option value="IBK기업">IBK기업</option><option value="카카오뱅크">카카오뱅크</option><option value="토스뱅크">토스뱅크</option><option value="케이뱅크">케이뱅크</option><option value="SC제일">SC제일</option><option value="iM뱅크(대구)">iM뱅크(대구)</option><option value="부산">부산</option><option value="경남">경남</option><option value="광주">광주</option><option value="전북">전북</option><option value="제주">제주</option><option value="우체국">우체국</option><option value="새마을금고">새마을금고</option><option value="신협">신협</option><option value="수협">수협</option><option value="KDB산업">KDB산업</option><option value="씨티">씨티</option><option value="기타">기타</option></select>
             <input id="j-bank-acc" type="text" inputmode="numeric" autocomplete="off" maxlength="30" placeholder="계좌번호 (- 없이 숫자만)" style="margin-bottom:6px">
             <input id="j-bank-holder" type="text" autocomplete="off" maxlength="30" placeholder="예금주 (비우면 가입자 이름)"></div>
-          <div class="fg"><label>교통안전 교육 이수증 <span style="color:var(--text3);font-size:10px;font-weight:400">(선택 · 아직 없으면 가입 후 '내 정산서'에서 올려도 돼요)</span></label>
-            <div style="font-size:11px;color:var(--text3);line-height:1.5;margin-bottom:6px">2026년 12월 3일부터 법정 교통안전 교육을 이수한 기사만 배달할 수 있어요.</div>
-            <input id="j-se-file" type="file" accept="image/*" aria-label="이수증 사진" style="width:100%;min-height:44px;margin-bottom:6px">
-            <label style="display:grid;gap:4px;font-size:12px;color:var(--text2)">이수일<input id="j-se-date" type="date" style="min-height:44px"></label></div>
           <div style="font-size:11px;color:var(--text3);line-height:1.5">같은 이름의 기사와 구분하고 원천세 신고를 하려면 주민번호가 꼭 필요해요. 주민번호는 관리자와 본인만 볼 수 있고, 화면에는 뒷자리를 가려서 보여 줘요.</div>
         </div>
         <div class="fg"><label>주민번호 <span id="j-ssn-req" style="color:var(--text3);font-size:10px;font-weight:400">(선택)</span></label><input id="j-ssn" type="text" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000000-0000000" style="font-family:monospace"></div>
@@ -7284,11 +7280,6 @@ function doQuickJoin(){
       .then(function(data){
         if(btn){btn.disabled=false;btn.textContent='가입하기';}
         if(data.ok){
-          // 교통안전 교육 이수증 (선택) — 가입 직후 로그인된 상태에서 올림. 실패해도 가입은 완료
-          var seF=window._joinIsDlv&&document.getElementById('j-se-file'),seFile=seF&&seF.files&&seF.files[0];
-          if(seFile){var seD=((document.getElementById('j-se-date')||{}).value||'')||new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
-            _seUpload(seFile,seD).then(function(){toast('교통안전 교육 이수증도 올렸어요. 대리점이 확인하면 완료돼요');})
-              .catch(function(){toast('이수증은 올리지 못했어요. 로그인 후 내 정산서에서 다시 올려 주세요');});}
           toast('✅ 가입 완료! 전화번호로 로그인하세요');
           switchTab('login');
           if(typeof _switchLoginTab==='function')_switchLoginTab('phone');
@@ -16234,10 +16225,8 @@ function pageDeliveryInput(){
   document.getElementById('page-title').textContent='🛵 배달 현황';
   var el=document.getElementById('content');
   el.innerHTML='<div style="max-width:480px;margin:0 auto;padding:8px">'
-    +'<div id="dw-safety"></div>'
     +'<div id="dw-driver-dash"><div style="text-align:center;padding:40px;color:var(--text3)">⏳ 로드 중...</div></div>'
   +'</div>';
-  _seDriverLoad();
 
   // 기사: Worker API로 현황 조회 (dw_driver_stats — AI정산과 완전 분리)
   if(!_CU)return;
@@ -18619,17 +18608,16 @@ function _ddRender(){
   var r=document.getElementById('dd-root');if(!r)return;window._ddEditing=null;
   var S=window._ddState,all=_ddList(),q=S.q.trim().toLowerCase();
   var cnt={all:0,bm:0,cpe:0,none:0,nohub:0,nobank:0,edu:0,eduWait:0,off:0},hubs=window._ddHubs||[];
-  all.forEach(function(d){var p=_ddPlatOf(d);if(!_ddActive(d)){cnt.off++;return;}cnt.all++;if(hubs.length&&!d.camp)cnt.nohub++;if(p==='bm'||p==='both')cnt.bm++;if(p==='cpe'||p==='both')cnt.cpe++;if(!p)cnt.none++;if(!(d.accountNumber||d.bankAccount))cnt.nobank++;if(d.safetyEduStatus!=='ok')cnt.edu++;if(d.safetyEduStatus==='submitted')cnt.eduWait++;});
+  all.forEach(function(d){var p=_ddPlatOf(d);if(!_ddActive(d)){cnt.off++;return;}cnt.all++;if(hubs.length&&!d.camp)cnt.nohub++;if(p==='bm'||p==='both')cnt.bm++;if(p==='cpe'||p==='both')cnt.cpe++;if(!p)cnt.none++;if(!(d.accountNumber||d.bankAccount))cnt.nobank++;});
   var list=all.filter(function(d){var p=_ddPlatOf(d),act=_ddActive(d);
     if(S.tab==='off')return !act;if(!act)return false;
-    if(S.tab==='bm'&&!(p==='bm'||p==='both'))return false;if(S.tab==='cpe'&&!(p==='cpe'||p==='both'))return false;if(S.tab==='none'&&p)return false;if(S.tab==='nohub'&&d.camp)return false;if(S.tab.indexOf('hub:')===0&&d.camp!==S.tab.slice(4))return false;if(S.tab==='nobank'&&(d.accountNumber||d.bankAccount))return false;if(S.tab==='edu'&&d.safetyEduStatus==='ok')return false;
+    if(S.tab==='bm'&&!(p==='bm'||p==='both'))return false;if(S.tab==='cpe'&&!(p==='cpe'||p==='both'))return false;if(S.tab==='none'&&p)return false;if(S.tab==='nohub'&&d.camp)return false;if(S.tab.indexOf('hub:')===0&&d.camp!==S.tab.slice(4))return false;if(S.tab==='nobank'&&(d.accountNumber||d.bankAccount))return false;
     if(q&&[d.name,d.phone,d.bmUserId,d.bankName,d.camp].join(' ').toLowerCase().indexOf(q)<0)return false;return true;});
   var PS=10,pages=Math.max(1,Math.ceil(list.length/PS));if(S.page>=pages)S.page=pages-1;
-  var tabs=[['all','전체',cnt.all],['bm','배민',cnt.bm],['cpe','쿠팡이츠',cnt.cpe],['none','소속 미지정',cnt.none]].concat(hubs.map(function(h){return ['hub:'+h,h,all.filter(function(d){return _ddActive(d)&&d.camp===h;}).length];}),[['nohub','거점 미지정',cnt.nohub],['nobank','계좌 미입력',cnt.nobank],['edu','교육 미확인',cnt.edu],['off','퇴직',cnt.off]]).filter(function(t){return t[0]==='all'||t[2]>0||S.tab===t[0];});
+  var tabs=[['all','전체',cnt.all],['bm','배민',cnt.bm],['cpe','쿠팡이츠',cnt.cpe],['none','소속 미지정',cnt.none]].concat(hubs.map(function(h){return ['hub:'+h,h,all.filter(function(d){return _ddActive(d)&&d.camp===h;}).length];}),[['nohub','거점 미지정',cnt.nohub],['nobank','계좌 미입력',cnt.nobank],['off','퇴직',cnt.off]]).filter(function(t){return t[0]==='all'||t[2]>0||S.tab===t[0];});
   var h='<div class="bs-card"><div class="bs-h">배달 기사 관리</div><div class="bs-sub">기사가 가입 링크로 가입하면 여기에 바로 나와요. 이름을 누르면 정보를 고칠 수 있어요.</div>'
     +'<div class="bs-code" id="bs-join-code">'+_bsJoinInner()+'</div></div>'
     +_ddHubCard()
-    +(cnt.edu?'<div class="bs-card" style="border-color:rgba(220,38,38,.35)"><div class="bs-h" style="font-size:14px">교통안전 교육 확인 안 된 기사 '+cnt.edu+'명'+(cnt.eduWait?' (이수증 확인 대기 '+cnt.eduWait+'명)':'')+'</div><div class="bs-sub">2026년 12월 3일부터 법정 교통안전 교육을 이수한 기사만 배달할 수 있어요. 기사가 올린 이수증을 열어 확인해 주세요. <button type="button" class="bs-btn ghost" style="margin-left:4px" onclick="_ddTab(\'edu\')">목록 보기</button></div></div>':'')
     +'<div class="bs-tabs" role="tablist">'+tabs.map(function(t){return '<button type="button" class="'+(S.tab===t[0]?'on':'')+'" onclick="_ddTab(\''+t[0]+'\')">'+t[1]+' '+t[2]+'</button>';}).join('')+'</div>'
     +'<input type="search" id="dd-q" placeholder="이름·연락처·배민 아이디 검색" value="'+esc(S.q)+'" oninput="window._ddState.q=this.value;window._ddState.page=0;_ddRenderList()" style="width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);padding:0 12px;font-size:16px">'
     +'<div id="dd-list"></div>';
@@ -18645,7 +18633,7 @@ function _ddRenderList(list){
       +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
       +'<div class="bs-sub">'+[d.phone?String(d.phone).replace(/^(\d{3})(\d{3,4})(\d{4})$/,'$1-$2-$3'):'연락처 없음',d.ssn?'주민 '+_bsSsnMask(d.ssn):'주민번호 미입력',d.bmUserId?'배민 '+esc(d.bmUserId):''].filter(Boolean).map(esc).join(' · ')+'</div>'
       +'<div class="bs-sub">'+(acc?'계좌 '+esc([d.bankName||'',acc,d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' ')):'<span style="color:#92400e;font-weight:700">계좌 미입력</span>')+'</div>'
-      +'<div class="bs-sub">'+_ddEduBadge(d)+'</div></button>';}).join('')+'</div>'
+      +'</button>';}).join('')+'</div>'
     +(pages>1?'<div class="bs-pg" style="margin-top:8px"><button type="button" class="bs-btn ghost"'+(pg?'':' disabled')+' onclick="window._ddState.page--;_ddRender()">이전</button><span>'+(pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost"'+(pg<pages-1?'':' disabled')+' onclick="window._ddState.page++;_ddRender()">다음</button></div>':'');
 }
 // ── 거점 (2026-12-06): 대리점이 거점 목록을 정하고(companies.dlvHubs), 기사 가입·수정 때 목록에서 고름. 기사 문서의 camp 칸에 저장 ──
@@ -18754,7 +18742,6 @@ window._ddEdit=function(id){
     +'<label class="bs-sub" id="dd-ssn-wrap" style="display:none;gap:4px">주민번호 (13자리, 저장을 누르면 바뀌어요)<input id="dd-ssn-in" value="" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="예: 850101-1234567" style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 12px;font-size:16px"></label>'
     +'<label class="bs-sub" style="display:grid;gap:4px">상태<select id="dd-status" style="max-width:none;min-height:44px;font-size:16px">'+['재직','휴직','퇴직'].map(function(s){return '<option'+((d.status||'재직')===s?' selected':'')+'>'+s+'</option>';}).join('')+'</select></label>'
     +'<div class="bs-sub" id="dd-autosave" role="status" aria-live="polite" style="font-weight:700">고치면 바로 저장돼요</div></div>'
-    +_ddEduCard(d)
     // ★ 로그인 비밀번호 재설정 (기사가 로그인 못 할 때)
     +'<div class="bs-card" style="margin-top:12px"><div class="bs-h">로그인 비밀번호 재설정</div>'
     +'<div class="bs-sub">로그인: 전화번호 '+esc(d.phone||'미입력')+(d.driverId&&d.driverId.indexOf('drv_')!==0?' · 아이디 '+esc(d.driverId):'')+'</div>'
@@ -18762,7 +18749,6 @@ window._ddEdit=function(id){
     +'<label class="bs-sub" style="display:grid;gap:4px">새 비밀번호 (6자 이상)<input id="dd-newpw" type="password" autocomplete="new-password" style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"></label>'
     +'<div><button type="button" class="bs-btn" onclick="_ddResetPw(\''+esc(id)+'\')">비밀번호 재설정</button></div></div>';
   r.scrollIntoView({block:'start'});
-  _ddEduLoadImg(id);
   // 자동 저장 (사용자 2026-12-06 "저장버튼 없이 실시간 자동"): 칸을 다 쓰고 나가거나(change) 고르면 바로 저장
   ['dd-name','dd-phone','dd-bmid','dd-hub','dd-bank','dd-acc','dd-holder','dd-status','dd-ssn-in'].forEach(function(k){var el=document.getElementById(k);if(el)el.addEventListener('change',function(){_ddSave(id,true);});});
   ['bm','cpe','both'].forEach(function(k){var b=document.getElementById('dd-p-'+k);if(b)b.addEventListener('click',function(){setTimeout(function(){_ddSave(id,true);},0);});});
