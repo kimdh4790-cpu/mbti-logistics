@@ -7,7 +7,8 @@ if [ ! -d node_modules/playwright ]; then
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --omit=dev --no-audit --no-fund
 fi
 NODE="$(command -v node)"
-LINE="*/30 * * * * cd \$HOME/bm-live-fetch && $NODE fetch.js >> fetch.log 2>&1"
+# 30분마다 깨어나지만 fetch.js --auto 가 한국 시간 09:00~24:00 에만 실제로 읽음 (서버 시간대와 상관없이)
+LINE="*/30 * * * * cd \$HOME/bm-live-fetch && $NODE fetch.js --auto >> fetch.log 2>&1"
 ( crontab -l 2>/dev/null | grep -v 'bm-live-fetch' ; echo "$LINE" ) | crontab -
 echo "30분마다 실행 등록 완료:"
 crontab -l | grep bm-live-fetch

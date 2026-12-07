@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const { parse, looksValid, parseRiderTable, enrichRiders, parseRiderDetail } = require('./parse');
+const { parse, looksValid, parseRiderTable, enrichRiders, parseRiderDetail, inWindow } = require('./parse');
 
 const DIR = __dirname;
 const URL_LIVE = 'https://deliverycenter.baemin.com/delivery/history';
@@ -296,4 +296,6 @@ async function main() {
   }
 }
 
-main().catch(e => { log('오류', e && e.message); process.exitCode = 1; });
+// 자동 실행(--auto, crontab·작업 스케줄러)은 한국 시간 09:00~24:00 에만. 직접 실행(배민수집시험.bat)은 언제든
+if (process.argv.includes('--auto') && !inWindow()) { log('수집 시간(09:00~24:00) 밖이라 건너뜀'); }
+else main().catch(e => { log('오류', e && e.message); process.exitCode = 1; });

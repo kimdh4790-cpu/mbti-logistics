@@ -18308,6 +18308,7 @@ function _blAdminRender(){
     +'<div id="bl-sites">'+_blSitesHtml('bl-sites',sites,window._ddHubs)+'</div>';}
   var riders=_blSitesOf(d.siteRiders);
   if(riders){window._blRidersData=riders;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">기사별 오늘 현황 (기사에게는 본인 줄만 보여요)</div><div id="bl-riders">'+_blRidersHtml()+'</div>';}
+  if(riders||sites){h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">월 누적 (대리점만 보여요)</div><div id="bl-month"><div class="bs-st">불러오는 중…</div></div>';setTimeout(function(){_blMonLoad();},0);}
   if(v){
     var O=A.ocr||{},os=O.slots||[];
     var inp=function(path,val,ov,attr){var ed=ov!==undefined&&String(ov==null?'':ov)!==String(val==null?'':val);
@@ -18328,6 +18329,48 @@ function _blAdminRender(){
   h+='</div><style>.bl-ed{display:grid;gap:10px}.bl-eg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.bl-eg4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:4px}@media(max-width:560px){.bl-eg{grid-template-columns:repeat(2,minmax(0,1fr))}.bl-eg4{grid-template-columns:repeat(2,minmax(0,1fr))}}.bl-es{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}@media(max-width:700px){.bl-es{grid-template-columns:1fr}}.bl-es>div{border:1px solid var(--border);border-radius:10px;padding:8px 10px}.bl-es small{font-weight:400;color:var(--text3)}.bl-ed label{display:grid;gap:3px;font-size:11px;color:var(--text3);min-width:0}.bl-ed input,.bl-ed select{width:100%;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 8px;font-size:14px;box-sizing:border-box}.bl-ed input.ed{background:rgba(234,179,8,.16);border-color:#d4a017}</style>';
   el.innerHTML=h;
   if(v){(window._blV||(window._blV={}))['bl-prev']=v;var p=document.getElementById('bl-prev');if(p)p.innerHTML=_blBoard('bl-prev');}
+}
+// 월 누적 (사용자 2026-12-07 '매달 1일~말일 실시간 누적 건수 취합, 대리점만, 완료·거절·취소')
+// delivery_sessions/{did}_bmmonth_{YYYY-MM}.days = {날짜:{거점:[[키,이름,완료,거절,취소]]}} (서버가 날짜마다 마지막 값으로 덮어씀)
+function _blMonSum(days,site){
+  var M={},nd=0;
+  Object.keys(days||{}).sort().forEach(function(d){var D=days[d]||{},any=false;
+    Object.keys(D).forEach(function(st){if(site&&st!==site)return;(D[st]||[]).forEach(function(r){if(!Array.isArray(r))return;any=true;
+      var k=st+'|'+r[0],o=M[k]||(M[k]={n:r[1]||r[0],site:st,done:0,rej:0,can:0,days:0});o.done+=(+r[2]||0);o.rej+=(+r[3]||0);o.can+=(+r[4]||0);o.days++;});});
+    if(any)nd++;});
+  var L=Object.keys(M).map(function(k){var o=M[k];o.acc=(o.done+o.rej)?Math.round(o.done/(o.done+o.rej)*1000)/10:null;return o;}).sort(function(a,b){return b.done-a.done||String(a.n).localeCompare(String(b.n));});
+  var T=L.reduce(function(t,o){t.done+=o.done;t.rej+=o.rej;t.can+=o.can;return t;},{done:0,rej:0,can:0});
+  T.acc=(T.done+T.rej)?Math.round(T.done/(T.done+T.rej)*1000)/10:null;
+  return {list:L,tot:T,nd:nd};
+}
+window._blMonLoad=function(mon){
+  var S=window._blMonSt||(window._blMonSt={mon:'',site:'',pg:0});
+  if(mon)S.mon=mon;if(!S.mon){var k=new Date(Date.now()+9*3600e3-(new Date(Date.now()+9*3600e3).getUTCHours()<6?864e5:0));S.mon=k.toISOString().slice(0,7);}
+  var el=document.getElementById('bl-month');if(!el)return;
+  _db.collection('delivery_sessions').doc(window._bsDid+'_bmmonth_'+S.mon).get().then(function(d){
+    var days={};try{days=d.exists?JSON.parse(d.data().days||'{}')||{}:{};}catch(e){days={};}
+    window._blMonDays=days;S.pg=0;_blMonRender();
+  }).catch(function(){window._blMonDays={};_blMonRender();});
+};
+window._blMonGo=function(site,pg){var S=window._blMonSt||{};if(site!=null){S.site=site;S.pg=0;}if(pg!=null)S.pg=Math.max(0,pg|0);_blMonRender();};
+function _blMonRender(){
+  var el=document.getElementById('bl-month');if(!el)return;var S=window._blMonSt,days=window._blMonDays||{};
+  var sites={};Object.keys(days).forEach(function(d){Object.keys(days[d]||{}).forEach(function(x){sites[x]=1;});});
+  var hubs=Array.isArray(window._ddHubs)&&window._ddHubs.length?window._ddHubs:null,names=Object.keys(sites).filter(function(n){return !hubs||hubs.indexOf(n)>=0;});
+  if(S.site&&names.indexOf(S.site)<0)S.site='';
+  var R=_blMonSum(days,S.site),L=R.list,per=10,pages=Math.max(1,Math.ceil(L.length/per));if(S.pg>=pages)S.pg=pages-1;
+  var y=+S.mon.slice(0,4),m=+S.mon.slice(5,7),mv=function(dm){var t=new Date(Date.UTC(y,m-1+dm,1));return t.toISOString().slice(0,7);};
+  var pill=function(on,lab,js){return '<button type="button" onclick="'+js+'" style="min-height:44px;padding:0 14px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">'+lab+'</button>';};
+  var f=function(x){return x==null?'-':Number(x).toLocaleString();};
+  var h='<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blMonLoad(\''+mv(-1)+'\')">이전 달</button><b style="font-size:15px">'+y+'년 '+m+'월</b><button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blMonLoad(\''+mv(1)+'\')">다음 달</button></div>';
+  if(names.length>1)h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+pill(!S.site,'전체','_blMonGo(\'\')')+names.map(function(n){return pill(S.site===n,esc(n),'_blMonGo(\''+esc(n).replace(/'/g,'')+'\')');}).join('')+'</div>';
+  if(!L.length){el.innerHTML=h+'<div class="bs-st">이 달에 쌓인 기록이 없어요. 자동 수집이 돌면 날마다 마지막 값이 쌓여요.</div>';return;}
+  var T=R.tot,box=function(lab,v,c){return '<div style="flex:1;min-width:0;background:var(--bg2);border-radius:12px;padding:10px;text-align:center"><div style="font-size:12px;color:var(--text3)">'+lab+'</div><div style="font-size:20px;font-weight:800;'+(c||'')+'">'+v+'</div></div>';};
+  h+='<div style="display:flex;gap:8px;margin-bottom:8px">'+box('완료',f(T.done))+box('거절',f(T.rej))+box('취소',f(T.can))+box('수락률',T.acc==null?'-':T.acc+'%','color:'+_accCol(T.acc,'bm'))+'</div>'
+    +'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+R.nd+'일 기록 · '+L.length+'명 · 날짜마다 그날 마지막 수집값을 더함</div>';
+  var rows=L.slice(S.pg*per,S.pg*per+per).map(function(o){return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+(names.length>1&&!S.site?'<div style="font-size:11px;color:var(--text3);font-weight:400">'+esc(o.site)+'</div>':'')+'</td><td>'+f(o.done)+'</td><td>'+f(o.rej)+'</td><td>'+f(o.can)+'</td><td style="font-weight:700;color:'+_accCol(o.acc,'bm')+'">'+(o.acc==null?'-':o.acc+'%')+'</td><td>'+o.days+'일</td></tr>';}).join('');
+  var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg?'':'disabled')+' onclick="_blMonGo(null,'+(S.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(S.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg<pages-1?'':'disabled')+' onclick="_blMonGo(null,'+(S.pg+1)+')">다음</button></div>':'';
+  el.innerHTML=h+'<div style="overflow-x:auto"><table class="bl-rt" style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums"><thead><tr><th style="text-align:left">이름</th><th>완료</th><th>거절</th><th>취소</th><th>수락률</th><th>일수</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
 }
 // ── 자동 수집 (2026-12-07): 오라클 서버가 30분마다 배민 화면을 읽어 /api/bm-live-push 로 보냄. 여기선 상태 표시 + 연결 키 만들기
 function _blHm(iso){var t=new Date(iso);if(isNaN(t))return '';return (t.getMonth()+1)+'.'+t.getDate()+' '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');}

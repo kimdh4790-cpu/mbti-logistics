@@ -99,3 +99,24 @@ test('수락률 색 기준: 배민 80 · 쿠팡이츠 90 · 100 이상 금색 (2
   assert.deepStrictEqual([89.9, 90, 100].map(a => c(a, 'cpe')), ['#dc2626', '#15803d', '#a07d22']);
   assert.strictEqual(c(85, 'cpe', true), '#ff6b6b');
 });
+
+test('자동 수집 시간 09:00~24:00 (2026-12-07)', () => {
+  const { inWindow } = require('../bm-live-fetch/parse');
+  const at = (h, m) => Date.UTC(2026, 11, 7, h, m) - 9 * 3600e3; // 한국 시간 h:m
+  assert.ok(!inWindow(at(8, 30)) && inWindow(at(9, 0)) && inWindow(at(23, 30)) && inWindow(at(0, 0)) && !inWindow(at(0, 30)) && !inWindow(at(5, 0)));
+});
+
+test('월 누적: 날짜마다 마지막 값을 더함, 거점 필터 (2026-12-07)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+  const i = src.indexOf('function _blMonSum('), j = src.indexOf('window._blMonLoad=', i);
+  const sum = new Function(src.slice(i, j) + '\nreturn _blMonSum;')();
+  const days = { '2026-12-01': { 서원A: [['kmg', '김민규', 30, 2, 1], ['lee', '이영희', 10, 0, 0]], 상당A: [['kmg', '김민규', 5, 1, 0]] },
+    '2026-12-02': { 서원A: [['kmg', '김민규', 20, 0, 1]] } };
+  const all = sum(days, '');
+  assert.deepStrictEqual(all.tot, { done: 65, rej: 3, can: 2, acc: 95.6 });
+  assert.strictEqual(all.nd, 2);
+  const k = all.list.find(o => o.site === '서원A' && o.n === '김민규');
+  assert.deepStrictEqual([k.done, k.rej, k.can, k.days], [50, 2, 2, 2]);
+  const s = sum(days, '상당A');
+  assert.deepStrictEqual([s.tot.done, s.list.length, s.nd], [5, 1, 1]);
+});
