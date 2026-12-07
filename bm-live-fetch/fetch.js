@@ -85,6 +85,20 @@ async function main() {
       } catch (e) {}
     }, sess);
     const page = await ctx.newPage();
+    // 진단(2026-12-07): 화면 숫자가 '-' 로 빌 때 원인을 보려고 배민 데이터 요청의 응답 코드·오류를 last-net.txt 에 남김
+    const net = [];
+    page.on('response', async r => {
+      try {
+        const t = r.request().resourceType();
+        if (t !== 'xhr' && t !== 'fetch') return;
+        let body = '';
+        if (r.status() >= 400) body = (await r.text().catch(() => '')).slice(0, 300).replace(/\s+/g, ' ');
+        net.push(r.status() + ' ' + r.request().method() + ' ' + r.url().split('?')[0] + (body ? '  ' + body : ''));
+      } catch (e) {}
+    });
+    page.on('requestfailed', r => { net.push('FAIL ' + r.url().split('?')[0] + ' ' + ((r.failure() || {}).errorText || '')); });
+    page.on('console', m => { if (m.type() === 'error') net.push('CONSOLE ' + m.text().slice(0, 300)); });
+    const saveNet = () => { try { fs.writeFileSync(path.join(DIR, 'last-net.txt'), net.join('\n')); } catch (e) {} };
     await page.goto(URL_LIVE, { waitUntil: 'domcontentloaded', timeout: 60000 });
     let ok = true;
     try {
@@ -103,6 +117,8 @@ async function main() {
         log('DONWAY 알림', r.status, r.text.slice(0, 200));
       } else {
         log('화면을 읽지 못함 (일시 오류일 수 있음):', page.url());
+        saveNet();
+        log('데이터 요청 기록 (last-net.txt):\n' + net.slice(0, 40).join('\n'));
         await page.screenshot({ path: path.join(DIR, 'last-error.png') }).catch(() => {});
       }
       return;
