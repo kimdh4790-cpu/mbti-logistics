@@ -68,7 +68,8 @@ async function main() {
 
   run('ssh', ['-o', 'StrictHostKeyChecking=accept-new', cfg.oracle, 'mkdir -p ~/bm-live-fetch']);
   run('scp', [...FILES, cfg.oracle + ':bm-live-fetch/']);
-  run('ssh', [cfg.oracle, 'bash ~/bm-live-fetch/setup-oracle.sh']);
+  // 윈도우 git 이 .sh 줄바꿈을 CRLF 로 바꿔 받아도 서버에서 깨지지 않게 \r 을 지운 뒤 실행
+  run('ssh', [cfg.oracle, "sed -i 's/\\r$//' ~/bm-live-fetch/setup-oracle.sh && bash ~/bm-live-fetch/setup-oracle.sh"]);
   console.log('\n끝났어요. 이제 오라클 서버가 30분마다 배민 운영 현황을 DONWAY 로 보냅니다. PC 는 꺼도 돼요.');
 }
 
