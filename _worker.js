@@ -249,7 +249,9 @@ async function _bmLiveSend(tok, did, siteN, siteValsStr, siteRidersStr, valsStr,
   const slots = (Array.isArray(Sv.slots)?Sv.slots:[]).map((s,i) => {
     s = s||{}; if (s.tg==null && s.done==null) return '';
     const p = s.tg ? Math.round((+s.done||0)/s.tg*100) : (s.pct!=null ? Math.round(s.pct) : null);
-    return `${SN[i]} ${fmt(s.done)}/${fmt(s.tg)}` + (p!=null ? ` ${p}%` + (p>=100 ? ' 달성' : '') : '');
+    // 사용자 2026-12-07: '완료/목표' 대신 '완료 n · 남은 n'(남은 = 목표 − 완료, 0 아래로 안 감)
+    const left = s.tg==null ? null : Math.max(0, (+s.tg||0) - (+s.done||0));
+    return `${SN[i]} 완료 ${fmt(s.done)} · 남은 ${fmt(left)}` + (p!=null ? ` (${p}%` + (p>=100 ? ' 달성)' : ')') : '');
   }).filter(Boolean);
   const tot = (Sv.done!=null || Sv.otDone!=null) ? (+Sv.done||0) + (+Sv.otDone||0) : null;
   const rc = (+Sv.rej||0) + (+Sv.can||0);
@@ -257,7 +259,7 @@ async function _bmLiveSend(tok, did, siteN, siteValsStr, siteRidersStr, valsStr,
   const text = [
     (SE.run!=null ? `운행중 ${SE.run}명 · ` : '') + `수락률 ${fmt(Sv.acc)}%`,
     ...slots,
-    `완료 ${fmt(tot)}건` + (Sv.otDone ? ` (시간외 ${Sv.otDone}건 포함)` : '') + ` · 거절·취소 ${rc}건`
+    `완료 ${fmt(tot)}건` + (Sv.otDone ? ` (시간외 ${Sv.otDone}건 포함)` : '') + ` · 거절 ${fmt(Sv.rej)}건 · 취소 ${fmt(Sv.can)}건`
   ].join('\n');
   const q = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:did}}},limit:1000}})});
   const rows = (await q.json().catch(()=>[])) || [];
