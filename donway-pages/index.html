@@ -14396,7 +14396,7 @@ function _dwEatsEvents(weeks,cfg,manual){
     weeks.forEach(function(w){
       if(!w.week)return;
       // 배민은 SLA 수락률(acc)을 넘겨받고, 미입력이면 보장처럼 일단 적용(accLenient)
-      var a=('acc' in w)?w.acc:_dwEatsAcc(w.count,w.rej),aok=accOk(a)||(a==null&&!!w.accLenient),it={id:id,name:nm,type:e.type,week:w.week,weekEnd:w.weekEnd,ok:false,amt:0,note:'',hint:''};
+      var a=('acc' in w)?w.acc:_dwEatsAcc(w.count,w.rej),aok=accOk(a)||(a==null&&!!w.accLenient),it={id:id,name:nm,type:e.type,week:w.week,weekEnd:w.weekEnd,ok:false,amt:0,note:'',hint:'',from:Math.max(1,+e.from||1),min:Math.max(0,+e.min||0),days:Math.max(0,+e.days||0),wd:w.workDays||0,unit:amt};
       if(e.type==='per'){
         var from=Math.max(1,+e.from||1),over=Math.max(0,w.count-from+1);
         it.cnt=over;it.unit=amt;
@@ -16283,6 +16283,7 @@ function _dwRenderDriverDash(s){
     html+='</div>';
 
     if(tab==='live'){
+      window._blDrvStats=s; // 응원 메시지(초과수당·이벤트)가 이번 주 정산 기준(bmDays.settle)을 읽음
       // 배민 실시간 운영현황 — 메뉴 따로 (사용자 2026-11-24). 대리점이 캡처를 올리고 고친 값만 보임
       html+='<div id="dw-bl">'+_blDrvInner()+'</div>';
     } else if(tab==='main'&&_cpDriverOnly(s)){
@@ -17676,7 +17677,7 @@ window._bsPublish=function(verbose,send){
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
       bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
-        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,amt:x.amt||0,note:x.note||'',hint:x.hint||''};}),forAu:au,riderId:r.userId||''};
+        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit};}),evAcc:+_bsC().evAcc||0,forAu:au,riderId:r.userId||''};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
         peaks:{am:sum.day.am,pm:sum.day.pm,eve:sum.day.eve,ngt:sum.day.ngt,etc:sum.day.etc},peakTargets:cur.peakTargets||{am:0,pm:0,eve:0,ngt:0},
@@ -18174,6 +18175,42 @@ function _blCheer(r,seed){
   var need=Math.max(1,4*j-d);
   return {tone:'warn',text:end+(off?'오늘 수락률은 '+acc+'%예요. 내일은 조금만 더 받아서 80% 넘겨 봐요!':pick(['앞으로 '+need+'건만 연속으로 받으면 80% 회복해요. 할 수 있어요!','수락률이 '+acc+'%예요. '+need+'건만 더 받으면 보장 기준 80%로 돌아가요.']))};
 }
+// 초과수당·이벤트 응원 (사용자 2026-12-07 '초과수당이랑 이벤트 기반 메시지도'): 이번 주 정산 기준(bmDays.settle, 엑셀 반영분) + 오늘 실시간 완료
+// 오늘이 엑셀 마지막 날짜보다 뒤면 오늘 완료를 더함(엑셀에 안 들어간 사이 날짜는 빠짐). 정산 주(수~화) 밖이면 문구 없음
+function _blKstDay(ms){var d=new Date((ms==null?Date.now():ms)+9*3600e3);if(d.getUTCHours()<6)d=new Date(d.getTime()-86400e3);return d.toISOString().slice(0,10);}
+function _blPayCheer(bm,today,day){
+  var b=bm;if(typeof b==='string'){try{b=JSON.parse(b);}catch(e){b=null;}}
+  var s=b&&b.settle;if(!s||!b.week)return [];
+  var D=day||_blKstDay(),we=b.weekEnd||_bmAddDays(b.week,6);if(D<b.week||D>we)return [];
+  var td=Math.max(0,+(today&&today.done)||0),add=(!b.latest||D>b.latest)?td:0,N=Math.max(0,+s.n||0)+add;
+  var W=_bsW,out=[],ap=s.acc==null?null:Math.round(s.acc*1000)/10,base='이번 주 '+W(N)+'건'+(add?'(오늘 포함)':'');
+  var off=ap!=null&&ap<(+s.accMin||0);
+  if(s.mode==='over'&&+s.ovAmt>0){var oa=W(s.ovAmt),st=W((+s.ovMin||0)+1),k=N-(+s.ovMin||0);
+    if(off)out.push({tone:'warn',text:'수락률 '+s.accMin+'%를 넘기면 '+st+'건째부터 건당 '+oa+'원 초과수당이 붙어요. 이번 주 수락률은 '+ap+'%예요.'});
+    else if(k>0)out.push({tone:'top',text:'초과수당 적용 중! '+base+' · '+W(k)+'건 × '+oa+'원 = +'+W(k*s.ovAmt)+'원. 1건 더 탈 때마다 '+oa+'원씩 더 붙어요.'});
+    else out.push({tone:'go',text:base+'이에요. '+W(1-k)+'건만 더 타면 '+st+'건째부터 건당 '+oa+'원 초과수당이 붙어요!'});
+  }else if(s.mode!=='over'&&Array.isArray(s.tiers)&&s.tiers.length){
+    var T=s.tiers.slice().sort(function(a,c){return a.min-c.min;}),cur=null,nx=null;
+    T.forEach(function(t){if(N>=t.min)cur=t;else if(!nx)nx=t;});
+    if(off)out.push({tone:'warn',text:'수락률 '+s.accMin+'%를 넘기면 건당 '+W((cur||T[0]).rate)+'원 보장을 받아요. 이번 주 수락률은 '+ap+'%예요.'});
+    else if(nx){var need=nx.min-N,g1=N*((cur||T[0]).rate),g2=nx.min*nx.rate;out.push({tone:'go',text:base+'이에요. '+W(need)+'건만 더 타면 보장 단가 '+W(nx.rate)+'원으로 올라가요 (+'+W(g2-g1)+'원 이상).'});}
+    else if(cur)out.push({tone:'top',text:base+', 최고 구간이에요! 모든 건 '+W(cur.rate)+'원 보장 중이에요.'});
+  }
+  // 이벤트: '건수 초과 건당'은 여러 개여도 가장 큰 한 가지만(정산과 같음) — 적용 중인 것 중 금액 큰 것, 없으면 가장 가까운 것
+  var ev=(s.evItems||[]).filter(function(x){return x&&x.type!=='manual';}),eAcc=+s.evAcc||0,eNote=eAcc&&ap!=null&&ap<eAcc?' (수락률 '+eAcc+'% 이상이어야 지급)':'';
+  var per=[],evOut=[];
+  ev.forEach(function(x){var nm="'"+(x.name||'이벤트')+"'";
+    if(x.type==='per'&&x.from!=null){var ov=N-x.from+1;per.push(ov>0?{on:1,amt:ov*x.unit,text:nm+' 적용 중: '+W(ov)+'건 × '+W(x.unit)+'원 = +'+W(ov*x.unit)+'원'+eNote}:{on:0,need:x.from-N,text:W(x.from-N)+'건 더 타면 '+nm+' 시작! 그 뒤로 건당 '+W(x.unit)+'원 추가'+eNote});return;}
+    if(x.type==='week'&&x.min!=null){var wd=(+x.wd||0)+(add?1:0),nN=Math.max(0,x.min-N),nD=Math.max(0,(+x.days||0)-wd),amt=x.unit!=null?x.unit:x.amt;
+      if(!nN&&!nD)evOut.push({tone:eNote?'warn':'top',text:nm+' 달성! +'+W(amt)+'원'+eNote});
+      else evOut.push({tone:'go',text:'앞으로 '+(nD?'출근 '+nD+'일'+(nN?' · ':''):'')+(nN?W(nN)+'건':'')+' 더 하면 '+nm+' 달성이에요 (+'+W(amt)+'원)'+eNote});return;}
+    // 예전에 보낸 정산(조건값 없음): 엑셀 기준 결과 그대로
+    if(x.ok)evOut.push({tone:'top',text:nm+' 달성! +'+W(x.amt)+'원'});else if(x.hint)evOut.push({tone:'go',text:nm+': '+x.hint});
+  });
+  var act=per.filter(function(p){return p.on;}).sort(function(a,c){return c.amt-a.amt;})[0],nxt=per.filter(function(p){return !p.on;}).sort(function(a,c){return a.need-c.need;})[0];
+  if(act)evOut.unshift({tone:eNote?'warn':'top',text:act.text});else if(nxt)evOut.unshift({tone:'go',text:nxt.text});
+  return out.concat(evOut).slice(0,3);
+}
 // 사용자 2026-12-07 '내 현황 이미지 버튼 삭제, 전체 실시간처럼, 전체·기사별 분리': 거점 카드와 같은 어두운 모션 카드
 function _blMineHtml(mine){
   if(!Array.isArray(mine)||!mine.length)return '';
@@ -18193,7 +18230,9 @@ function _blMineHtml(mine){
       +'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;'+(on?'background:rgba(61,220,151,.15);color:#3ddc97':'background:rgba(255,255,255,.1);color:rgba(255,255,255,.7)')+'">'+f(r.st||'-')+'</span></div>'
       +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'+ring
       +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+stat('완료',cu(r.done,0,u('건')))+stat('거절',cu(r.rej,0,u('건')),r.rej?'color:#ff6b6b':'')+stat('취소',cu(r.can,0,u('건')))+'</div></div>'
-      +(function(){var c=_blCheer(r),bg={top:'rgba(61,220,151,.14);color:#86efac',go:'rgba(201,168,76,.16);color:#e9cf8c',warn:'rgba(255,107,107,.15);color:#fca5a5'}[c.tone];return '<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:'+bg+'">'+esc(c.text)+'</div>';})()
+      +(function(){var B={top:'rgba(61,220,151,.14);color:#86efac',go:'rgba(201,168,76,.16);color:#e9cf8c',warn:'rgba(255,107,107,.15);color:#fca5a5'},st=window._blDrvStats,
+        L=[_blCheer(r)].concat(_blPayCheer(st&&st.bmDays,r));
+        return '<div style="display:grid;gap:6px">'+L.map(function(c,i){return '<div style="border-radius:12px;padding:10px 12px;font-size:'+(i?13:14)+'px;font-weight:700;line-height:1.5;background:'+B[c.tone]+'">'+esc(c.text)+'</div>';}).join('')+'</div>';})()
       +'<div style="font-size:12px;color:rgba(255,255,255,.5)">배달의민족 · 수락률 = 완료 ÷ (완료 + 거절) · 30분마다 자동 수집</div></div>';}).join('');
 }
 // 기사 앱 보기 나눔: 전체(거점) / 내 현황(기사별)

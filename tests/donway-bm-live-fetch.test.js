@@ -134,3 +134,34 @@ test('기사 응원 메시지: 수락률 상황별 (2026-12-07)', () => {
   assert.ok(cheer({ done: 20, rej: 0, acc: 100, st: '운행종료' }, 0).text.startsWith('오늘도 수고'));
   assert.strictEqual(cheer({ done: 0, rej: 0, st: '운행중' }, 0).tone, 'go');
 });
+
+test('기사 응원 메시지: 초과수당·이벤트 (2026-12-07)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+  const i = src.indexOf('function _blKstDay('), j = src.indexOf('function _blMineHtml(', i);
+  const pre = 'function _bsW(n){return Math.round(n||0).toLocaleString("ko-KR");}function _bmAddDays(ds,n){var p=String(ds).split("-");var d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}';
+  const pay = new Function(pre + src.slice(i, j) + '\nreturn _blPayCheer;')();
+  const wk = { week: '2026-12-02', weekEnd: '2026-12-08', latest: '2026-12-06' };
+  // 초과 추가지급 방식: 엑셀 190 + 오늘 5 = 195 → 6건 남음
+  let L = pay(JSON.stringify({ ...wk, settle: { n: 190, acc: 0.9, accMin: 80, mode: 'over', ovMin: 200, ovAmt: 500, evItems: [] } }), { done: 5 }, '2026-12-07');
+  assert.ok(L[0].tone === 'go' && L[0].text.includes('6건만 더') && L[0].text.includes('201건째'));
+  L = pay({ ...wk, settle: { n: 210, acc: 0.9, accMin: 80, mode: 'over', ovMin: 200, ovAmt: 500 } }, { done: 0 }, '2026-12-07');
+  assert.ok(L[0].tone === 'top' && L[0].text.includes('+5,000원'));
+  L = pay({ ...wk, settle: { n: 210, acc: 0.7, accMin: 80, mode: 'over', ovMin: 200, ovAmt: 500 } }, { done: 0 }, '2026-12-07');
+  assert.strictEqual(L[0].tone, 'warn');
+  // 구간 단가 방식 + 이벤트(건당, 출근·건수)
+  const tiers = [{ min: 1, rate: 3200 }, { min: 200, rate: 4000 }, { min: 300, rate: 4500 }];
+  L = pay({ ...wk, settle: { n: 180, acc: 0.95, accMin: 80, mode: 'tier', tiers, evAcc: 0, evItems: [
+    { name: '초과A', type: 'per', from: 250, unit: 300 }, { name: '초과B', type: 'per', from: 300, unit: 800 },
+    { name: '주5일', type: 'week', min: 200, days: 5, wd: 4, unit: 30000 }, { name: '친구', type: 'manual' }] } }, { done: 10 }, '2026-12-07');
+  assert.ok(L[0].text.includes('10건만 더') && L[0].text.includes('4,000원'));
+  assert.ok(L[1].text.includes("60건 더 타면 '초과A'"));
+  assert.ok(L[2].text.includes("10건 더 하면 '주5일'") && !L[2].text.includes('출근'));
+  assert.strictEqual(L.length, 3);
+  // 둘 다 적용이면 금액 큰 쪽 하나, 지난 주 정산이면 문구 없음, 예전 형식(조건값 없음)은 엑셀 결과
+  L = pay({ ...wk, settle: { n: 320, acc: 0.95, accMin: 80, mode: 'over', ovMin: 0, ovAmt: 0, evItems: [
+    { name: '초과A', type: 'per', from: 250, unit: 300 }, { name: '초과B', type: 'per', from: 300, unit: 800 }] } }, { done: 0 }, '2026-12-07');
+  assert.ok(L.length === 1 && L[0].text.includes("'초과A'") && L[0].text.includes('+21,300원'));
+  assert.deepStrictEqual(pay({ ...wk, settle: { n: 10 } }, { done: 1 }, '2026-12-10'), []);
+  L = pay({ ...wk, settle: { n: 10, evItems: [{ name: '옛', type: 'week', ok: true, amt: 1000 }] } }, null, '2026-12-07');
+  assert.ok(L[0].text.includes("'옛' 달성"));
+});
