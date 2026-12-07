@@ -18103,6 +18103,10 @@ function _blBotData(site,e){
   return {site:site,when:t&&!isNaN(t)?(t.getMonth()+1)+'월 '+t.getDate()+'일 '+W[t.getDay()]+'요일 '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0'):(v.at||''),
     run:e.run,slots:sl,tot:(v.done!=null||v.otDone!=null)?(+v.done||0)+(+v.otDone||0):null,rc:(+v.rej||0)+(+v.can||0),rej:v.rej,can:v.can,acc:v.acc,ot:+v.otDone||0,at:e.at};
 }
+function _blBotCss(){return '<style>.blb-bar{height:100%;border-radius:999px;background:rgba(201,168,76,.55);transform-origin:left;animation:blbGrow .9s cubic-bezier(.2,.8,.2,1) both}.blb-bar.ok{background:#c9a84c;position:relative;overflow:hidden}.blb-bar.ok::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:blbShine 1.2s 1.2s ease-out 1}'
+    +'.blb-ring{animation:blbRing 1.2s cubic-bezier(.2,.8,.2,1) both}.blb-live{width:8px;height:8px;border-radius:50%;background:#3ddc97;box-shadow:0 0 0 0 rgba(61,220,151,.6);animation:blbPulse 1.8s ease-out infinite}.blb-in{animation:blbIn .5s ease-out both}'
+    +'@keyframes blbGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}@keyframes blbShine{to{transform:translateX(100%)}}@keyframes blbRing{from{stroke-dashoffset:var(--c)}to{stroke-dashoffset:var(--o)}}@keyframes blbPulse{70%{box-shadow:0 0 0 8px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}@keyframes blbIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}'
+    +'@media(prefers-reduced-motion:reduce){.blb-bar,.blb-bar.ok::after,.blb-ring,.blb-live,.blb-in{animation:none!important}}</style>';}
 function _blBotHtml(box,site,e){
   var D=_blBotData(site,e);if(!D.slots.length&&D.tot==null)return '';
   var f=function(x){return x==null?'-':esc(String(x));};
@@ -18114,7 +18118,7 @@ function _blBotHtml(box,site,e){
     return '<div style="display:grid;gap:4px"><div style="display:flex;justify-content:space-between;align-items:center;font-size:14px"><span style="font-weight:700;display:flex;align-items:center;gap:6px">'+s.n+(live?'<span class="blb-live" aria-label="지금 시간대"></span>':'')+'</span><span style="font-variant-numeric:tabular-nums;font-size:13px">완료 <b>'+cu(s.done)+'</b>건 · 남은 <b style="color:'+(s.left?'#fbbf77':'#3ddc97')+'">'+(s.left==null?'-':cu(s.left))+'</b>건</span></div>'
       +'<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;position:relative"><div class="blb-bar'+(ok?' ok':'')+'" style="width:'+w+'%;animation-delay:'+(0.25+i*0.15)+'s"></div></div><b style="min-width:56px;text-align:right;font-size:14px;color:'+(ok?'#c9a84c':'#fff')+'">'+(s.p==null?'-':cu(s.p,0,'%'))+'</b></div></div>';}).join('');
   var bst='min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(201,168,76,.6);background:transparent;color:#c9a84c;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit';
-  var save=box!=='dw-bl'?'<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" onclick="_blBotSave(\''+box+'\')" style="'+bst+'">이미지 공유</button><button type="button" onclick="_blSendNow({site:(window._blBotD[\''+box+'\']||{}).site})" style="'+bst+'">이 거점 알림 보내기</button></div>':'';
+  var save=box!=='dw-bl'?'<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" onclick="_blBotSave(\''+box+'\')" style="'+bst+'">이미지 공유</button><button type="button" onclick="_blSendNow({site:(window._blBotD[\''+box+'\']||{}).site,kind:\'site\'})" style="'+bst+'">거점 알림</button><button type="button" onclick="_blSendNow({site:(window._blBotD[\''+box+'\']||{}).site,kind:\'rider\'})" style="'+bst+'">기사별 알림</button></div>':'';
   (window._blBotD||(window._blBotD={}))[box]=D;
   var C=2*Math.PI*44,acc=D.acc==null?0:Math.max(0,Math.min(100,+D.acc)),off=C*(1-acc/100),aCol=_accCol(D.acc,'bm',true);
   var ring='<div style="position:relative;width:112px;height:112px;flex:none"><svg viewBox="0 0 100 100" width="112" height="112" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
@@ -18122,10 +18126,7 @@ function _blBotHtml(box,site,e){
     +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:22px;font-weight:800;color:'+aCol+';font-variant-numeric:tabular-nums">'+(D.acc==null?'-':cu(D.acc,1,'<i style="font-style:normal;font-size:13px">%</i>'))+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">수락률</span></div></div>';
   var stat=function(lab,val){return '<div style="display:grid;gap:2px"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+lab+'</span><b style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums">'+val+'</b></div>';};
   setTimeout(_blBotAnim,30);
-  return '<style>.blb-bar{height:100%;border-radius:999px;background:rgba(201,168,76,.55);transform-origin:left;animation:blbGrow .9s cubic-bezier(.2,.8,.2,1) both}.blb-bar.ok{background:#c9a84c;position:relative;overflow:hidden}.blb-bar.ok::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:blbShine 1.2s 1.2s ease-out 1}'
-    +'.blb-ring{animation:blbRing 1.2s cubic-bezier(.2,.8,.2,1) both}.blb-live{width:8px;height:8px;border-radius:50%;background:#3ddc97;box-shadow:0 0 0 0 rgba(61,220,151,.6);animation:blbPulse 1.8s ease-out infinite}.blb-in{animation:blbIn .5s ease-out both}'
-    +'@keyframes blbGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}@keyframes blbShine{to{transform:translateX(100%)}}@keyframes blbRing{from{stroke-dashoffset:var(--c)}to{stroke-dashoffset:var(--o)}}@keyframes blbPulse{70%{box-shadow:0 0 0 8px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}@keyframes blbIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}'
-    +'@media(prefers-reduced-motion:reduce){.blb-bar,.blb-bar.ok::after,.blb-ring,.blb-live,.blb-in{animation:none!important}}</style>'
+  return _blBotCss()
     +'<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
     +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px">'+esc(site)+'<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div><div style="font-size:12px;color:rgba(255,255,255,.6)">'+esc(D.when)+'</div></div>'+save+'</div>'
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0">'+ring
@@ -18136,12 +18137,13 @@ function _blBotHtml(box,site,e){
 }
 // 대리점 수동 보내기 (사용자 2026-12-07 '자동은 그대로, 관리자가 수동으로도'): o = {} 전체 / {site} 한 거점 / {uid,name} 기사 한 명
 window._blSendNow=function(o){
-  o=o||{};var who=o.uid?(o.name||'이 기사')+'에게':o.site?o.site+' 기사들에게':'전체 기사에게';
-  if(!confirm(who+' 지금 실시간 현황 알림을 보낼까요?'))return;
+  o=o||{};var kind=o.kind||(o.uid?'rider':'site');
+  var who=o.uid?(o.name||'이 기사')+'에게':(o.site?o.site+' ':'전체 ')+(kind==='rider'?'연결 기사 각자에게':'기사들에게');
+  if(!confirm(who+' 지금 '+(kind==='rider'?'기사별(본인) 현황':'거점 현황')+' 알림을 보낼까요?'))return;
   if(!window._auth||!_auth.currentUser){toast('로그인이 필요해요');return;}
   toast('알림 보내는 중...');
   _auth.currentUser.getIdToken().then(function(tok){
-    return fetch('/api/bm-live-send',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({dealerId:window._bsDid,site:o.site||'',uid:o.uid||''})}).then(function(r){return r.json();});
+    return fetch('/api/bm-live-send',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({dealerId:window._bsDid,site:o.site||'',uid:o.uid||'',kind:kind})}).then(function(r){return r.json();});
   }).then(function(j){
     if(!j||!j.ok){toast('보내지 못했어요'+(j&&j.error?': '+j.error:''));return;}
     toast(j.pushed?j.pushed+'명에게 보냈어요':'받을 수 있는 기사가 없어요 (앱 가입·알림 허용한 기사만 받아요)');
@@ -18167,11 +18169,6 @@ window._blAllSave=function(){
 window._blRdShare=function(i){
   var R=window._blRidersData||{},S=window._blRdSt||{},site=S.site,e=R[site]||{},o=(e.list||[])[i];if(!o)return;
   _blShareCanvas(_blRdCanvas(o,site,e.at),o.n+'_현황.png',o.n+' 오늘 현황');
-};
-// 기사 앱 '내 오늘 현황' 이미지 (사용자 2026-12-07 '기사별 이미지는 안 보이네')
-window._blMineShare=function(i){
-  var m=(window._blDrvMine||[])[i];if(!m||!m.r)return;var nm=m.r.n||(_CU&&_CU.name)||'내';
-  _blShareCanvas(_blRdCanvas(Object.assign({},m.r,{n:nm}),m.site,m.at),nm+'_현황.png',nm+' 오늘 현황');
 };
 function _blRdCanvas(o,site,at){
   var e={at:at};
@@ -18246,20 +18243,37 @@ function _blRidersHtml(){
 }
 window._blRdGo=function(site,pg){var S=window._blRdSt||(window._blRdSt={});if(site!=null)S.site=site;S.pg=Math.max(0,pg|0);var el=document.getElementById('bl-riders');if(el)el.innerHTML=_blRidersHtml();};
 // 기사 앱: 본인 줄(/api/bm-live 의 mine — 서버가 연결된 기사 본인 것만 줌)
+// 사용자 2026-12-07 '내 현황 이미지 버튼 삭제, 전체 실시간처럼, 전체·기사별 분리': 거점 카드와 같은 어두운 모션 카드
 function _blMineHtml(mine){
   if(!Array.isArray(mine)||!mine.length)return '';
   var f=function(x){return x==null?'-':esc(String(x));};
-  return mine.map(function(m,mi){var r=m.r||{},on=/운행중/.test(r.st||'');
-    var box=function(lab,val,c){return '<div style="flex:1;min-width:0;text-align:center"><div style="font-size:12px;color:var(--text3)">'+lab+'</div><div style="font-size:24px;font-weight:800;'+(c||'')+'">'+val+'</div></div>';};
-    return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><div style="font-size:16px;font-weight:800">내 오늘 현황'+(m.site&&m.site!=='기본'?' · '+esc(m.site):'')+'</div>'
-      +'<span style="padding:2px 8px;border-radius:6px;font-size:12px;'+(on?'background:rgba(22,163,74,.12);color:#15803d':'background:var(--bg);color:var(--text3)')+'">'+f(r.st||'-')+'</span></div>'
-      +'<div style="display:flex;gap:8px">'+box('완료',f(r.done))+box('거절',f(r.rej),r.rej?'color:#b91c1c':'')+box('취소',f(r.can))+box('수락률',r.acc==null?'-':f(r.acc)+'%','color:'+_accCol(r.acc,'bm'))+'</div>'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px"><span style="font-size:12px;color:var(--text3)">배민 기준'+(m.at?' '+_blHm(m.at):'')+' · 30분마다 바뀌어요</span>'
-      +'<button type="button" onclick="_blMineShare('+mi+')" style="min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:inherit">내 현황 이미지</button></div></div>';}).join('');
+  var cu=function(v,d,suf){return v==null?'-':'<span data-cu="'+(+v)+'" data-cd="'+(d||0)+'">'+f(v)+'</span>'+(suf||'');};
+  var u=function(t){return '<i style="font-style:normal;font-size:13px">'+t+'</i>';};
+  setTimeout(_blBotAnim,30);
+  return _blBotCss()+mine.map(function(m){var r=m.r||{},on=/운행중/.test(r.st||''),nm=r.n||(window._CU&&_CU.name)||'';
+    var C=2*Math.PI*44,acc=r.acc==null?0:Math.max(0,Math.min(100,+r.acc)),off=C*(1-acc/100),aCol=_accCol(r.acc,'bm',true);
+    var ring='<div style="position:relative;width:112px;height:112px;flex:none"><svg viewBox="0 0 100 100" width="112" height="112" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
+      +'<circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+aCol+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
+      +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:22px;font-weight:800;color:'+aCol+';font-variant-numeric:tabular-nums">'+(r.acc==null?'-':cu(r.acc,1,u('%')))+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">수락률</span></div></div>';
+    var stat=function(lab,val,c){return '<div style="display:grid;gap:2px"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+lab+'</span><b style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;'+(c||'')+'">'+val+'</b></div>';};
+    return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
+      +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px">'+(nm?esc(nm)+' 님':'내 현황')+'<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div>'
+      +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(m.site&&m.site!=='기본'?esc(m.site)+' · ':'')+'오늘 내 현황'+(m.at?' · '+_blHm(m.at):'')+'</div></div>'
+      +'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;'+(on?'background:rgba(61,220,151,.15);color:#3ddc97':'background:rgba(255,255,255,.1);color:rgba(255,255,255,.7)')+'">'+f(r.st||'-')+'</span></div>'
+      +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'+ring
+      +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+stat('완료',cu(r.done,0,u('건')))+stat('거절',cu(r.rej,0,u('건')),r.rej?'color:#ff6b6b':'')+stat('취소',cu(r.can,0,u('건')))+'</div></div>'
+      +'<div style="font-size:12px;color:rgba(255,255,255,.5)">배달의민족 · 수락률 = 완료 ÷ (완료 + 거절) · 30분마다 자동 수집</div></div>';}).join('');
 }
+// 기사 앱 보기 나눔: 전체(거점) / 내 현황(기사별)
+window._blDrvTab=function(t){window._blDrvT=t;var el=document.getElementById('dw-bl');if(el)el.innerHTML=_blDrvInner();};
 function _blDrvInner(){
-  var my=(window._blDrvMine||[]).map(function(m){return m.site;}).filter(Boolean);
-  return _blMineHtml(window._blDrvMine)+(window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites,my):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):(window._blDrvMine&&window._blDrvMine.length?'':_blDrvEmpty()));
+  var mine=window._blDrvMine||[],my=mine.map(function(m){return m.site;}).filter(Boolean);
+  var all=window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites,my):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):'';
+  if(mine.length&&all){
+    var T=window._blDrvT==='me'?'me':'all',tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_blDrvTab(\''+k+'\')" style="flex:1;min-height:44px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+l+'</button>';};
+    return '<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('all','전체 현황')+tb('me','내 현황')+'</div>'+(T==='me'?_blMineHtml(mine):all);
+  }
+  return _blMineHtml(mine)+(window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites,my):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):(window._blDrvMine&&window._blDrvMine.length?'':_blDrvEmpty()));
 }
 function _blSitesOf(raw){var s=raw;if(typeof s==='string'){try{s=JSON.parse(s);}catch(e){s=null;}}return s&&typeof s==='object'&&Object.keys(s).length?s:null;}
 window._blGo=function(id,tab,slot){var S=(window._blSt||(window._blSt={}))[id]||(window._blSt[id]={});S.tab=tab;S.slot=slot==null?-1:slot;var el=document.getElementById(id);if(el)el.innerHTML=_blBoard(id);};
@@ -18289,8 +18303,8 @@ function _blAdminRender(){
     +_blAutoHtml(d);
   var sites=_blSitesOf(d.siteVals);
   if(sites){window._blAllSites=sites;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">거점별 자동 수집 (기사 앱에도 거점 버튼으로 보여요)</div>'
-    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="bs-btn" onclick="_blSendNow({})">전체 기사에게 지금 알림 보내기</button><button type="button" class="bs-btn ghost" onclick="_blAllSave()">전체 거점 이미지 공유</button></div>'
-    +'<div class="bs-sub" style="margin-top:-4px">30분 자동 알림은 그대로 가요. 버튼은 지금 한 번 더 보내는 거예요.</div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="bs-btn" onclick="_blSendNow({kind:\'site\'})">전체 거점 현황 알림</button><button type="button" class="bs-btn" onclick="_blSendNow({kind:\'rider\'})">전체 기사별 현황 알림</button><button type="button" class="bs-btn ghost" onclick="_blAllSave()">전체 거점 이미지 공유</button></div>'
+    +'<div class="bs-sub" style="margin-top:-4px">거점 알림 = 거점 전체 현황, 기사별 알림 = 연결된 기사에게 각자 본인 현황(따로 한 통). 30분 자동 알림은 둘 다 그대로 가요. 버튼은 지금 한 번 더 보내는 거예요.</div>'
     +'<div id="bl-sites">'+_blSitesHtml('bl-sites',sites,window._ddHubs)+'</div>';}
   var riders=_blSitesOf(d.siteRiders);
   if(riders){window._blRidersData=riders;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">기사별 오늘 현황 (기사에게는 본인 줄만 보여요)</div><div id="bl-riders">'+_blRidersHtml()+'</div>';}

@@ -53,16 +53,22 @@ test('화면: 대리점 기사별 표와 기사 본인 카드', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
   const i = src.indexOf("// 기사별 오늘 현황 (2026-12-07)"), j = src.indexOf('function _blSitesOf(raw)', i);
   const window = {};
-  const ui = new Function('window', 'esc', '_blHm', '_blSitesHtml', '_blBoard', '_blDrvEmpty', 'document', '_accCol',
-    src.slice(i, j) + '\nreturn {_blRidersHtml,_blMineHtml,_blDrvInner};')(window, s => String(s).replace(/</g, '&lt;'), () => '12.7 12:30', () => 'SITES', () => 'BOARD', () => 'EMPTY', {}, (a) => (a == null ? 'X' : a >= 100 ? 'GOLD' : a >= 80 ? 'GREEN' : 'RED'));
+  const ui = new Function('window', 'esc', '_blHm', '_blSitesHtml', '_blBoard', '_blDrvEmpty', 'document', '_accCol', '_blBotAnim', '_blBotCss', 'setTimeout',
+    src.slice(i, j) + '\nreturn {_blRidersHtml,_blMineHtml,_blDrvInner};')(window, s => String(s).replace(/</g, '&lt;'), () => '12.7 12:30', () => 'SITES', () => 'BOARD', () => 'EMPTY', {}, (a) => (a == null ? 'X' : a >= 100 ? 'GOLD' : a >= 80 ? 'GREEN' : 'RED'), () => {}, () => '', () => {});
   window._blRidersData = { 서원A: { at: 'x', list: Array.from({ length: 12 }, (_, k) => ({ n: '기사' + k, st: k % 2 ? '운행중' : '운행종료', done: k, rej: 1, can: 0, acc: 50, u: k < 3 ? 'U' + k : undefined })) }, 상당A: { at: 'x', list: [{ n: '<b>', done: 1 }] } };
   const h = ui._blRidersHtml();
   assert.ok(h.includes('12명') && h.includes('연결 3명') && h.includes('1 / 2'));
   assert.ok(h.includes('기사9') && !h.includes('기사10'));
   window._blRdGo = null;
   const m = ui._blMineHtml([{ site: '서원A', at: 'x', r: { n: '김민준', st: '운행중', done: 9, rej: 1, can: 0, acc: 90 } }]);
-  assert.ok(m.includes('내 오늘 현황 · 서원A') && m.includes('90%'));
-  window._blDrvMine = []; window._blDrvSites = null;
+  assert.ok(m.includes('김민준 님') && m.includes('서원A · 오늘 내 현황') && m.includes('data-cu="90"') && !m.includes('이미지'));
+  // 전체 / 내 현황 탭 (사용자 2026-12-07 '전체·기사별 분리')
+  window._blDrvMine = [{ site: '서원A', r: { n: '김민준', done: 1 } }]; window._blDrvSites = { 서원A: {} };
+  let d = ui._blDrvInner();
+  assert.ok(d.includes('전체 현황') && d.includes('내 현황') && d.includes('SITES') && !d.includes('김민준 님'));
+  window._blDrvT = 'me'; d = ui._blDrvInner();
+  assert.ok(d.includes('김민준 님') && !d.includes('SITES'));
+  window._blDrvMine = []; window._blDrvSites = null; window._blDrvT = '';
   assert.strictEqual(ui._blDrvInner(), 'EMPTY');
 });
 
