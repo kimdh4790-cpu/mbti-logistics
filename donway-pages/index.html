@@ -14422,6 +14422,12 @@ function _dwEatsEvents(weeks,cfg,manual){
       items.push(it);
     });
   });
+  // '건수 초과 건당 추가'가 여러 개면 합산하지 않고 주마다 금액이 가장 큰 한 가지만 적용 (사용자 2026-12-07)
+  var best={};
+  items.forEach(function(x){if(x.type==='per'&&x.ok&&(!best[x.week]||x.amt>best[x.week].amt))best[x.week]=x;});
+  items.forEach(function(x){
+    if(x.type==='per'&&x.ok&&best[x.week]!==x){x.ok=false;x.amt=0;x.note+=' · 더 높은 초과 수당 적용으로 제외';x.hint='';}
+  });
   return {items:items,total:items.reduce(function(s,x){return s+(x.ok?x.amt:0);},0)};
 }
 function _dwEvLabel(e){
