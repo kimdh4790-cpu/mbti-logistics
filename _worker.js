@@ -7259,9 +7259,22 @@ service cloud.firestore {
           const _bnT = _bnF.fcmToken?.stringValue||'';
           if (_bnT) _bnTokens[_bnU||_bnI] = _bnT;
         }
+        // 사용자 2026-12-07 '이츠도 오늘 작업한 거 알림 등': 배민 실시간 알림과 같이 제목 앞 [회사명]·진동·data.company(앱 음성)
+        let _bnCo = '';
+        try { const _bnCr = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/companies/${_bnDid}?mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${_bnTok}`}}); if (_bnCr.ok) { const _bnCf = (await _bnCr.json()).fields||{}; _bnCo = String(_bnCf.companyName?.stringValue || _bnCf.name?.stringValue || '').replace(/[<>\[\]]/g,'').slice(0,30).trim(); } } catch(e) {}
+        const _bnPre = _bnCo ? '[' + _bnCo + '] ' : '';
+        const _bnType = String(_bnBody.type||'settlement').replace(/[^a-z_]/g,'').slice(0,20) || 'settlement';
+        const _bnTag = String(_bnBody.tag||'').replace(/[^\w-]/g,'').slice(0,40);
+        // 기사마다 다른 내용(msgs: [{uid,title,body}])도 한 번에 — 이츠 주간 현황 알림
+        const _bnPer = {};
+        (Array.isArray(_bnBody.msgs)?_bnBody.msgs:[]).slice(0,300).forEach(m => { if (m && m.uid) _bnPer[String(m.uid)] = {title:String(m.title||_bnTitle).slice(0,60), body:String(m.body||'').slice(0,200)}; });
         let _bnSent = 0;
         for (const _bnK of Object.keys(_bnTokens)) {
-          const _bnR = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_bnTokens[_bnK],notification:{title:_bnTitle,body:_bnText},android:{priority:'high'},webpush:{notification:{icon:'/donway-icon-192.png'},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+          const _bnM = _bnPer[_bnK] || {title:_bnTitle, body:_bnText};
+          const _bnWn = {icon:'/donway-icon-192.png',silent:false,vibrate:[300,100,300,100,300]};
+          const _bnAn = {priority:'high'};
+          if (_bnTag) { _bnWn.tag = _bnTag; _bnWn.renotify = true; _bnAn.notification = {tag:_bnTag}; }
+          const _bnR = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_bnTokens[_bnK],notification:{title:_bnPre + _bnM.title,body:_bnM.body},data:{type:_bnType,company:_bnCo},android:_bnAn,webpush:{headers:{Urgency:'high'},notification:_bnWn,fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
           if (_bnR.ok) _bnSent++;
         }
         return new Response(JSON.stringify({ok:true,sent:_bnSent,noToken:_bnUids.length-Object.keys(_bnTokens).length}),{headers:_bnH});
