@@ -13619,7 +13619,14 @@ function pageDeliverySettle(){
   +'</div>';
 
   _dwDeliveryLoad(did, ym);
+  // 거점별 정산 (2026-12-07): 거점 목록 + 가입 기사(거점=camp)를 읽어 오면 화면을 다시 그림
+  window._cpDrvs=window._cpDrvs||[];
+  Promise.all([_dhLoad(did),_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(x.data());});window._cpDrvs=a;}).catch(function(){})])
+    .then(function(){if(window._cpLast&&document.getElementById('dw-settle-results'))_cpRerender();});
 }
+// 쿠팡이츠 라이더(엑셀 이름) → 연결된 가입 기사의 거점. 이름 매칭은 세무사 엑셀·정산서 보내기와 같은 _dwTaxMatch
+function _cpCampMap(results){var m={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){m[x.r.name]=(x.d&&x.d.camp)||'';});return m;}
+window._cpHubPick=function(v){window._dlvHub=_dhPickVal(v);_cpRerender();};
 
 var _CP_SECS=[['settle','정산'],['stmt','정산서'],['setup','마진·이벤트 설정']];
 function _cpSecNav(){var cur=window._cpSec||'settle';return '<nav class="bs-sec" aria-label="쿠팡이츠 정산 메뉴">'+_CP_SECS.map(function(x){return '<button type="button" data-k="'+x[0]+'" class="'+(cur===x[0]?'on':'')+'" aria-current="'+(cur===x[0]?'page':'false')+'" onclick="_cpGoSec(\''+x[0]+'\')">'+x[1]+'</button>';}).join('')+'</nav>';}
@@ -14679,7 +14686,12 @@ function _cpStmtAdmin(r,c){
 function _cpHtml(results,ym,did,c,T){
   window._cpLast=[results,ym,did,c,T];
   var W=_bsW,DC=window._dwDeliveryCfg||{},dv=!!window._cpDrvView;
-  var h=_cpTopRow(ym,true,did)
+  // 거점별 정산 (2026-12-07): 고른 거점 기사만 표·합계·정산서에
+  var full=results,cm=_cpCampMap(full),campOf=function(r){return cm[r.name]||'';};
+  results=_dhFilter(full,campOf);
+  if(results!==full){var sm=function(k){return results.reduce(function(s,r){return s+(+r[k]||0);},0);};
+    T={n:sm('orders'),pre:sm('preTax'),net:sm('net'),rej:sm('totalRej'),can:sm('totalCan'),cp:sm('company'),cpay:sm('coupang'),ev:sm('ev'),over:sm('over')};}
+  var h=_cpTopRow(ym,true,did)+_dhBar(full,campOf,'_cpHubPick','settle stmt')
     +'<div class="bs-tiles" data-s="settle">'
       +'<div class="bs-tile"><span>건수 ('+results.length+'명)</span><b>'+W(T.n)+'건</b></div>'
       +'<div class="bs-tile"><span>쿠팡 총지급 (부가세 제외)</span><b>'+W(T.cpay)+'원</b></div>'
@@ -15115,7 +15127,7 @@ window._dwTaxXlsx=function(){
   toast('세무사용 엑셀을 만드는 중이에요');
   _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){
     var drvs=[];snap.forEach(function(doc){drvs.push(doc.data());});
-    var rows=_dwTaxMatch(results,drvs),R=function(n){return Math.round(n||0);},P=function(v){return Math.round((+v||0)*10000)/100;};
+    var rows=_dhFilter(_dwTaxMatch(results,drvs),function(x){return (x.d&&x.d.camp)||'';}),R=function(n){return Math.round(n||0);},P=function(v){return Math.round((+v||0)*10000)/100;};
     var wh=P(DC.taxRate),itL=Math.round(wh*10/11*100)/100,ltL=Math.round((wh-wh*10/11)*100)/100;
     var head=['구분','성명','입사일','주민번호','연락처','배달 건수','지급액(세전)','소득세('+itL+'%)','지방소득세('+ltL+'%)','고용보험('+P(DC.empRate)+'%)','산재보험('+P(DC.indRate)+'%)','세무 기장비','대리점 수수료','실지급액','은행','계좌번호','예금주','비고'];
     var aoa=[head],T={n:0,b:0,it:0,lt:0,e:0,i:0,k:0,f:0,net:0},miss=0;
@@ -15126,11 +15138,12 @@ window._dwTaxXlsx=function(){
     aoa.push([]);
     aoa.push(['기간',ym+(DC.eats?' (주 단위 정산, 마지막 날이 이 달인 주까지 — 정산 화면과 같은 기준)':'')]);
     aoa.push(['기준','원천징수 '+wh+'% = 소득세 + 지방소득세(소득세의 10%), 지급액은 기사 세전']);
+    if(window._dlvHub)aoa.push(['거점',window._dlvHub===_DH_NONE?'거점 미지정 기사만':window._dlvHub+' 거점 기사만']);
     var ws=XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols']=[{wch:5},{wch:10},{wch:12},{wch:16},{wch:14},{wch:9},{wch:13},{wch:12},{wch:12},{wch:12},{wch:12},{wch:11},{wch:13},{wch:10},{wch:18},{wch:10},{wch:22}];
     var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'쿠팡이츠 기사(원천세)');
     var comp=String((_CU&&_CU.companyName)||'회사').replace(/[\\\/:*?"<>|]/g,'');
-    XLSX.writeFile(wb,comp+'_'+ym+'_쿠팡이츠_세무사자료.xlsx');
+    XLSX.writeFile(wb,comp+'_'+ym+_dhFileTag()+'_쿠팡이츠_세무사자료.xlsx');
     toast(rows.length+'명 세무사용 엑셀을 받았어요'+(miss?' (주민번호 없는 기사 '+miss+'명)':''));
   }).catch(function(e){toast('엑셀을 만들지 못했어요: '+e.message);});
 };
@@ -17089,6 +17102,8 @@ function _bsMatch(key,rd,c){
   return hit.length===1?hit[0]:null;
 }
 
+function _bsCampOf(r){return (r&&r.drv&&r.drv.camp)||'';}
+window._bsHubPick=function(v){window._dlvHub=_dhPickVal(v);_bsRender();};
 // ── 관리자 화면 ──
 function pageBaeminSettle(){
   if(_dwIsDriverAcct()){goPage('delivery_input');return;}
@@ -17119,7 +17134,8 @@ function pageBaeminSettle(){
   // 기사 목록 + 설정 + 주 문서
   window._bsDrivers=[];
   Promise.all([
-    _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var seen={};snap.forEach(function(doc){var d=doc.data(),u=d.userId||d.uid||doc.id;if(seen[u])return;seen[u]=1;window._bsDrivers.push({uid:u,au:d.uid||u,name:d.name||d.driverName||'',bmId:d.bmUserId||d.baeminId||'',platform:d.platform||d.deliveryPlatform||'',bank:[d.bankName||'',d.accountNumber||d.bankAccount||'',d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' '),sm:_bsSsnMask(d.ssn),ph4:String(d.phone||'').replace(/[^0-9]/g,'').slice(-4),docId:doc.id});});}).catch(function(){}),
+    _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var seen={};snap.forEach(function(doc){var d=doc.data(),u=d.userId||d.uid||doc.id;if(seen[u])return;seen[u]=1;window._bsDrivers.push({uid:u,au:d.uid||u,name:d.name||d.driverName||'',bmId:d.bmUserId||d.baeminId||'',platform:d.platform||d.deliveryPlatform||'',bank:[d.bankName||'',d.accountNumber||d.bankAccount||'',d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' '),sm:_bsSsnMask(d.ssn),ph4:String(d.phone||'').replace(/[^0-9]/g,'').slice(-4),camp:d.camp||'',docId:doc.id});});}).catch(function(){}),
+    _dhLoad(did),
     _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){}),
     _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_week').get().then(function(snap){window._bmDocs={};snap.forEach(function(d){var x=d.data();if(x.week)window._bmDocs[x.week]=x;});})
   ]).then(function(){
@@ -17215,7 +17231,7 @@ function _bsWeekCalc(){
 //   주 단위(선택한 주) 또는 월 단위(시작일 수요일이 그 달인 주를 합산). 주민번호는 drivers 원본에서 전체로 넣음
 function _bsTaxRows(weeks,drvMap){
   var keep=window._bmWeekSel,acc={},order=[];
-  try{weeks.forEach(function(w){window._bmWeekSel=w;_bsWeekCalc().forEach(function(r){
+  try{weeks.forEach(function(w){window._bmWeekSel=w;_dhFilter(_bsWeekCalc(),_bsCampOf).forEach(function(r){
     var id=r.drv?r.drv.uid:'@'+r.key,o=acc[id];
     if(!o){o=acc[id]={id:id,uid:r.drv?r.drv.uid:'',name:(r.drv&&r.drv.name)||r.name,bmIds:[],n:0,base:0,inc:0,emp:0,ind:0,bk:0,df:0,net:0,weeks:0};order.push(id);}
     if(o.bmIds.indexOf(r.name)<0)o.bmIds.push(r.name);
@@ -17252,12 +17268,13 @@ window._bsTaxXlsx=function(scope){
     aoa.push([]);
     aoa.push(['기간',scope==='month'?ym+' (시작일 수요일이 이 달인 주 '+weeks.length+'개 합산: '+weeks.map(function(x){return x.slice(5);}).join(', ')+')':w+'(수) ~ '+_bmAddDays(w,6)+'(화)']);
     aoa.push(['기준','원천징수 '+whL+'% = 소득세 + 지방소득세(소득세의 10%), 지급액은 본사 미션 포함 세전']);
+    if(window._dlvHub)aoa.push(['거점',window._dlvHub===_DH_NONE?'거점 미지정 기사만':window._dlvHub+' 거점 기사만']);
     if(document.getElementById('bs-body'))_bsRender();
     var ws=XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols']=[{wch:5},{wch:10},{wch:12},{wch:16},{wch:14},{wch:16},{wch:9},{wch:13},{wch:12},{wch:12},{wch:12},{wch:12},{wch:11},{wch:13},{wch:10},{wch:18},{wch:10},{wch:18}];
     var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'배민 기사(원천세)');
     var comp=String((_CU&&_CU.companyName)||'회사').replace(/[\\\/:*?"<>|]/g,'');
-    XLSX.writeFile(wb,comp+'_'+(scope==='month'?ym:w)+'_배민_세무사자료.xlsx');
+    XLSX.writeFile(wb,comp+'_'+(scope==='month'?ym:w)+_dhFileTag()+'_배민_세무사자료.xlsx');
     toast(rows.length+'명 세무사용 엑셀을 받았어요'+(miss?' (주민번호 없는 기사 '+miss+'명)':''));
   }).catch(function(e){toast('엑셀을 만들지 못했어요: '+e.message);});
 };
@@ -17284,13 +17301,15 @@ function _bsRender(){
   var b=document.getElementById('bs-body');if(!b)return;
   var docs=window._bmDocs||{},ws=Object.keys(docs).sort(),w=window._bmWeekSel;
   if(!ws.length){b.innerHTML='<div class="bs-empty" data-s="settle sla stmt setup">아직 등록된 배민 엑셀이 없어요. <b>정산</b> 메뉴의 ①에서 배달처리비 엑셀을 올려 주세요.</div><div data-s="setup">'+_bsSettingsHtml()+'</div>';return;}
-  var doc=docs[w],list=_bsWeekCalc(),c=_bsC();window._bsList=list;
+  var doc=docs[w],full=_bsWeekCalc(),c=_bsC();window._bsList=full;
+  var list=_dhFilter(full,_bsCampOf); // 거점별 정산 (2026-12-07)
   var S={n:0,fee:0,gross:0,extra:0,net:0,margin:0,off:0,na:0,mis:0,ev:0};list.forEach(function(r){S.mis+=r.mission||0;S.ev+=r.ev||0;S.n+=r.n;S.fee+=r.fee;S.gross+=r.gross;S.extra+=r.extra;S.net+=r.net;S.margin+=r.margin;if(r.off)S.off++;if(r.acc==null||r.flag)S.na++;});
   var dates={};list.forEach(function(r){r.days.forEach(function(d){dates[d.date]=1;});});var dl=Object.keys(dates).sort();
   var h='<div data-s="settle sla stmt" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select id="bs-week" onchange="window._bmWeekSel=this.value;_bsRender()">'+ws.slice().reverse().map(function(x){return '<option value="'+x+'"'+(x===w?' selected':'')+'>'+x.slice(5)+'(수) ~ '+_bmAddDays(x,6).slice(5)+'(화)</option>';}).join('')+'</select>'
     +'<span class="bs-sub">등록된 날짜: '+(dl.map(function(d){return d.slice(5);}).join(', ')||'-')+'</span>'
     +'<span data-s="settle" style="display:flex;gap:6px;margin-left:auto;flex-wrap:wrap"><button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_shOpen(\'bm\')">정산서 기록</button><button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_bsTaxXlsx(\'week\')">세무사용 엑셀 (이번 주)</button><button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_bsTaxXlsx(\'month\')">세무사용 엑셀 (이번 달)</button></span>'
     +'<button class="bs-btn" data-s="stmt" type="button" style="margin-left:auto" onclick="_bsSend()">'+(doc.sent&&doc.sent.at?'정산서 다시 보내기':'기사에게 정산서 보내기')+'</button></div>'
+    +_dhBar(full,_bsCampOf,'_bsHubPick','settle sla stmt')
     +'<div class="bs-st" data-s="stmt">'+(doc.sent&&doc.sent.at?'이번 주 정산서를 '+_bsWhen(doc.sent.at)+'에 기사 앱으로 보냈어요. 고친 내용은 기사 화면에 바로 반영돼요.':'아직 기사에게 보내지 않았어요. 확인이 끝나면 \'기사에게 정산서 보내기\'를 누르세요. 기사 앱에 정산서가 뜨고 알림이 가요.')+'</div>'
     +'<div class="bs-tiles" data-s="settle">'
       +'<div class="bs-tile"><span>주간 건수 ('+list.length+'명)</span><b>'+_bsW(S.n)+'건</b></div>'
@@ -17301,7 +17320,7 @@ function _bsRender(){
       +(c.events.length?'<div class="bs-tile"><span>이벤트 지급 합계</span><b>+'+_bsW(S.ev)+'원</b></div>':'')
       +'<div class="bs-tile"><span>회사마진 (처리비 − 세전'+(c.events.length?' − 이벤트':'')+(c.dfV?' + 대리점 수수료':'')+')</span><b class="'+(S.margin>=0?'pos':'neg')+'">'+(S.margin>=0?'+':'−')+_bsW(Math.abs(S.margin))+'원</b></div>'
     +'</div>'
-    +'<div data-s="setup">'+_bsLinkHtml(list)+_bsMergeHtml()+'</div>'
+    +'<div data-s="setup">'+_bsLinkHtml(full)+_bsMergeHtml()+'</div>'
     +(S.na?'<div class="bs-st" data-s="settle sla" style="color:#92400e">수락률이 비었거나 확인이 필요한 기사 '+S.na+'명은 보장을 일단 적용했어요. <b>수락률</b> 메뉴에서 SLA를 넣어 주세요.</div>':'');
   // 기사별 표
   h+='<div class="bs-box" data-s="settle"><table><thead><tr><th>기사</th><th>연결 계정</th><th>건수</th><th>수락률</th><th>보장 단가</th><th>배달처리비</th><th>추가 지급</th><th>세전</th><th>실지급</th><th>회사마진</th></tr></thead><tbody>'
@@ -18345,10 +18364,40 @@ function _ddRenderList(list){
 // ── 거점 (2026-12-06): 대리점이 거점 목록을 정하고(companies.dlvHubs), 기사 가입·수정 때 목록에서 고름. 기사 문서의 camp 칸에 저장 ──
 function _ddHubCard(){
   var hubs=window._ddHubs||[];
-  return '<div class="bs-card"><div class="bs-h" style="font-size:15px">거점</div><div class="bs-sub">기사가 일하는 거점(예: 동래중앙, 수영중앙)을 정해 두면 기사 가입 화면과 기사 정보 수정에서 목록으로 골라요.</div>'
+  return '<div class="bs-card"><div class="bs-h" style="font-size:15px">거점</div><div class="bs-sub">기사가 일하는 거점(예: 동래중앙, 수영중앙)을 정해 두면 기사 가입 화면과 기사 정보 수정에서 목록으로 골라요. 배민·쿠팡이츠 정산 화면에서 거점별로 나눠 정산할 수 있어요.</div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">'+(hubs.length?hubs.map(function(h,i){return '<span class="bs-badge on" style="display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:4px 4px 4px 10px">'+esc(h)+'<button type="button" aria-label="'+esc(h)+' 지우기" onclick="_ddHubDel('+i+')" style="min-width:32px;min-height:32px;border:none;background:transparent;color:inherit;font-size:16px;cursor:pointer">×</button></span>';}).join(''):'<span class="bs-sub">아직 거점이 없어요.</span>')+'</div>'
     +'<div style="display:flex;gap:6px"><input id="dd-hub-new" maxlength="30" placeholder="거점 이름 (예: 동래중앙)" aria-label="새 거점 이름" onkeydown="if(event.key===\'Enter\')_ddHubAdd()" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"><button type="button" class="bs-btn" onclick="_ddHubAdd()">추가</button></div></div>';
 }
+// ── 거점별 정산 (사용자 2026-12-07 "정산을 거점별로 정산할 수 있게 분리") ──
+//  배민·쿠팡이츠 정산 화면 위에 [전체 | 거점들 | 거점 미지정] 버튼. 기사의 거점 = 연결된 가입 기사 문서의 camp
+//  계산은 그대로(기사별), 고른 거점 기사만 표·합계·정산서·세무사 엑셀에 나옴. 정산서 보내기는 거점과 상관없이 전체
+window._dlvHub=window._dlvHub||'';
+var _DH_NONE='\u0000none';
+function _dhLoad(did){
+  return _db.collection('companies').doc(did).get().then(function(cs){window._ddHubs=((cs.exists&&cs.data().dlvHubs)||[]).filter(Boolean);}).catch(function(){window._ddHubs=window._ddHubs||[];});
+}
+function _dhList(rows,campOf){
+  var hubs=(window._ddHubs||[]).slice();
+  rows.forEach(function(r){var h=campOf(r);if(h&&hubs.indexOf(h)<0)hubs.push(h);});
+  return hubs;
+}
+function _dhFilter(rows,campOf){
+  var cur=window._dlvHub;if(!cur)return rows;
+  var hubs=_dhList(rows,campOf);
+  if(cur!==_DH_NONE&&hubs.indexOf(cur)<0){window._dlvHub='';return rows;}
+  return rows.filter(function(r){var h=campOf(r)||'';return cur===_DH_NONE?!h:h===cur;});
+}
+function _dhBar(rows,campOf,pick,sec){
+  var hubs=_dhList(rows,campOf),cur=window._dlvHub||'';
+  if(!hubs.length)return '<div class="bs-sub" data-s="'+sec+'">거점별로 나눠 보려면 <a href="#" onclick="goPage(\'delivery_drivers\');return false">배달 기사 관리</a>에서 거점을 만들고 기사마다 거점을 골라 주세요.</div>';
+  var cnt={},none=0;rows.forEach(function(r){var h=campOf(r);if(h)cnt[h]=(cnt[h]||0)+1;else none++;});
+  var btn=function(v,lab,n){return '<button type="button" class="'+(cur===v?'on':'')+'" aria-pressed="'+(cur===v)+'" data-h="'+(v===_DH_NONE?'none':esc(v))+'" onclick="'+pick+'(this.getAttribute(\'data-h\'))">'+esc(lab)+' '+n+'</button>';};
+  return '<div data-s="'+sec+'" style="display:grid;gap:4px"><div class="bs-tabs" role="group" aria-label="거점 선택">'
+    +btn('','전체',rows.length)+hubs.map(function(h){return btn(h,h,cnt[h]||0);}).join('')+(none?btn(_DH_NONE,'거점 미지정',none):'')+'</div>'
+    +(cur?'<div class="bs-sub">'+(cur===_DH_NONE?'거점이 정해지지 않은 기사(가입 기사와 연결 안 된 라이더 포함)':'<b>'+esc(cur)+'</b> 거점 기사')+'만 모아 정산했어요. 세무사용 엑셀도 이 거점만 받아요. 정산서 보내기는 거점과 상관없이 전체 기사에게 가요.</div>':'')+'</div>';
+}
+function _dhPickVal(v){return v==='none'?_DH_NONE:v;}
+function _dhFileTag(){var c=window._dlvHub;return c?'_'+(c===_DH_NONE?'거점미지정':String(c).replace(/[\\\/:*?"<>|]/g,'')):'';}
 function _ddHubSelect(cur){
   var hubs=(window._ddHubs||[]).slice();if(cur&&hubs.indexOf(cur)<0)hubs.push(cur);
   if(!hubs.length)return '';
