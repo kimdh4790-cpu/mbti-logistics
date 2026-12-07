@@ -57,7 +57,7 @@ async function switchSite(page, name) {
     }
     await page.waitForTimeout(2500);
     await page.goto(URL_LIVE, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForFunction(() => /수락률/.test(document.body.innerText) && /\d+\s*%/.test(document.body.innerText), null, { timeout: 45000 });
+    await page.waitForFunction(() => /수락률[^%]{0,20}?\d[\d.,]*\s*%/.test(document.body.innerText.replace(/\s+/g, ' ')), null, { timeout: 45000 });
     await page.waitForTimeout(1500);
   } catch (e) { return false; }
   return (await headText(page)).indexOf(name) >= 0;
@@ -73,11 +73,22 @@ async function main() {
   try {
     const ctx = await browser.newContext({ storageState: statePath, locale: 'ko-KR', timezoneId: 'Asia/Seoul',
       userAgent: cfg.ua || undefined, viewport: { width: 1280, height: 900 } });
+    // PC 에서 로그인할 때 저장한 탭 저장소(sessionStorage: 고른 협력사 등)를 배민 화면이 뜨기 전에 다시 넣음
+    const sessPath = path.join(DIR, 'bm-session.json');
+    let sess = {};
+    try { sess = JSON.parse(fs.readFileSync(sessPath, 'utf8')) || {}; } catch (e) { sess = {}; }
+    await ctx.addInitScript(data => {
+      try {
+        if (location.hostname.indexOf('baemin.com') < 0 || window.__bmSessDone) return;
+        window.__bmSessDone = true;
+        for (const k of Object.keys(data)) if (sessionStorage.getItem(k) == null) sessionStorage.setItem(k, data[k]);
+      } catch (e) {}
+    }, sess);
     const page = await ctx.newPage();
     await page.goto(URL_LIVE, { waitUntil: 'domcontentloaded', timeout: 60000 });
     let ok = true;
     try {
-      await page.waitForFunction(() => /수락률/.test(document.body.innerText) && /\d+\s*%/.test(document.body.innerText), null, { timeout: 45000 });
+      await page.waitForFunction(() => /수락률[^%]{0,20}?\d[\d.,]*\s*%/.test(document.body.innerText.replace(/\s+/g, ' ')), null, { timeout: 45000 });
     } catch (e) { ok = false; }
     await page.waitForTimeout(1500);
     const text = await page.evaluate(() => document.body.innerText);
@@ -115,7 +126,11 @@ async function main() {
       log('[' + (site || '기본') + '] 보냄', r.status, '수락률', vals.acc + '%', '완료', vals.done, '거절', vals.rej, '취소', vals.can, '| 응답', r.text.slice(0, 120));
     }
     // 쿠키가 갱신됐으면 저장해 두어 로그인 상태를 오래 유지
-    if (sent) { await ctx.storageState({ path: statePath }); fs.chmodSync(statePath, 0o600); }
+    if (sent) {
+      await ctx.storageState({ path: statePath }); fs.chmodSync(statePath, 0o600);
+      const ss = await page.evaluate(() => JSON.stringify(Object.assign({}, sessionStorage))).catch(() => '');
+      if (ss && ss.length > 2) { fs.writeFileSync(sessPath, ss); fs.chmodSync(sessPath, 0o600); }
+    }
   } finally {
     await browser.close();
   }
