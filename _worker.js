@@ -234,6 +234,57 @@ async function requireDealerOf(request, env, dealerId) {
   return null;
 }
 
+// 배민 실시간 현황 앱 알림 (2026-12-07): 30분 자동 수집(/api/bm-live-push)과 대리점 수동 보내기(/api/bm-live-send)가 같이 씀
+// 거점 현황(라이더봇 카드 형식: 운행중·수락률·시간대별 완료/목표·합계). 연결된 기사는 맨 위에 본인 줄, 다른 거점 소속으로 연결된 기사는 건너뜀
+// onlyUid 가 있으면 그 기사 한 명에게만. 보낸 알림 수를 돌려줌
+async function _bmLiveSend(tok, did, siteN, siteValsStr, siteRidersStr, valsStr, onlyUid) {
+  let V = {}; try { V = JSON.parse(valsStr||'{}') || {}; } catch(e) {}
+  let SV = {}; try { SV = JSON.parse(siteValsStr||'{}') || {}; } catch(e) {}
+  const SE = siteN ? (SV[siteN]||{}) : {};
+  const Sv = SE.v || V;
+  const fmt = x => x==null ? '-' : String(x);
+  const K = new Date(Date.parse(SE.at||'') || Date.now()); K.setTime(K.getTime() + 9*3600e3);
+  const hm = `${K.getUTCMonth()+1}월 ${K.getUTCDate()}일 ${String(K.getUTCHours()).padStart(2,'0')}:${String(K.getUTCMinutes()).padStart(2,'0')}`;
+  const SN = ['아침점심피크','오후 논피크','저녁 피크','심야 논피크'];
+  const slots = (Array.isArray(Sv.slots)?Sv.slots:[]).map((s,i) => {
+    s = s||{}; if (s.tg==null && s.done==null) return '';
+    const p = s.tg ? Math.round((+s.done||0)/s.tg*100) : (s.pct!=null ? Math.round(s.pct) : null);
+    return `${SN[i]} ${fmt(s.done)}/${fmt(s.tg)}` + (p!=null ? ` ${p}%` + (p>=100 ? ' 달성' : '') : '');
+  }).filter(Boolean);
+  const tot = (Sv.done!=null || Sv.otDone!=null) ? (+Sv.done||0) + (+Sv.otDone||0) : null;
+  const rc = (+Sv.rej||0) + (+Sv.can||0);
+  const title = (siteN || '배민') + ' 현황 · ' + hm;
+  const text = [
+    (SE.run!=null ? `운행중 ${SE.run}명 · ` : '') + `수락률 ${fmt(Sv.acc)}%`,
+    ...slots,
+    `완료 ${fmt(tot)}건` + (Sv.otDone ? ` (시간외 ${Sv.otDone}건 포함)` : '') + ` · 거절·취소 ${rc}건`
+  ].join('\n');
+  const q = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:did}}},limit:1000}})});
+  const rows = (await q.json().catch(()=>[])) || [];
+  let SR = {}; try { SR = JSON.parse(siteRidersStr||'{}') || {}; } catch(e) {}
+  const mine = {}, other = new Set(), key = siteN || '기본';
+  Object.keys(SR).forEach(k => ((SR[k]||{}).list||[]).forEach(o => { if (!o.u) return; if (k === key) mine[o.u] = o; else other.add(o.u); }));
+  const msgs = new Map();
+  for (const row of (Array.isArray(rows)?rows:[])) {
+    const f = row.document?.fields || {};
+    if ((f.platform?.stringValue||'') === 'cpe') continue; // 쿠팡이츠 전용 기사 제외
+    const t = f.fcmToken?.stringValue||'';
+    if (!t || msgs.has(t)) continue;
+    const u = f.uid?.stringValue||'';
+    if (onlyUid && u !== onlyUid) continue;
+    const o = u && mine[u];
+    if (!o && u && other.has(u)) continue;
+    msgs.set(t, o ? {title, body:`내 완료 ${fmt(o.done)} · 거절 ${fmt(o.rej)} · 취소 ${fmt(o.can)}` + (o.acc!=null ? ` · 수락률 ${o.acc}%` : '') + '\n' + text} : {title, body:text});
+  }
+  let sent = 0;
+  const tag = 'bmlive' + (siteN ? '-'+siteN : '');
+  for (const [t, m] of msgs) {
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:t,notification:{title:m.title,body:m.body},android:{priority:'high',notification:{tag}},webpush:{notification:{icon:'/donway-icon-192.png',tag,renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+    if (r.ok) sent++;
+  }
+  return sent;
+}
+
 // Firebase Auth 관리용 토큰 (서비스 계정, firebase 범위) — 기사 로그인 계정 생성·비밀번호 설정
 async function _fbAdminToken(env) {
   if (!env.FIREBASE_SA_KEY) return '';
@@ -7373,54 +7424,34 @@ service cloud.firestore {
         let _bpSent = 0;
         if (!_bpB.needLogin) {
           try {
-            const _bpV = JSON.parse(_bpF.vals.stringValue), _bpSiteN = String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim();
-            const _bpSE = _bpSiteN ? (JSON.parse(_bpF.siteVals?.stringValue||'{}')[_bpSiteN]||{}) : {};
-            const _bpSv = _bpSE.v || _bpV;
-            const _bpFmt = x => x==null ? '-' : String(x);
-            // 거점 현황 알림 (사용자 2026-12-07 '아까 이미지처럼' = 라이더봇 카드 형식): 운행중·시간대별 완료/목표·달성률·합계
-            const _bpK = new Date(Date.parse(_bpNow) + 9*3600e3);
-            const _bpHm = `${_bpK.getUTCMonth()+1}월 ${_bpK.getUTCDate()}일 ${String(_bpK.getUTCHours()).padStart(2,'0')}:${String(_bpK.getUTCMinutes()).padStart(2,'0')}`;
-            const _bpSlotN = ['아침점심피크','오후 논피크','저녁 피크','심야 논피크'];
-            const _bpSlots = (Array.isArray(_bpSv.slots)?_bpSv.slots:[]).map((s,i) => {
-              s = s||{}; if (s.tg==null && s.done==null) return '';
-              const p = s.tg ? Math.round((+s.done||0)/s.tg*100) : (s.pct!=null ? Math.round(s.pct) : null);
-              return `${_bpSlotN[i]} ${_bpFmt(s.done)}/${_bpFmt(s.tg)}` + (p!=null ? ` ${p}%` + (p>=100 ? ' 달성' : '') : '');
-            }).filter(Boolean);
-            const _bpTot = (_bpSv.done!=null || _bpSv.otDone!=null) ? (+_bpSv.done||0) + (+_bpSv.otDone||0) : null;
-            const _bpRC = (+_bpSv.rej||0) + (+_bpSv.can||0);
-            const _bpTitle = (_bpSiteN || '배민') + ' 현황 · ' + _bpHm;
-            const _bpText = [
-              (_bpSE.run!=null ? `운행중 ${_bpSE.run}명 · ` : '') + `수락률 ${_bpFmt(_bpSv.acc)}%`,
-              ..._bpSlots,
-              `완료 ${_bpFmt(_bpTot)}건` + (_bpSv.otDone ? ` (시간외 ${_bpSv.otDone}건 포함)` : '') + ` · 거절·취소 ${_bpRC}건`
-            ].join('\n');
-            const _bpQ = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_bpDid}}},limit:1000}})});
-            const _bpRows = (await _bpQ.json().catch(()=>[])) || [];
-            // 기사별 값이 있으면(2026-12-07) 연결된 기사에게는 본인 수치로, 다른 거점 소속으로 연결된 기사에게는 이 거점 알림을 보내지 않음
-            let _bpSR = {}; try { _bpSR = JSON.parse(_bpF.siteRiders?.stringValue||'{}') || {}; } catch(e) { _bpSR = {}; }
-            const _bpMine = {}, _bpElse = new Set(), _bpKey2 = _bpSiteN || '기본';
-            Object.keys(_bpSR).forEach(k => ((_bpSR[k]||{}).list||[]).forEach(o => { if (!o.u) return; if (k === _bpKey2) _bpMine[o.u] = o; else _bpElse.add(o.u); }));
-            const _bpMsgs = new Map();
-            for (const _bpRow of (Array.isArray(_bpRows)?_bpRows:[])) {
-              const _bpDf = _bpRow.document?.fields || {};
-              if ((_bpDf.platform?.stringValue||'') === 'cpe') continue; // 쿠팡이츠 전용 기사 제외
-              const _bpT = _bpDf.fcmToken?.stringValue||'';
-              if (!_bpT || _bpMsgs.has(_bpT)) continue;
-              const _bpU = _bpDf.uid?.stringValue||'';
-              const _bpO = _bpU && _bpMine[_bpU];
-              if (!_bpO && _bpU && _bpElse.has(_bpU)) continue;
-              // 연결된 기사: 맨 위에 본인 줄, 아래에 거점 현황
-              _bpMsgs.set(_bpT, _bpO ? {title:_bpTitle,
-                body:`내 완료 ${_bpFmt(_bpO.done)} · 거절 ${_bpFmt(_bpO.rej)} · 취소 ${_bpFmt(_bpO.can)}` + (_bpO.acc!=null ? ` · 수락률 ${_bpO.acc}%` : '') + '\n' + _bpText} : {title:_bpTitle, body:_bpText});
-            }
-            for (const [_bpT, _bpM] of _bpMsgs) {
-              const _bpR = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_bpT,notification:{title:_bpM.title,body:_bpM.body},android:{priority:'high',notification:{tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:'')}},webpush:{notification:{icon:'/donway-icon-192.png',tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:''),renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
-              if (_bpR.ok) _bpSent++;
-            }
+            _bpSent = await _bmLiveSend(_bpTok, _bpDid, String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim(), _bpF.siteVals?.stringValue, _bpF.siteRiders?.stringValue, _bpF.vals.stringValue, '');
           } catch(e) { /* 알림 실패는 무시 */ }
         }
         return new Response(JSON.stringify({ok:true,at:_bpNow,pushed:_bpSent}),{headers:_bpH});
       } catch(e) { return _bpErr(500, e.message); }
+    }
+
+    // 대리점이 버튼으로 지금 바로 보내기 (사용자 2026-12-07 '자동은 그대로, 관리자가 수동으로도'): {dealerId, site?, uid?}
+    // site 없으면 모든 거점, uid 있으면 그 기사 한 명에게만(본인 수치 + 거점 현황)
+    if (path === '/api/bm-live-send' && method === 'POST') {
+      const _bsH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      try {
+        const _bsB = await request.clone().json().catch(()=>({}));
+        const _bsDid = String(_bsB.dealerId||'');
+        if (!_bsDid || /[\/?#\s]/.test(_bsDid) || _bsDid.length>80) return new Response(JSON.stringify({ok:false,error:'dealerId'}),{status:400,headers:_bsH});
+        if (!(await requireDealerOf(request, env, _bsDid))) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_bsH});
+        const _bsTok = await getAccessToken(env);
+        const _bsR = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bsDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=siteVals&mask.fieldPaths=siteRiders`,{headers:{'Authorization':`Bearer ${_bsTok}`}});
+        const _bsF = _bsR.ok ? ((await _bsR.json()).fields||{}) : {};
+        if (!_bsF.vals?.stringValue) return new Response(JSON.stringify({ok:false,error:'아직 수집된 현황이 없어요'}),{status:404,headers:_bsH});
+        let _bsSites = []; try { _bsSites = Object.keys(JSON.parse(_bsF.siteVals?.stringValue||'{}')||{}); } catch(e) {}
+        const _bsSite = String(_bsB.site||'').replace(/[<>]/g,'').slice(0,20).trim();
+        const _bsUid = String(_bsB.uid||'').slice(0,128);
+        const _bsList = _bsSite ? [_bsSite] : (_bsSites.length ? _bsSites : ['']);
+        let _bsN = 0;
+        for (const s of _bsList) _bsN += await _bmLiveSend(_bsTok, _bsDid, s, _bsF.siteVals?.stringValue, _bsF.siteRiders?.stringValue, _bsF.vals.stringValue, _bsUid);
+        return new Response(JSON.stringify({ok:true,pushed:_bsN}),{headers:_bsH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_bsH}); }
     }
 
     if (path === '/api/delivery-driver-stats') {
