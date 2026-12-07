@@ -63,6 +63,28 @@ async function switchSite(page, name) {
   return (await headText(page)).indexOf(name) >= 0;
 }
 
+// 기사별 응답 구조 확인용(2026-12-07): 파일(last-riders-N.json, 이 PC/서버에만 저장)과 함께
+// 화면에는 항목 이름과 값 모양만 보여 줌 — 이름·전화번호 같은 글자 값은 가려서 캡처해도 개인정보가 안 나감
+function shape(v, depth) {
+  if (Array.isArray(v)) return v.length ? ['배열 ' + v.length + '개', shape(v[0], depth + 1)] : '빈 배열';
+  if (v && typeof v === 'object') {
+    if (depth > 3) return '{...}';
+    const o = {}; for (const k of Object.keys(v)) o[k] = shape(v[k], depth + 1); return o;
+  }
+  if (typeof v === 'number') return v;
+  if (typeof v === 'boolean') return v;
+  if (v == null) return null;
+  const sv = String(v);
+  return /^[A-Z_]{2,30}$/.test(sv) ? sv : '글자' + sv.length;
+}
+function dumpRiders(res, dir, i, name) {
+  try {
+    fs.writeFileSync(path.join(dir, 'last-riders-' + i + '.json'), JSON.stringify(res, null, 2));
+    try { fs.chmodSync(path.join(dir, 'last-riders-' + i + '.json'), 0o600); } catch (e) {}
+    log('[' + name + '] 기사별 응답 구조 (' + res.url.split('?')[1] + '):\n' + JSON.stringify(shape(res.body, 0), null, 1).slice(0, 2500));
+  } catch (e) { log('기사별 응답 저장 실패', e.message); }
+}
+
 async function main() {
   const cfg = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf8'));
   const statePath = path.join(DIR, 'bm-state.json');
@@ -94,10 +116,18 @@ async function main() {
     const page = await ctx.newPage();
     // 진단(2026-12-07): 화면 숫자가 '-' 로 빌 때 원인을 보려고 배민 데이터 요청의 응답 코드·오류를 last-net.txt 에 남김
     const net = [];
+    // 기사별 수치(2026-12-07): '라이더 운행 현황' 표는 배민 데이터 API(.../dashboard/today/riders) 응답을 그대로 받아 둠
+    const apiSeen = new Set();
+    let ridersRes = null;
     page.on('response', async r => {
       try {
         const t = r.request().resourceType();
         if (t !== 'xhr' && t !== 'fetch') return;
+        const u = r.url();
+        if (u.indexOf('api-deliverycenter.baemin.com') >= 0 && r.status() < 400) {
+          apiSeen.add(r.request().method() + ' ' + u.split('?')[0].replace(/\/\d+(?=\/|$)/g, '/{n}'));
+          if (/\/dashboard\/today\/riders(\?|$)/.test(u)) ridersRes = { url: u, body: await r.json().catch(() => null) };
+        }
         let body = '';
         if (r.status() >= 400) body = (await r.text().catch(() => '')).slice(0, 300).replace(/\s+/g, ' ');
         net.push(r.status() + ' ' + r.request().method() + ' ' + r.url().split('?')[0] + (body ? '  ' + body : ''));
@@ -142,12 +172,14 @@ async function main() {
       }
       const t2 = site ? await page.evaluate(() => document.body.innerText) : text;
       fs.writeFileSync(path.join(DIR, site ? 'last-page-' + sites.indexOf(site) + '.txt' : 'last-page.txt'), page.url() + '\n\n' + t2);
+      if (ridersRes) dumpRiders(ridersRes, DIR, site ? sites.indexOf(site) : 0, site || '기본');
       const vals = parse(t2);
       if (!looksValid(vals)) { log('[' + (site || '기본') + '] 숫자를 찾지 못함 — last-page 파일 확인'); continue; }
       const r = await post(site ? { site, vals } : { vals }, cfg.key);
       sent++;
       log('[' + (site || '기본') + '] 보냄', r.status, '수락률', vals.acc + '%', '완료', vals.done, '거절', vals.rej, '취소', vals.can, '| 응답', r.text.slice(0, 120));
     }
+    if (apiSeen.size) log('배민 데이터 주소들:\n  ' + [...apiSeen].join('\n  '));
     // 쿠키가 갱신됐으면 저장해 두어 로그인 상태를 오래 유지
     if (sent) {
       await ctx.storageState({ path: statePath }); fs.chmodSync(statePath, 0o600);
