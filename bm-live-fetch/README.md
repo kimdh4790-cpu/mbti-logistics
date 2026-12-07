@@ -34,3 +34,7 @@ crontab -l | grep bm-live-fetch          # 30분 등록 확인
 - `fetch.js` 서버에서 30분마다 실행 → `POST https://donway.ai.kr/api/bm-live-push` (헤더 `X-Bm-Key` = 연결 키)
 - `login.js` PC에서 로그인 상태 저장 → 서버로 복사 → `setup-oracle.sh` 실행
 - `bm-state.json`·`config.json` 은 로그인 상태·연결 키라 저장소에 올리지 않음(.gitignore)
+
+## 거점 여러 개 (2026-12-07)
+`npm run login`(배민로그인.bat) 때 "서원A,상당A"처럼 거점 이름을 쉼표로 넣으면, 서버가 30분마다 오른쪽 위 `협력사 변경`으로 거점을 바꿔 가며 각각 읽어 보냅니다.
+DONWAY 실시간 현황 카드와 기사 앱에 거점 버튼이 생겨 따로 봅니다. 거점 이름을 바꾸려면 서버의 `~/bm-live-fetch/config.json`의 `sites` 수정(또는 PC의 config.json에서 sites 줄을 지우고 배민로그인.bat 다시 실행).

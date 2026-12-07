@@ -16308,7 +16308,7 @@ function _dwRenderDriverDash(s){
 
     if(tab==='live'){
       // 배민 실시간 운영현황 — 메뉴 따로 (사용자 2026-11-24). 대리점이 캡처를 올리고 고친 값만 보임
-      html+='<div id="dw-bl">'+((window._blV||{})['dw-bl']?_blBoard('dw-bl'):_blDrvEmpty())+'</div>';
+      html+='<div id="dw-bl">'+(window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):_blDrvEmpty())+'</div>';
     } else if(tab==='main'&&_cpDriverOnly(s)){
       html+=_cpDriverWeekCard(s.cpDays); // 쿠팡이츠만 하는 기사 (2026-12-06)
     } else if(tab==='main'){
@@ -17966,6 +17966,17 @@ function _blBoard(id){
   } else h+=slots;
   return h+'</div>';
 }
+// 거점 탭 (2026-12-07): 자동 수집이 거점별(siteVals {거점:{v,at}})로 들어오면 거점 버튼으로 골라 봄
+function _blSitesHtml(box,sites){
+  var names=Object.keys(sites||{}).filter(function(n){return sites[n]&&sites[n].v&&sites[n].v.slots;});if(!names.length)return '';
+  var C=window._blSiteCur||(window._blSiteCur={}),cur=names.indexOf(C[box])>=0?C[box]:names[0];C[box]=cur;(window._blSiteMap||(window._blSiteMap={}))[box]=sites;
+  var bid=box+'-b';(window._blV||(window._blV={}))[bid]=sites[cur].v;
+  return '<div role="tablist" style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">'+names.map(function(n){var on=n===cur;
+    return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_blSitePick(\''+box+'\',\''+esc(n).replace(/'/g,'')+'\')" style="min-height:44px;padding:0 16px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer">'+esc(n)+'</button>';}).join('')+'</div>'
+    +'<div id="'+bid+'">'+_blBoard(bid)+'</div>';
+}
+window._blSitePick=function(box,n){(window._blSiteCur||(window._blSiteCur={}))[box]=n;var el=document.getElementById(box);if(el)el.innerHTML=_blSitesHtml(box,(window._blSiteMap||{})[box]);};
+function _blSitesOf(raw){var s=raw;if(typeof s==='string'){try{s=JSON.parse(s);}catch(e){s=null;}}return s&&typeof s==='object'&&Object.keys(s).length?s:null;}
 window._blGo=function(id,tab,slot){var S=(window._blSt||(window._blSt={}))[id]||(window._blSt[id]={});S.tab=tab;S.slot=slot==null?-1:slot;var el=document.getElementById(id);if(el)el.innerHTML=_blBoard(id);};
 
 // ── 대리점 화면: 캡처 올리기 → 인식값 수정 → 저장하고 기사에게 공유 (delivery_sessions/{did}_bmlive)
@@ -17991,6 +18002,8 @@ function _blAdminRender(){
     +(v?'<button class="bs-btn ghost" type="button" onclick="_blSave()">저장하고 기사에게 공유</button>':'')+'</div>'
     +'<div id="bl-st" class="bs-st">'+(A.dirty?'<span style="color:#92400e;font-weight:700">고친 값이 아직 기사에게 공유되지 않았어요.</span> ':'')+sh+'</div>'
     +_blAutoHtml(d);
+  var sites=_blSitesOf(d.siteVals);
+  if(sites)h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">거점별 자동 수집 (기사 앱에도 거점 버튼으로 보여요)</div><div id="bl-sites">'+_blSitesHtml('bl-sites',sites)+'</div>';
   if(v){
     var O=A.ocr||{},os=O.slots||[];
     var inp=function(path,val,ov,attr){var ed=ov!==undefined&&String(ov==null?'':ov)!==String(val==null?'':val);
@@ -18108,7 +18121,8 @@ function _blDrvFetch(did){
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/bm-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
       if(!res||!res.ok)return;var v=res.data;(window._blV||(window._blV={}))['dw-bl']=v&&v.slots?v:null;
-      var el=document.getElementById('dw-bl');if(el)el.innerHTML=window._blV['dw-bl']?_blBoard('dw-bl'):_blDrvEmpty();
+      window._blDrvSites=_blSitesOf(res.sites);
+      var el=document.getElementById('dw-bl');if(el)el.innerHTML=window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites):window._blV['dw-bl']?_blBoard('dw-bl'):_blDrvEmpty();
     }).catch(function(){});
 }
 
