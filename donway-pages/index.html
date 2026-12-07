@@ -14017,7 +14017,39 @@ function _dwCpParseWb(wb){
           }
         }
       }catch(e2){console.warn('종합 시트 파싱 실패',e2);}
+      try{_dwCpOrderDetail(wb,parsed,dailyRows?_toDateStr(dailyRows[1][1]):'');}catch(e3){console.warn('오더별 상세 파싱 실패',e3);}
       return {parsed:parsed,sheetName:sheetName,hdrRow:hdrRow,colDate:colDate,colName:colName,colOrders:colOrders,colAmount:colAmount,daily:!!dailyRows};
+}
+
+// 쿠팡이츠 '오더별 상세 내역서' 시트 → 기사·날짜별 배달 요약(od): 기사 앱 '배달정보' 탭용 (사용자 2026-12-07 '이츠정보는 배민과 달라')
+//  od = {n 건수, multi 묶음배달 건수, pk {피크타임: 건수}, sur {dist 배달거리·pick 픽업지·drop 도착지·wx 기상 할증, promo 프로모션 붙은 건수}, sec 배달소요 합(초), sn 소요시간 있는 건수, m 배달거리 합(m)}
+//  금액은 담지 않음. 하루치 리포트는 리포트 날짜(repDate)로, 주간 파일은 배정시간 날짜로 묶음
+function _dwCpOrderDetail(wb,parsed,repDate){
+  var sn=wb.SheetNames.find(function(n){return n.indexOf('오더별')>=0;});if(!sn)return;
+  var r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}),hi=-1,C={};
+  for(var i=0;i<Math.min(r.length,20)&&hi<0;i++){if(r[i].some(function(v){return String(v).trim()==='성함';})&&r[i].some(function(v){return String(v).indexOf('피크')>=0||String(v).indexOf('배달타입')>=0;}))hi=i;}
+  if(hi<0)return;
+  r[hi].forEach(function(v,ci){var t=String(v||'').replace(/\s/g,'');
+    if(t==='성함')C.nm=ci;else if(t==='배정시간')C.at=ci;else if(t.indexOf('배달소요시간')===0)C.dur=ci;else if(t==='피크타임')C.pk=ci;
+    else if(t.indexOf('배달거리(')===0)C.m=ci;else if(t==='배달타입')C.ty=ci;else if(t==='배달거리할증')C.dist=ci;else if(t==='픽업지할증')C.pick=ci;
+    else if(t==='도착지할증')C.drop=ci;else if(t==='기상할증')C.wx=ci;else if(t.indexOf('기타프로모션')===0)(C.promo=C.promo||[]).push(ci);});
+  if(C.nm==null)return;
+  function dstr(v){if(typeof v==='number'&&v>40000){var d=new Date(Math.round((v-25569)*86400000));return d.toISOString().slice(0,10);}return String(v||'').slice(0,10);}
+  function secs(v){if(typeof v==='number')return Math.round(v*86400);var m=String(v||'').match(/^(\d+):(\d+)(?::(\d+))?$/);return m?(+m[1])*3600+(+m[2])*60+(+(m[3]||0)):null;}
+  var by={};parsed.forEach(function(p){by[p.name]=p;});
+  for(i=hi+1;i<r.length;i++){
+    var row=r[i],nm=String(row[C.nm]||'').trim();if(!nm||!by[nm])continue;
+    var dt=repDate||(C.at!=null?dstr(row[C.at]):'');if(!/^\d{4}-\d\d-\d\d$/.test(dt))continue;
+    var p=by[nm];if(!p.days)p.days={};if(!p.days[dt])continue; // 종합/일자별에 없는 날짜는 건너뜀
+    var o=p.days[dt].od||(p.days[dt].od={n:0,multi:0,pk:{},sur:{dist:0,pick:0,drop:0,wx:0,promo:0},sec:0,sn:0,m:0});
+    o.n++;
+    if(C.ty!=null&&String(row[C.ty]).indexOf('멀티')>=0)o.multi++;
+    var pk=C.pk!=null?String(row[C.pk]||'').trim():'';if(pk)o.pk[pk]=(o.pk[pk]||0)+1;
+    ['dist','pick','drop','wx'].forEach(function(k){if(C[k]!=null&&(parseFloat(row[C[k]])||0)>0)o.sur[k]++;});
+    if((C.promo||[]).some(function(ci){return (parseFloat(row[ci])||0)>0;}))o.sur.promo++;
+    var sc=C.dur!=null?secs(row[C.dur]):null;if(sc!=null&&sc>0){o.sec+=sc;o.sn++;}
+    if(C.m!=null)o.m+=Math.round(parseFloat(row[C.m])||0);
+  }
 }
 
 function _dwDeliveryShowPreview(parsed, fileName){
@@ -14158,6 +14190,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
         Object.keys(p.days).forEach(function(dt){
           var prev=ex.dailyRecords[dt]||{};
           ex.dailyRecords[dt]={orders:p.days[dt].orders||0,amount:p.days[dt].amount||0,rejected:prev.rejected||0,cancelled:prev.cancelled||0};
+          var od=p.days[dt].od||prev.od; if(od)ex.dailyRecords[dt].od=od; // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
         });
         if(Object.keys(p.weekPay).length) ex.weekPay=Object.assign({},ex.weekPay||{},p.weekPay);
         if(Object.keys(p.weekDetail).length) ex.weekDetail=Object.assign({},ex.weekDetail||{},p.weekDetail);
@@ -16342,7 +16375,10 @@ function _dwRenderDriverDash(s){
         +'</div>';
       }
 
+    } else if(tab==='delivery'&&_cpDriverOnly(s)){
+      html+=_cpDriverDeliveryInfo(s.cpDays); // 쿠팡이츠만 하는 기사: 배민 SLA(푸드·배민스토어·비마트) 대신 이츠 항목 (사용자 2026-12-07 '이츠정보는 배민과 달라')
     } else if(tab==='delivery'){
+      html+=_cpDriverDeliveryInfo(s.cpDays); // 배민·이츠 둘 다 하는 기사: 이츠 칸을 위에 같이
       html+='<div style="background:var(--bg2);border-radius:16px;overflow:hidden">'
         +'<div onclick="var d=document.getElementById(\'dw-del-body\');d.style.display=d.style.display===\'none\'?\'block\':\'none\';this.querySelector(\'span\').textContent=d.style.display===\'none\'?\'∨\':\'∧\'" style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;cursor:pointer">'
           +'<span style="font-size:14px;font-weight:800">배달상세</span>'
@@ -18567,6 +18603,52 @@ function _cpDriverWeekCard(raw){
     +(b.latest?'<div style="font-size:11px;color:var(--text3);margin-top:8px">'+b.latest.slice(5).replace('-','.')+'('+_bmDow(b.latest)+')까지 쿠팡이츠 정산 기준</div>':'')
   +'</div>';
 }
+// 기사 화면 '배달정보' 탭 — 쿠팡이츠 (사용자 2026-12-07 '이츠정보는 배민과 달라'). 배민 SLA(푸드·배민스토어·비마트) 구분이 없으므로
+// 이츠 엑셀 '오더별 상세 내역서'(od: 단건·묶음, 피크타임, 할증·프로모션 붙은 건수, 소요시간, 거리) + 대리점이 넣은 거절·취소. 금액 없음
+var _CP_PK=[[/break/i,'아침'],[/lunch/i,'점심 피크'],[/dinner/i,'저녁 피크'],[/night|late|mid/i,'심야'],[/after|idle|non|off/i,'논피크']];
+function _cpPkLabel(k){for(var i=0;i<_CP_PK.length;i++)if(_CP_PK[i][0].test(k))return _CP_PK[i][1];return k;}
+function _cpDriverDeliveryInfo(raw){
+  var b=null;try{b=raw?JSON.parse(raw):null;}catch(e){b=null;}
+  if(!b||!b.week||!b.days||!b.days.length)return '';
+  if(_CU&&_CU.role==='driver'&&b.forAu&&b.forAu!==_CU.uid)return '';
+  var t=b.total||{},done=+t.done||0,rej=+t.rej||0,can=+t.can||0,hasCan=b.days.some(function(x){return x.can!=null;});
+  var acc=done+rej>0?Math.round(done/(done+rej)*1000)/10:null,we=b.weekEnd||_bmAddDays(b.week,6);
+  // 오더별 상세 합치기
+  var O={n:0,multi:0,pk:{},sur:{dist:0,pick:0,drop:0,wx:0,promo:0},sec:0,sn:0,m:0},hasOd=false;
+  b.days.forEach(function(x){var o=x.od;if(!o)return;hasOd=true;O.n+=+o.n||0;O.multi+=+o.multi||0;O.sec+=+o.sec||0;O.sn+=+o.sn||0;O.m+=+o.m||0;
+    Object.keys(o.pk||{}).forEach(function(k){var l=_cpPkLabel(k);O.pk[l]=(O.pk[l]||0)+(+o.pk[k]||0);});
+    Object.keys(O.sur).forEach(function(k){O.sur[k]+=+((o.sur||{})[k])||0;});});
+  var head=function(l,v,c){return '<div style="display:flex;justify-content:space-between;margin:14px 0 6px"><span style="font-size:14px;font-weight:800">'+l+'</span><span style="font-size:14px;font-weight:800'+(c?';color:'+c:'')+'">'+v+'</span></div>';};
+  var sub=function(l,v){return '<div style="display:flex;justify-content:space-between;padding:4px 0"><span style="font-size:13px;color:var(--text3)">'+l+'</span><span style="font-size:13px;font-weight:700">'+v+'</span></div>';};
+  var sep='<div style="border-top:1px solid var(--border);margin-top:10px"></div>';
+  var h='<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:15px;font-weight:900">쿠팡이츠 배달상세</span>'
+      +'<span style="font-size:11px;color:var(--text3)">'+b.week.slice(5).replace('-','.')+'('+_bmDow(b.week)+') ~ '+we.slice(5).replace('-','.')+'('+_bmDow(we)+')</span></div>';
+  // 배달완료
+  h+=head('배달완료','총 '+done.toLocaleString()+'건');
+  if(hasOd){h+=sub('단건',(O.n-O.multi)+'건')+sub('묶음배달',O.multi+'건');}
+  // 시간대
+  var ORD=['아침','점심 피크','논피크','저녁 피크','심야'],pks=Object.keys(O.pk).sort(function(a,c){var x=ORD.indexOf(a),y=ORD.indexOf(c);return (x<0?9:x)-(y<0?9:y);});
+  if(pks.length){h+=sep+head('시간대별','');pks.forEach(function(k){h+=sub(esc(k),O.pk[k]+'건');});}
+  // 할증·프로모션
+  if(hasOd){var SL=[['dist','배달거리 할증'],['pick','픽업지 할증'],['drop','도착지 할증'],['wx','기상 할증'],['promo','프로모션']].filter(function(x){return O.sur[x[0]]>0;});
+    if(SL.length){h+=sep+head('할증·프로모션 붙은 건','');SL.forEach(function(x){h+=sub(x[1],O.sur[x[0]]+'건');});}
+    h+=sep+head('배달 기록','');
+    if(O.sn)h+=sub('평균 배달시간',Math.round(O.sec/O.sn/60)+'분');
+    if(O.n&&O.m)h+=sub('평균 배달거리',(O.m/O.n/1000).toFixed(1)+'km')+sub('총 배달거리',(O.m/1000).toFixed(1)+'km');}
+  // 거절·취소·수락률
+  h+=sep+head('수락률',acc==null?'-':acc+'%',acc==null?'':_accCol(acc,'cpe'))+sub('거절',rej+'건')+(hasCan?sub('배차취소',can+'건'):'');
+  // 날짜별
+  var byD={};b.days.forEach(function(x){byD[x.date]=x;});
+  var th='padding:6px 4px;font-size:11px;color:var(--text3);font-weight:600;text-align:right',td='padding:7px 4px;font-size:13px;text-align:right;border-top:1px solid var(--border);font-variant-numeric:tabular-nums';
+  var rows='';
+  for(var i=0;i<7;i++){var d=_bmAddDays(b.week,i),x=byD[d],dash='<td style="'+td+';color:var(--text3)">-</td>';
+    rows+='<tr><td style="'+td+';text-align:left;color:'+(x?'var(--text1)':'var(--text3)')+'">'+d.slice(5).replace('-','.')+' '+_bmDow(d)+'</td>'
+      +(x?'<td style="'+td+';font-weight:800">'+x.done+'</td><td style="'+td+(x.rej?';color:#dc2626':'')+'">'+(+x.rej||0)+'</td>'+(hasCan?'<td style="'+td+'">'+(+x.can||0)+'</td>':'')
+         :dash+dash+(hasCan?dash:''))+'</tr>';}
+  h+=sep+'<table style="width:100%;border-collapse:collapse;margin-top:8px"><thead><tr><th style="'+th+';text-align:left">날짜</th><th style="'+th+'">완료</th><th style="'+th+'">거절</th>'+(hasCan?'<th style="'+th+'">취소</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table>';
+  h+='<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">쿠팡이츠 정산 엑셀(오더별 상세) 기준이에요. 거절·취소는 대리점이 넣은 값, 수락률 = 완료 ÷ (완료 + 거절).'+(b.latest?' '+b.latest.slice(5).replace('-','.')+'('+_bmDow(b.latest)+')까지.':'')+'</div>';
+  return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px">'+h+'</div>';
+}
 // 쿠팡이츠 현황만 있고 배민 현황이 없는 기사: 메인 탭에 배민 칸(시간대·SLA) 대신 쿠팡이츠 카드만
 function _cpDriverOnly(s){
   if(!s||s.bmDays||!_cpDriverWeekCard(s.cpDays))return false;
@@ -19047,7 +19129,7 @@ function _daCpLoad(did){
       var r=by[nm]||(by[nm]={name:nm,days:{}});
       Object.keys(d.dailyRecords||{}).forEach(function(dt){
         var v=d.dailyRecords[dt]||{};
-        r.days[dt]={done:Math.round(+v.orders||0),rej:Math.round(+v.rejected||0),can:Math.round(+v.cancelled||0)};
+        r.days[dt]={done:Math.round(+v.orders||0),rej:Math.round(+v.rejected||0),can:Math.round(+v.cancelled||0),od:v.od||null};
         var k=_dwEatsWeekKey(dt,ws);if(k)wk[k]=1;
       });
     });});
@@ -19060,8 +19142,8 @@ function _daCpLoad(did){
 }
 // 기사 1명의 한 주 요약 (기사 앱으로 보내는 모양)
 function _daCpWeekOf(r,week){
-  var days=[],t={done:0,rej:0};
-  for(var i=0;i<7;i++){var d=_bmAddDays(week,i),x=r.days[d];if(!x)continue;days.push({date:d,done:x.done,rej:x.rej});t.done+=x.done;t.rej+=x.rej;}
+  var days=[],t={done:0,rej:0,can:0};
+  for(var i=0;i<7;i++){var d=_bmAddDays(week,i),x=r.days[d];if(!x)continue;days.push(Object.assign({date:d,done:x.done,rej:x.rej,can:+x.can||0},x.od?{od:x.od}:{}));t.done+=x.done;t.rej+=x.rej;t.can+=(+x.can||0);}
   return {week:week,weekEnd:_bmAddDays(week,6),latest:days.length?days[days.length-1].date:'',total:t,days:days};
 }
 // 거점 분리 (사용자 2026-12-07 '거점 분리도 했지?'): 기사 관리의 거점(drivers.camp)으로 이츠 주간 표·알림·월 누적을 나눔. 이름으로 연결 안 된 라이더는 '거점 미지정'
