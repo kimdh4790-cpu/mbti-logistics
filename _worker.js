@@ -291,7 +291,7 @@ async function _bmLiveSend(tok, did, siteN, siteValsStr, siteRidersStr, valsStr,
   }
   let sent = 0;
   for (const m of msgs) {
-    const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:m.t,notification:{title:m.title,body:m.body},data:{type:'bm_live',company:co},android:{priority:'high',notification:{tag:m.tag}},webpush:{notification:{icon:'/donway-icon-192.png',tag:m.tag,renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:m.t,notification:{title:m.title,body:m.body},data:{type:'bm_live',company:co},android:{priority:'high',notification:{tag:m.tag}},webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:m.tag,renotify:true,silent:false,vibrate:[300,100,300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
     if (r.ok) sent++;
   }
   return sent;
