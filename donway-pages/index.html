@@ -17309,7 +17309,7 @@ function _bsRender(){
   // 기사별 정산서
   var dv=!!window._bsDrvView;
   h+='<div data-s="stmt" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"><div class="bs-h">기사별 정산서</div><div class="bs-seg" role="group" aria-label="보기"><button type="button" class="'+(dv?'':'on')+'" onclick="window._bsDrvView=false;_bsRender()">관리자 보기</button><button type="button" class="'+(dv?'on':'')+'" onclick="window._bsDrvView=true;_bsRender()">기사용 보기</button></div></div>'
-    +(dv?'<div class="bs-sub" data-s="stmt">기사 화면에 나가는 항목만 보여요 (초과분 메꿈, 어디서 어디로 메꿨는지, 날짜별 내역은 숨겨요. 공제는 항목·%·금액 모두 보여요).</div>':'')+'<div data-s="stmt" style="display:grid;gap:10px">'+list.map(function(r){return '<details class="st"><summary><div><b>'+esc(r.name)+'</b>'+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary><div class="bs-sb">'+_bsStmtHtml(r,doc,dv)+'</div></details>';}).join('')+'</div>';
+    +(dv?'<div class="bs-sub" data-s="stmt">기사 화면에 나가는 항목만 보여요 (미만 건 부족액, 어디서 어디로 메꿨는지, 날짜별 내역은 숨기고 초과분 금액은 플러스로 보여요. 공제는 항목·%·금액 모두 보여요).</div>':'')+'<div data-s="stmt" style="display:grid;gap:10px">'+list.map(function(r){return '<details class="st"><summary><div><b>'+esc(r.name)+'</b>'+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary><div class="bs-sb">'+_bsStmtHtml(r,doc,dv)+'</div></details>';}).join('')+'</div>';
   b.innerHTML=h+'<div data-s="setup">'+_bsSettingsHtml()+'</div>';
   if(doc.sent&&doc.sent.at&&window._bsReadsWeek!==w+doc.sent.at){window._bsReadsWeek=w+doc.sent.at;
     // 화면 열 때 한 번: 최신 계산(미션 등)으로 기사 화면 갱신 후 열람 상태 불러오기
@@ -17386,6 +17386,8 @@ function _bsStmtHtml(r,doc,forDriver){
     +R('수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' (기준 '+r.accMin+'%)',r.off?'<span class="bs-badge off">보장 미적용</span>':(r.acc==null||r.flag)?'<span class="bs-badge chk">확인 필요 (일단 적용)</span>':'<span class="bs-badge on">보장 적용</span>','s');
   // 미만 건 부족액·초과분 메꿈은 대리점만 (사용자 2026-11-25 대리점 요청: 기사에겐 실제 추가 지급만)
   if(r.on&&r.hasFb&&!forDriver)h+=R(_bsW(r.rate)+'원 미만 건 부족액 ('+_bsW(r.low)+'건)',_bsW(r.gap)+'원','s')+R('초과분으로 메꿈 ('+_bsW(r.high)+'건) <span class="bs-badge na">관리자만</span>','−'+_bsW(r.over)+'원','s');
+  // 초과분 금액: 대리점은 마이너스(위), 기사용 정산서는 플러스로 표시 (사용자 2026-12-07). 계산은 그대로
+  if(r.on&&r.hasFb&&forDriver&&r.over>0)h+=R('초과분 ('+_bsW(r.high)+'건)','+'+_bsW(r.over)+'원','s');
   // 기사용 보기: 추가 지급이 마이너스면 0원으로 표시 (사용자 2026-11-20). 계산·대리점 보기는 그대로
   var _ex=forDriver?Math.max(0,r.extra):r.extra;
   if(r.on)h+='<div class="bs-extra"><span>실제 추가 지급 (최저단가 보장)</span><b>'+(_ex>=0?'+':'−')+_bsW(Math.abs(_ex))+'원</b></div>';
@@ -17631,7 +17633,7 @@ window._bsPublish=function(verbose,send){
       var cur=(res&&res.data)||{};
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
-      bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
+      bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
         tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,amt:x.amt||0,note:x.note||'',hint:x.hint||''};}),forAu:au,riderId:r.userId||''};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
