@@ -31,6 +31,38 @@ function chromiumPath() {
   return undefined; // Playwright 기본 브라우저
 }
 
+// 거점 전환 (2026-12-07): 오른쪽 위 '협력사 변경' → 목록에서 거점 이름 클릭. 화면 위쪽(제목 앞)에 거점 이름이 보이면 전환 완료
+async function headText(page) {
+  const t = await page.evaluate(() => document.body.innerText).catch(() => '');
+  const i = t.indexOf('실시간 운영 현황');
+  return i > 0 ? t.slice(0, i) : t.slice(0, 400);
+}
+async function switchSite(page, name) {
+  if ((await headText(page)).indexOf(name) >= 0) return true;
+  try {
+    await page.getByText('협력사 변경', { exact: false }).first().click({ timeout: 10000 });
+    await page.waitForTimeout(1500);
+    const opts = page.getByText(name, { exact: false });
+    const n = await opts.count();
+    let clicked = false;
+    for (let i = n - 1; i >= 0 && !clicked; i--) {
+      const o = opts.nth(i);
+      if (await o.isVisible().catch(() => false)) { await o.click({ timeout: 5000 }).then(() => { clicked = true; }).catch(() => {}); }
+    }
+    if (!clicked) return false;
+    await page.waitForTimeout(1000);
+    for (const b of ['확인', '변경', '선택']) {
+      const btn = page.getByRole('button', { name: b, exact: true });
+      if (await btn.count().catch(() => 0)) { if (await btn.first().isVisible().catch(() => false)) { await btn.first().click().catch(() => {}); break; } }
+    }
+    await page.waitForTimeout(2500);
+    await page.goto(URL_LIVE, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(() => /수락률/.test(document.body.innerText) && /\d+\s*%/.test(document.body.innerText), null, { timeout: 45000 });
+    await page.waitForTimeout(1500);
+  } catch (e) { return false; }
+  return (await headText(page)).indexOf(name) >= 0;
+}
+
 async function main() {
   const cfg = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf8'));
   const statePath = path.join(DIR, 'bm-state.json');
@@ -65,17 +97,25 @@ async function main() {
       return;
     }
 
-    const vals = parse(text);
-    if (!looksValid(vals)) {
-      log('숫자를 찾지 못함 — 배민 화면 구조가 바뀌었을 수 있음. last-page.txt 확인');
-      await page.screenshot({ path: path.join(DIR, 'last-error.png'), fullPage: true }).catch(() => {});
-      return;
+    // 거점이 여러 개면 하나씩 바꿔 가며 읽음 (config.json sites, 없으면 지금 보이는 화면 하나만)
+    const sites = Array.isArray(cfg.sites) && cfg.sites.length ? cfg.sites : [''];
+    let sent = 0;
+    for (const site of sites) {
+      if (site && !(await switchSite(page, site))) {
+        log('[' + site + '] 거점으로 바꾸지 못함 — 협력사 변경 화면이 예상과 다를 수 있음');
+        await page.screenshot({ path: path.join(DIR, 'last-error.png'), fullPage: true }).catch(() => {});
+        continue;
+      }
+      const t2 = site ? await page.evaluate(() => document.body.innerText) : text;
+      fs.writeFileSync(path.join(DIR, site ? 'last-page-' + sites.indexOf(site) + '.txt' : 'last-page.txt'), page.url() + '\n\n' + t2);
+      const vals = parse(t2);
+      if (!looksValid(vals)) { log('[' + (site || '기본') + '] 숫자를 찾지 못함 — last-page 파일 확인'); continue; }
+      const r = await post(site ? { site, vals } : { vals }, cfg.key);
+      sent++;
+      log('[' + (site || '기본') + '] 보냄', r.status, '수락률', vals.acc + '%', '완료', vals.done, '거절', vals.rej, '취소', vals.can, '| 응답', r.text.slice(0, 120));
     }
     // 쿠키가 갱신됐으면 저장해 두어 로그인 상태를 오래 유지
-    await ctx.storageState({ path: statePath });
-    fs.chmodSync(statePath, 0o600);
-    const r = await post({ vals }, cfg.key);
-    log('보냄', r.status, '수락률', vals.acc + '%', '완료', vals.done, '거절', vals.rej, '취소', vals.can, '| 응답', r.text.slice(0, 120));
+    if (sent) { await ctx.storageState({ path: statePath }); fs.chmodSync(statePath, 0o600); }
   } finally {
     await browser.close();
   }

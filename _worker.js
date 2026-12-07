@@ -7270,11 +7270,12 @@ service cloud.firestore {
           _blOk = (Array.isArray(_blRows)?_blRows:[]).some(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid);
         }
         if (!_blOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_blH});
-        const _blRes = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=sharedAt`,{headers:{'Authorization':`Bearer ${_blTok}`}});
+        const _blRes = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=sharedAt&mask.fieldPaths=siteVals`,{headers:{'Authorization':`Bearer ${_blTok}`}});
         if (!_blRes.ok) return new Response(JSON.stringify({ok:true,data:null}),{headers:_blH});
         const _blF = (await _blRes.json()).fields || {};
         let _blV = null; try { _blV = JSON.parse(_blF.vals?.stringValue||'null'); } catch(e) { _blV = null; }
-        return new Response(JSON.stringify({ok:true,data:_blV,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
+        let _blS = null; try { _blS = JSON.parse(_blF.siteVals?.stringValue||'null'); } catch(e) { _blS = null; }
+        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_blH}); }
     }
 
@@ -7292,8 +7293,9 @@ service cloud.firestore {
         if (!_bpDid || /[\/?#\s]/.test(_bpDid) || _bpDid.length>80 || !/^[0-9a-f]{40,128}$/.test(_bpSec)) return _bpErr(401,'bad key');
         const _bpTok = await getAccessToken(env);
         const _bpDoc = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bpDid}_bmlive`;
-        const _bpCur = await fetch(`${_bpDoc}?mask.fieldPaths=pushKeyHash`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
-        const _bpWant = _bpCur.ok ? ((await _bpCur.json()).fields?.pushKeyHash?.stringValue||'') : '';
+        const _bpCur = await fetch(`${_bpDoc}?mask.fieldPaths=pushKeyHash&mask.fieldPaths=siteVals`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
+        const _bpCurF = _bpCur.ok ? ((await _bpCur.json()).fields||{}) : {};
+        const _bpWant = _bpCurF.pushKeyHash?.stringValue||'';
         const _bpGot = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(_bpSec)))].map(b=>b.toString(16).padStart(2,'0')).join('');
         let _bpDiff = _bpWant.length === _bpGot.length ? 0 : 1;
         for (let i=0;i<_bpGot.length;i++) _bpDiff |= (_bpGot.charCodeAt(i) ^ (_bpWant.charCodeAt(i)||0));
@@ -7312,9 +7314,21 @@ service cloud.firestore {
           const v = {at:t(V.at,30), acc:n(V.acc), accTag:t(V.accTag,10), done:n(V.done), prog:n(V.prog), can:n(V.can), rej:n(V.rej), otDone:n(V.otDone), otRiders:n(V.otRiders),
             slots:[0,1,2,3].map(i => { const s=(Array.isArray(V.slots)&&V.slots[i])||{}; return {pct:n(s.pct), done:n(s.done), tg:n(s.tg), st:ST.includes(s.st)?s.st:''}; })};
           if (v.acc===null && v.done===null) return _bpErr(400,'empty vals');
-          const js = JSON.stringify(v);
+          // 거점이 여러 개(2026-12-07, 예: 서원A·상당A)면 siteVals {거점:{v,at}} 에 따로 쌓고, 기본 vals 는 첫 거점 값
+          const _bpSite = t(_bpB.site, 20).trim();
+          let js = JSON.stringify(v), _bpSites = null;
+          if (_bpSite) {
+            try { _bpSites = JSON.parse(_bpCurF.siteVals?.stringValue||'{}') || {}; } catch(e) { _bpSites = {}; }
+            if (typeof _bpSites !== 'object' || Array.isArray(_bpSites)) _bpSites = {};
+            _bpSites[_bpSite] = {v, at:_bpNow};
+            const _bpNames = Object.keys(_bpSites).slice(0,10), _bpKeep = {};
+            _bpNames.forEach(k => { _bpKeep[k] = _bpSites[k]; });
+            _bpSites = _bpKeep;
+            js = JSON.stringify((_bpSites[_bpNames[0]]||{}).v || v);
+          }
           _bpF = {vals:{stringValue:js}, draft:{stringValue:js}, ocr:{stringValue:js}, img:{stringValue:''}, sharedAt:{stringValue:_bpNow}, updatedAt:{stringValue:_bpNow},
             autoAt:{stringValue:_bpNow}, needLogin:{booleanValue:false}, autoErr:{stringValue:''}};
+          if (_bpSites) _bpF.siteVals = {stringValue:JSON.stringify(_bpSites)};
         }
         const _bpMask = Object.keys(_bpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
         const _bpW = await fetch(`${_bpDoc}?${_bpMask}&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_bpF})});

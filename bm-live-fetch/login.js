@@ -36,6 +36,10 @@ async function main() {
     if (!/^[\w.-]+@[\w.-]+$/.test(cfg.oracle)) throw new Error('주소 모양이 아니에요 (opc@숫자주소)');
   }
 
+  if (!Array.isArray(cfg.sites)) {
+    const a = await ask('거점이 여러 개면 이름을 쉼표로 입력 (예: 서원A,상당A). 하나뿐이면 그냥 Enter: ');
+    cfg.sites = a.split(',').map(x => x.trim()).filter(Boolean).slice(0, 10);
+  }
   const { chromium } = require('playwright');
   let browser;
   try { browser = await chromium.launch({ headless: false, channel: 'chrome' }); }
