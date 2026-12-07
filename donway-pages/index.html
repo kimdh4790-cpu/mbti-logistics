@@ -18101,7 +18101,8 @@ function _blBotHtml(box,site,e){
   var bars=D.slots.map(function(s,i){var w=Math.max(0,Math.min(100,s.p||0)),ok=(s.p||0)>=100,idx=_BL_BOTN.indexOf(s.n),live=idx>=0&&nowH>=HR[idx][0]&&nowH<HR[idx][1];
     return '<div style="display:grid;gap:4px"><div style="display:flex;justify-content:space-between;align-items:center;font-size:14px"><span style="font-weight:700;display:flex;align-items:center;gap:6px">'+s.n+(live?'<span class="blb-live" aria-label="지금 시간대"></span>':'')+'</span><span style="font-variant-numeric:tabular-nums">'+cu(s.done)+' / '+f(s.tg)+'</span></div>'
       +'<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;position:relative"><div class="blb-bar'+(ok?' ok':'')+'" style="width:'+w+'%;animation-delay:'+(0.25+i*0.15)+'s"></div></div><b style="min-width:56px;text-align:right;font-size:14px;color:'+(ok?'#c9a84c':'#fff')+'">'+(s.p==null?'-':cu(s.p,0,'%'))+'</b></div></div>';}).join('');
-  var save=box!=='dw-bl'?'<button type="button" onclick="_blBotSave(\''+box+'\')" style="min-height:44px;padding:0 14px;border-radius:10px;border:1px solid rgba(201,168,76,.6);background:transparent;color:#c9a84c;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">이미지로 저장·공유</button>':'';
+  var bst='min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(201,168,76,.6);background:transparent;color:#c9a84c;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit';
+  var save=box!=='dw-bl'?'<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" onclick="_blBotSave(\''+box+'\')" style="'+bst+'">이미지 공유</button><button type="button" onclick="_blSendNow({site:(window._blBotD[\''+box+'\']||{}).site})" style="'+bst+'">이 거점 알림 보내기</button></div>':'';
   (window._blBotD||(window._blBotD={}))[box]=D;
   var C=2*Math.PI*44,acc=D.acc==null?0:Math.max(0,Math.min(100,+D.acc)),off=C*(1-acc/100),low=D.acc!=null&&D.acc<80;
   var ring='<div style="position:relative;width:112px;height:112px;flex:none"><svg viewBox="0 0 100 100" width="112" height="112" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
@@ -18121,6 +18122,52 @@ function _blBotHtml(box,site,e){
     +bars
     +'<div style="font-size:12px;color:rgba(255,255,255,.5)">배달의민족 · 완료는 시간외(09시 이전) 포함 · 30분마다 자동 수집'+(D.at?' · 마지막 '+_blHm(D.at):'')+'</div></div>';
 }
+// 대리점 수동 보내기 (사용자 2026-12-07 '자동은 그대로, 관리자가 수동으로도'): o = {} 전체 / {site} 한 거점 / {uid,name} 기사 한 명
+window._blSendNow=function(o){
+  o=o||{};var who=o.uid?(o.name||'이 기사')+'에게':o.site?o.site+' 기사들에게':'전체 기사에게';
+  if(!confirm(who+' 지금 실시간 현황 알림을 보낼까요?'))return;
+  if(!window._auth||!_auth.currentUser){toast('로그인이 필요해요');return;}
+  toast('알림 보내는 중...');
+  _auth.currentUser.getIdToken().then(function(tok){
+    return fetch('/api/bm-live-send',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({dealerId:window._bsDid,site:o.site||'',uid:o.uid||''})}).then(function(r){return r.json();});
+  }).then(function(j){
+    if(!j||!j.ok){toast('보내지 못했어요'+(j&&j.error?': '+j.error:''));return;}
+    toast(j.pushed?j.pushed+'명에게 보냈어요':'받을 수 있는 기사가 없어요 (앱 가입·알림 허용한 기사만 받아요)');
+  }).catch(function(){toast('보내지 못했어요. 잠시 뒤 다시 해 주세요');});
+};
+// 이미지 공유 공통: 휴대폰은 공유 창(카톡 등), PC는 PNG 저장
+function _blShareCanvas(c,name,title){
+  c.toBlob(function(b){if(!b){toast('이미지를 만들지 못했어요');return;}
+    var file=typeof File==='function'?new File([b],name,{type:'image/png'}):null;
+    if(file&&navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:title}).catch(function(){});return;}
+    var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);toast('이미지를 저장했어요');
+  },'image/png');
+}
+// 전체 거점을 한 장으로 (거점 카드 그림을 위아래로 붙임)
+window._blAllSave=function(){
+  var S=window._blAllSites||{},names=Object.keys(S).filter(function(n){return S[n]&&S[n].v;});if(!names.length){toast('아직 수집된 거점이 없어요');return;}
+  var cs=names.map(function(n){return _blBotCanvas(_blBotData(n,S[n]));}),gap=16,W=cs[0].width,H=cs.reduce(function(a,c){return a+c.height;},0)+gap*(cs.length-1);
+  var c=document.createElement('canvas');c.width=W;c.height=H;var g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,W,H);
+  var y=0;cs.forEach(function(x){g.drawImage(x,0,y);y+=x.height+gap;});
+  _blShareCanvas(c,'전체거점_현황.png','전체 거점 현황');
+};
+// 기사 한 명 오늘 현황 이미지 (대리점 기사별 표의 '이미지')
+window._blRdShare=function(i){
+  var R=window._blRidersData||{},S=window._blRdSt||{},site=S.site,e=R[site]||{},o=(e.list||[])[i];if(!o)return;
+  var W=720,H=430,c=document.createElement('canvas');c.width=W;c.height=H;var g=c.getContext('2d'),pad=40;
+  var F=function(sz,b){g.font=(b?'800 ':'500 ')+sz+'px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';};
+  g.fillStyle='#08101f';g.fillRect(0,0,W,H);
+  g.fillStyle='#fff';F(34,1);g.fillText(o.n,pad,pad+30);g.fillStyle='rgba(255,255,255,.6)';F(22);g.fillText((site&&site!=='기본'?site+' · ':'')+'배민 오늘 현황'+(e.at?' · '+_blHm(e.at):''),pad,pad+66);
+  g.fillStyle='rgba(255,255,255,.15)';g.fillRect(pad,pad+90,W-pad*2,2);
+  var acc=o.acc==null?null:+o.acc,low=acc!=null&&acc<80,cx=pad+90,cy=pad+210,r=80;
+  g.lineWidth=16;g.strokeStyle='rgba(255,255,255,.12)';g.beginPath();g.arc(cx,cy,r,0,Math.PI*2);g.stroke();
+  if(acc!=null){g.strokeStyle=low?'#e5484d':'#c9a84c';g.lineCap='round';g.beginPath();g.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.max(0,Math.min(100,acc))/100);g.stroke();}
+  g.textAlign='center';g.fillStyle=low?'#ff8a8d':'#c9a84c';F(36,1);g.fillText(acc==null?'-':acc+'%',cx,cy+10);g.fillStyle='rgba(255,255,255,.6)';F(20);g.fillText('수락률',cx,cy+40);g.textAlign='left';
+  var x0=pad+220,kv=[['완료',o.done],['거절',o.rej],['취소',o.can],['상태',o.st||'-']];
+  kv.forEach(function(k,j){var x=x0+(j%2)*210,y=pad+165+Math.floor(j/2)*100;g.fillStyle='rgba(255,255,255,.6)';F(22);g.fillText(k[0],x,y);g.fillStyle='#fff';F(36,1);g.fillText(k[1]==null?'-':String(k[1])+(j<3?'건':''),x,y+44);});
+  g.fillStyle='rgba(255,255,255,.45)';F(20);g.fillText('DONWAY · 수락률 = 완료 ÷ (완료 + 거절)',pad,H-30);
+  _blShareCanvas(c,o.n+'_현황.png',o.n+' 오늘 현황');
+};
 // 숫자 카운트업(0 → 값, 0.9초). 한 번 센 칸은 다시 안 셈
 function _blBotAnim(){
   var els=document.querySelectorAll('[data-cu]:not([data-cud])');if(!els.length)return;
@@ -18151,12 +18198,7 @@ function _blBotCanvas(D){
   return c;
 }
 window._blBotSave=function(box){
-  var D=(window._blBotD||{})[box];if(!D)return;var c=_blBotCanvas(D),name=(D.site||'거점')+'_현황.png';
-  c.toBlob(function(b){if(!b){toast('이미지를 만들지 못했어요');return;}
-    var file=typeof File==='function'?new File([b],name,{type:'image/png'}):null;
-    if(file&&navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:D.site+' 현황'}).catch(function(){});return;}
-    var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);toast('이미지를 저장했어요');
-  },'image/png');
+  var D=(window._blBotD||{})[box];if(!D)return;_blShareCanvas(_blBotCanvas(D),(D.site||'거점')+'_현황.png',D.site+' 현황');
 };
 window._blSitePick=function(box,n){(window._blSiteCur||(window._blSiteCur={}))[box]=n;var el=document.getElementById(box);if(el)el.innerHTML=box==='dw-bl'?_blDrvInner():_blSitesHtml(box,(window._blSiteMap||{})[box]);};
 // 기사별 오늘 현황 (2026-12-07): 자동 수집이 '라이더 운행 현황' 표를 거점별로 보냄 (siteRiders {거점:{at,list:[{n,st,done,rej,can,acc,id,u}]}})
@@ -18174,11 +18216,12 @@ function _blRidersHtml(){
     return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+(o.id?'<div style="font-size:11px;color:var(--text3);font-weight:400">'+esc(o.id)+'</div>':'')+'</td>'
       +'<td><span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;'+(on?'background:rgba(22,163,74,.12);color:#15803d':'background:var(--bg2);color:var(--text3)')+'">'+f(o.st||'-')+'</span></td>'
       +'<td>'+f(o.done)+'</td><td>'+f(o.rej)+'</td><td>'+f(o.can)+'</td><td>'+(o.acc==null?'-':f(o.acc)+'%')+'</td>'
-      +'<td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
+      +'<td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td>'
+      +'<td style="white-space:nowrap"><button type="button" class="bl-rb" onclick="_blRdShare('+L.indexOf(o)+')">이미지</button>'+(o.u?'<button type="button" class="bl-rb" onclick="_blSendNow({uid:\''+esc(o.u).replace(/'/g,'')+'\',name:\''+esc(o.n).replace(/'/g,'')+'\'})">알림</button>':'')+'</td></tr>';}).join('');
   var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg?'':'disabled')+' onclick="_blRdGo(null,'+(S.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(S.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg<pages-1?'':'disabled')+' onclick="_blRdGo(null,'+(S.pg+1)+')">다음</button></div>':'';
   return tabs+'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+(R[S.site].at?_blHm(R[S.site].at)+' 기준 · ':'')+L.length+'명 · DONWAY 기사 연결 '+linked+'명'+(linked<L.length?' (미연결은 기사 가입 때 배민 아이디나 같은 이름·휴대폰번호로 연결돼요)':'')+'</div>'
-    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums" class="bl-rt"><thead><tr><th style="text-align:left">이름</th><th>상태</th><th>완료</th><th>거절</th><th>취소</th><th>수락률</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav
-    +'<style>.bl-rt th,.bl-rt td{padding:8px 6px;border-bottom:1px solid var(--border);white-space:nowrap}.bl-rt th{font-size:12px;color:var(--text3);font-weight:600}</style>';
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums" class="bl-rt"><thead><tr><th style="text-align:left">이름</th><th>상태</th><th>완료</th><th>거절</th><th>취소</th><th>수락률</th><th>연결</th><th>공유</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav
+    +'<style>.bl-rt th,.bl-rt td{padding:8px 6px;border-bottom:1px solid var(--border);white-space:nowrap}.bl-rt th{font-size:12px;color:var(--text3);font-weight:600}.bl-rb{min-height:36px;min-width:44px;padding:0 8px;margin:0 2px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}</style>';
 }
 window._blRdGo=function(site,pg){var S=window._blRdSt||(window._blRdSt={});if(site!=null)S.site=site;S.pg=Math.max(0,pg|0);var el=document.getElementById('bl-riders');if(el)el.innerHTML=_blRidersHtml();};
 // 기사 앱: 본인 줄(/api/bm-live 의 mine — 서버가 연결된 기사 본인 것만 줌)
@@ -18222,7 +18265,10 @@ function _blAdminRender(){
     +'<div id="bl-st" class="bs-st">'+(A.dirty?'<span style="color:#92400e;font-weight:700">고친 값이 아직 기사에게 공유되지 않았어요.</span> ':'')+sh+'</div>'
     +_blAutoHtml(d);
   var sites=_blSitesOf(d.siteVals);
-  if(sites)h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">거점별 자동 수집 (기사 앱에도 거점 버튼으로 보여요)</div><div id="bl-sites">'+_blSitesHtml('bl-sites',sites)+'</div>';
+  if(sites){window._blAllSites=sites;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">거점별 자동 수집 (기사 앱에도 거점 버튼으로 보여요)</div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="bs-btn" onclick="_blSendNow({})">전체 기사에게 지금 알림 보내기</button><button type="button" class="bs-btn ghost" onclick="_blAllSave()">전체 거점 이미지 공유</button></div>'
+    +'<div class="bs-sub" style="margin-top:-4px">30분 자동 알림은 그대로 가요. 버튼은 지금 한 번 더 보내는 거예요.</div>'
+    +'<div id="bl-sites">'+_blSitesHtml('bl-sites',sites)+'</div>';}
   var riders=_blSitesOf(d.siteRiders);
   if(riders){window._blRidersData=riders;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">기사별 오늘 현황 (기사에게는 본인 줄만 보여요)</div><div id="bl-riders">'+_blRidersHtml()+'</div>';}
   if(v){
@@ -18250,15 +18296,16 @@ function _blAdminRender(){
 function _blHm(iso){var t=new Date(iso);if(isNaN(t))return '';return (t.getMonth()+1)+'.'+t.getDate()+' '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');}
 function _blAutoHtml(d){
   d=d||{};var A=window._blA||{},h='<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0;display:grid;gap:6px">'
-    +'<div style="font-weight:700;font-size:13px">자동 수집 (오라클 서버, 30분마다)</div>';
+    +'<div style="font-weight:700;font-size:13px">자동 수집 (30분마다)</div>'
+    +'<div class="bs-sub" style="margin:0">배민이 해외 서버 접속을 막아서, 지금은 한국 PC에서 <b>배민수집시험.bat</b>를 실행할 때 들어와요. 컴퓨터를 꺼 둬도 도는 상시 수집은 준비 중이에요.</div>';
   if(d.needLogin){
     h+='<div style="background:rgba(220,38,38,.1);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.5">배민 로그인이 풀려서 자동 수집이 멈췄어요'+(d.needLoginAt?' ('+_blHm(d.needLoginAt)+')':'')+'.<br><span style="font-weight:400">PC에서 bm-live-fetch 폴더의 <b>npm run login</b>을 다시 실행해 배민에 로그인(인증번호 포함)해 주세요.</span></div>';
   }
   if(d.autoAt){
     var old=Date.now()-new Date(d.autoAt).getTime()>90*60000;
-    h+='<div class="bs-sub" style="margin:0">마지막 자동 수집: <b>'+_blHm(d.autoAt)+'</b>'+(old&&!d.needLogin?' <span style="color:#92400e;font-weight:700">· 1시간 반 넘게 안 들어왔어요 (오라클 서버 확인 필요)</span>':'')+'</div>';
+    h+='<div class="bs-sub" style="margin:0">마지막 자동 수집: <b>'+_blHm(d.autoAt)+'</b>'+(old&&!d.needLogin?' <span style="color:#92400e;font-weight:700">· 1시간 반 넘게 안 들어왔어요 (수집 PC·서버 확인 필요)</span>':'')+'</div>';
   }else if(d.pushKeyHash){
-    h+='<div class="bs-sub" style="margin:0">연결 키는 만들어졌어요. 오라클 서버 설치가 끝나면 여기에 마지막 수집 시각이 떠요.</div>';
+    h+='<div class="bs-sub" style="margin:0">연결 키는 만들어졌어요. 수집 프로그램을 실행하면 여기에 마지막 수집 시각이 떠요.</div>';
   }else{
     h+='<div class="bs-sub" style="margin:0">아직 연결 안 됨. 아래 버튼으로 연결 키를 만들어 PC의 배민 로그인 도구에 붙여넣으면 30분마다 자동으로 들어와요. 들어온 값은 바로 기사에게 공유돼요.</div>';
   }
