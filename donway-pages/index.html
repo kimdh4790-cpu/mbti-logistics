@@ -28208,7 +28208,8 @@ document.addEventListener('touchstart',function(){
   }
 },{once:false,passive:true});
 
-function _speakDonway(type, body){
+// 사용자 2026-12-07 '알림 소리는 각 회사 이름으로': '돈웨이!' 대신 회사(대리점) 이름을 먼저 읽음. 회사 이름 없으면 예전처럼 '돈웨이!'
+function _speakDonway(type, body, company, title){
   if(!('speechSynthesis' in window)) return;
   try{
     window.speechSynthesis.cancel();
@@ -28219,9 +28220,12 @@ function _speakDonway(type, body){
       'settlement':'정산'
     }[type] || '알림';
     // 공지 내용이 있으면 내용까지 읽어줌
+    var co = String(company || (window._CU && _CU.companyName) || '돈웨이').replace(/[\[\]<>]/g,'').trim() || '돈웨이';
+    // 배민 실시간 현황은 본문이 길어서 제목만 읽음 (예: 'OO물류! 서원A 현황')
+    if(type === 'bm_live' && title) body = String(title).replace(/^\[[^\]]*\]\s*/,'').replace(/ · \d+월 \d+일 \d{2}:\d{2}$/,'') + ' 알림이 왔어요.';
     var speakText = body
-      ? '돈웨이! ' + body
-      : '돈웨이! ' + typeText + '가 도착했습니다.';
+      ? co + '! ' + body
+      : co + '! ' + typeText + '가 도착했습니다.';
     var msg = new SpeechSynthesisUtterance(speakText);
     msg.lang = 'ko-KR';
     msg.rate = 0.75;   // 느리게
@@ -28267,7 +28271,7 @@ function _initFCMReceiver(){
         },250);
       }catch(e){}
       // TTS 음성 알림
-      setTimeout(function(){_speakDonway(type, body);},500);
+      setTimeout(function(){_speakDonway(type, body, data.company, title);},500);
       // 소리 + 배너 + 브라우저 알림
       _showJoinBanner(title, body, type);
       if(Notification.permission==='granted'){
