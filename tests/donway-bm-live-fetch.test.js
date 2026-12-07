@@ -28,3 +28,40 @@ test('숫자와 단위가 한 줄에 붙어 있어도 읽음', () => {
 test('로그인 화면 글자면 값 없음', () => {
   assert.ok(!looksValid(parse('로그인\n아이디\n비밀번호')));
 });
+
+// 기사별 '라이더 운행 현황' 표 → 값 (2026-12-07)
+test('parseRiderTable: 묶음 머리글(합계)에서 완료·거절·취소·수락률', () => {
+  const { parseRiderTable, enrichRiders } = require('../bm-live-fetch/parse.js');
+  const g = ['푸드', '비마트', '스토어', '합계'];
+  const cols = ['이름', '운행상태', ...g.map(x => 'SLA 배달완료 ' + x), ...g.map(x => 'SLA 거절 ' + x), ...g.map(x => 'SLA 취소 ' + x), ''];
+  const rows = [
+    ['김문석', '운행종료', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', ''],
+    ['김민준', '운행중', '9', '0', '0', '9', '1', '0', '0', '1', '0', '0', '0', '0', ''],
+    ['박진수', '운행중', '4', '3', '0', '7', '0', '0', '0', '0', '1', '0', '0', '1', ''],
+  ];
+  const r = parseRiderTable({ cols, rows });
+  assert.deepStrictEqual(r.map(o => [o.n, o.st, o.done, o.rej, o.can, o.acc]), [
+    ['김문석', '운행종료', 0, 0, 0, null], ['김민준', '운행중', 9, 1, 0, 90], ['박진수', '운행중', 7, 0, 1, 100]]);
+  enrichRiders(r, { content: [{ riderName: '김민준', riderLoginId: 'kmj99', phoneNumber: '010-1234-5678', riderNo: 12345 }] });
+  assert.strictEqual(r[1].id, 'kmj99');
+  assert.strictEqual(r[1].ph, '01012345678');
+  assert.strictEqual(r[0].id, undefined);
+});
+
+// DONWAY 화면: 대리점 기사별 표(10명씩) · 기사 본인 카드
+test('화면: 대리점 기사별 표와 기사 본인 카드', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+  const i = src.indexOf("// 기사별 오늘 현황 (2026-12-07)"), j = src.indexOf('function _blSitesOf(raw)', i);
+  const window = {};
+  const ui = new Function('window', 'esc', '_blHm', '_blSitesHtml', '_blBoard', '_blDrvEmpty', 'document',
+    src.slice(i, j) + '\nreturn {_blRidersHtml,_blMineHtml,_blDrvInner};')(window, s => String(s).replace(/</g, '&lt;'), () => '12.7 12:30', () => 'SITES', () => 'BOARD', () => 'EMPTY', {});
+  window._blRidersData = { 서원A: { at: 'x', list: Array.from({ length: 12 }, (_, k) => ({ n: '기사' + k, st: k % 2 ? '운행중' : '운행종료', done: k, rej: 1, can: 0, acc: 50, u: k < 3 ? 'U' + k : undefined })) }, 상당A: { at: 'x', list: [{ n: '<b>', done: 1 }] } };
+  const h = ui._blRidersHtml();
+  assert.ok(h.includes('12명') && h.includes('연결 3명') && h.includes('1 / 2'));
+  assert.ok(h.includes('기사9') && !h.includes('기사10'));
+  window._blRdGo = null;
+  const m = ui._blMineHtml([{ site: '서원A', at: 'x', r: { n: '김민준', st: '운행중', done: 9, rej: 1, can: 0, acc: 90 } }]);
+  assert.ok(m.includes('내 오늘 현황 · 서원A') && m.includes('90%'));
+  window._blDrvMine = []; window._blDrvSites = null;
+  assert.strictEqual(ui._blDrvInner(), 'EMPTY');
+});
