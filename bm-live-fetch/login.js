@@ -11,7 +11,8 @@ const DIR = __dirname;
 const URL_LIVE = 'https://deliverycenter.baemin.com/delivery/history';
 const CFG = path.join(DIR, 'config.json');
 const STATE = path.join(DIR, 'bm-state.json');
-const FILES = ['package.json', 'parse.js', 'fetch.js', 'setup-oracle.sh', 'config.json', 'bm-state.json'];
+const SESS = path.join(DIR, 'bm-session.json');
+const FILES = ['package.json', 'parse.js', 'fetch.js', 'setup-oracle.sh', 'config.json', 'bm-state.json', 'bm-session.json'];
 
 function ask(q) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -66,6 +67,8 @@ async function main() {
 
   cfg.ua = await page.evaluate(() => navigator.userAgent);
   await ctx.storageState({ path: STATE });
+  // 배민은 고른 협력사(거점)를 탭 저장소(sessionStorage)에 둬서 쿠키만 옮기면 서버 화면 숫자가 '-' 로 비어 있음 → 같이 옮김
+  fs.writeFileSync(SESS, await page.evaluate(() => JSON.stringify(Object.assign({}, sessionStorage))));
   fs.writeFileSync(CFG, JSON.stringify(cfg, null, 2));
   await browser.close();
   console.log('\n로그인 상태 저장 완료. 오라클 서버로 옮기는 중...\n');

@@ -5,3 +5,4 @@ fetch.log
 last-*.txt
 last-*.png
 node_modules/
+bm-session.json
