@@ -70,13 +70,16 @@ async function main() {
 
   const { chromium } = require('playwright');
   // 윈도우 PC 에서 시험 실행할 때(2026-12-07 원인 가리기용): 설치된 크롬을 창 없이 씀
+  // 한국 프록시(2026-12-07): 배민 데이터 서버가 해외(도쿄) IP 를 막음 → config.json proxy 가 있으면 그걸 거쳐 접속
+  const proxy = cfg.proxy && cfg.proxy.server ? cfg.proxy : undefined;
   let browser;
   if (process.platform === 'win32') {
-    try { browser = await chromium.launch({ headless: true, channel: 'chrome' }); }
-    catch (e) { browser = await chromium.launch({ headless: true }); }
+    try { browser = await chromium.launch({ headless: true, channel: 'chrome', proxy }); }
+    catch (e) { browser = await chromium.launch({ headless: true, proxy }); }
   } else {
-    browser = await chromium.launch({ headless: true, executablePath: chromiumPath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser = await chromium.launch({ headless: true, executablePath: chromiumPath(), proxy, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   }
+  if (proxy) log('한국 프록시 사용:', proxy.server.replace(/\/\/.*@/, '//'));
   try {
     const ctx = await browser.newContext({ storageState: statePath, locale: 'ko-KR', timezoneId: 'Asia/Seoul',
       userAgent: cfg.ua || undefined, viewport: { width: 1280, height: 900 } });
@@ -91,6 +94,8 @@ async function main() {
         for (const k of Object.keys(data)) if (sessionStorage.getItem(k) == null) sessionStorage.setItem(k, data[k]);
       } catch (e) {}
     }, sess);
+    // 프록시 데이터 사용량을 줄이려고 사진·글꼴·영상은 받지 않음 (숫자는 글자라 영향 없음)
+    if (proxy) await ctx.route('**/*', r => (['image', 'font', 'media'].includes(r.request().resourceType()) ? r.abort() : r.continue()));
     const page = await ctx.newPage();
     // 진단(2026-12-07): 화면 숫자가 '-' 로 빌 때 원인을 보려고 배민 데이터 요청의 응답 코드·오류를 last-net.txt 에 남김
     const net = [];
