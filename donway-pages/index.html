@@ -13621,7 +13621,7 @@ function _cpHubAssign(){
   var rows=(window._cpDrvs||[]).filter(function(d){return d._id&&isCpe(d)&&d.is_active!==false;}).map(function(d){return {docId:d._id,name:d.name||d.driverName||'(이름 없음)',camp:d.camp||''};}).sort(function(a,b){return String(a.name).localeCompare(String(b.name),'ko');});
   return _dhAssignHtml(rows,'_cpRerender');
 }
-function _cpCampMap(results){var m={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){m[x.r.name]=(x.d&&x.d.camp)||'';});return m;}
+function _cpCampMap(results){var m={},xh=window._cpXlHub||{};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){m[x.r.name]=(x.d&&x.d.camp)||_cpHubName(xh[x.r.name])||'';});return m;} // 기사 거점 우선, 없으면 엑셀 협력사
 // 쿠팡이츠 수락률 칸: 직접 입력(%) → 월 문서 accManual{이름:%}. 비우면 건수 ÷ (건수 + 거절). 이벤트 수락률 조건·기사 정산서에 반영
 // 쿠팡이츠 건수 칸: 직접 수정 → 월 문서 ordManual{이름:건수}. 비우면 엑셀 건수
 function _cpNCell(r,did,ym){
@@ -14018,9 +14018,23 @@ function _dwCpParseWb(wb){
         }
       }catch(e2){console.warn('종합 시트 파싱 실패',e2);}
       try{_dwCpOrderDetail(wb,parsed,dailyRows?_toDateStr(dailyRows[1][1]):'');}catch(e3){console.warn('오더별 상세 파싱 실패',e3);}
+      try{var xh=_dwCpXlHub(wb);if(xh)parsed.forEach(function(p){p.hub=xh;});}catch(e4){}
       return {parsed:parsed,sheetName:sheetName,hdrRow:hdrRow,colDate:colDate,colName:colName,colOrders:colOrders,colAmount:colAmount,daily:!!dailyRows};
 }
 
+// 쿠팡이츠 엑셀 머리의 협력사 이름(예: '누리로지스#plus_부산_동래중앙(Z)') → 마지막 '_' 뒤 '동래중앙(Z)' = 거점 (사용자 2026-12-07 '정산도 배민처럼 거점별로')
+function _dwCpXlHub(wb){
+  var sn=wb.SheetNames.find(function(n){return n.indexOf('종합')>=0;})||wb.SheetNames[0];
+  var r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}).slice(0,8),hit='';
+  r.forEach(function(row){row.forEach(function(v){var t=String(v||'').trim();if(!hit&&t.indexOf('#')>0&&t.indexOf('_')>0&&t.length<60)hit=t;});});
+  if(!hit)return '';
+  var seg=hit.split('_').pop().trim();return seg.slice(0,30);
+}
+// 엑셀 거점 이름을 대리점 거점 목록(dlvHubs)에 맞춤: '동래중앙(Z)' ↔ '동래중앙' 처럼 괄호·공백 빼고 같으면 목록 이름으로
+function _cpHubName(x){
+  if(!x)return '';var N=function(v){return String(v||'').replace(/\s/g,'').replace(/\(.*?\)/g,'');},n=N(x);
+  var hit=(window._ddHubs||[]).find(function(h){return N(h)===n;});return hit||x;
+}
 // 쿠팡이츠 '오더별 상세 내역서' 시트 → 기사·날짜별 배달 요약(od): 기사 앱 '배달정보' 탭용 (사용자 2026-12-07 '이츠정보는 배민과 달라')
 //  od = {n 건수, multi 묶음배달 건수, pk {피크타임: 건수}, sur {dist 배달거리·pick 픽업지·drop 도착지·wx 기상 할증, promo 프로모션 붙은 건수}, sec 배달소요 합(초), sn 소요시간 있는 건수, m 배달거리 합(m)}
 //  금액은 담지 않음. 하루치 리포트는 리포트 날짜(repDate)로, 주간 파일은 배정시간 날짜로 묶음
@@ -14157,6 +14171,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
       var m=tm(dt)||viewYm; allDates[dt]=1;
       if(!byYm[m])byYm[m]={};
       if(!byYm[m][p.name])byYm[m][p.name]={name:p.name,days:{},weekPay:{},weekDetail:{}};
+      if(p.hub)byYm[m][p.name].hub=p.hub;
       byYm[m][p.name].days[dt]=p.days[dt];
     });
     Object.keys(p.weekPay||{}).forEach(function(wk){
@@ -14192,6 +14207,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
           ex.dailyRecords[dt]={orders:p.days[dt].orders||0,amount:p.days[dt].amount||0,rejected:prev.rejected||0,cancelled:prev.cancelled||0};
           var od=p.days[dt].od||prev.od; if(od)ex.dailyRecords[dt].od=od; // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
         });
+        if(p.hub) ex.hub=p.hub; // 엑셀 협력사(거점). 기사 관리에서 거점을 정하면 그쪽이 우선
         if(Object.keys(p.weekPay).length) ex.weekPay=Object.assign({},ex.weekPay||{},p.weekPay);
         if(Object.keys(p.weekDetail).length) ex.weekDetail=Object.assign({},ex.weekDetail||{},p.weekDetail);
         recalc(ex);
@@ -14786,6 +14802,7 @@ function _cpHtml(results,ym,did,c,T){
 }
 window._cpRerender=function(){var a=window._cpLast,res=document.getElementById('dw-settle-results');if(!a||!res)return;res.innerHTML=_cpHtml(a[0],a[1],a[2],a[3],a[4]);if(window._dwCpeLastT)_dwCpeStatus(window._dwCpeLastT);};
 function _dwDeliveryRender(drivers, ym, did, savedAt){
+  window._cpXlHub={};(drivers||[]).forEach(function(d){if(d&&d.hub)window._cpXlHub[d.name]=d.hub;});
   var res=document.getElementById('dw-settle-results');
   if(!res)return;
   var TAX_INC=0.033,TAX_WORK=0.0088,TAX_EMP=0.008;
@@ -19139,7 +19156,7 @@ function _daCpLoad(did){
     var ws=_dwEatsCfg().weekStart,by={},wk={};
     qs.forEach(function(x){(x.data().drivers||[]).forEach(function(d){
       var nm=String(d.name||'').trim();if(!nm)return;
-      var r=by[nm]||(by[nm]={name:nm,days:{}});
+      var r=by[nm]||(by[nm]={name:nm,days:{}});if(d.hub)r.hub=d.hub;
       Object.keys(d.dailyRecords||{}).forEach(function(dt){
         var v=d.dailyRecords[dt]||{};
         r.days[dt]={done:Math.round(+v.orders||0),rej:Math.round(+v.rejected||0),can:Math.round(+v.cancelled||0),od:v.od||null};
@@ -19160,7 +19177,7 @@ function _daCpWeekOf(r,week){
   return {week:week,weekEnd:_bmAddDays(week,6),latest:days.length?days[days.length-1].date:'',total:t,days:days};
 }
 // 거점 분리 (사용자 2026-12-07 '거점 분리도 했지?'): 기사 관리의 거점(drivers.camp)으로 이츠 주간 표·알림·월 누적을 나눔. 이름으로 연결 안 된 라이더는 '거점 미지정'
-function _daCpHubOf(nm){var r=((window._cpaData||{}).byName||{})[nm],d=r&&_bmMatchDriver(r);return (d&&d.camp)||'';}
+function _daCpHubOf(nm){var r=((window._cpaData||{}).byName||{})[nm],d=r&&_bmMatchDriver(r);return (d&&d.camp)||(r&&_cpHubName(r.hub))||'';} // 기사 거점 우선, 없으면 엑셀 협력사
 function _daCpHubOk(nm){var h=window._cpaHub||'';if(!h)return true;var c=_daCpHubOf(nm);return h==='\u0000none'?!c:c===h;}
 window._daCpHubGo=function(h){window._cpaHub=h==='none'?'\u0000none':(h||'');window._cpaSel='';window._cpaMonPg=0;_daCpRender();_daCpMonRender();};
 function _daCpHubBar(){
