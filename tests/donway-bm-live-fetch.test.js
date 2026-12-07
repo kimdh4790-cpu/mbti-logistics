@@ -76,3 +76,11 @@ test('라이더 상세 창 글자 → 이름·라이더 ID·휴대폰번호 (202
   enrichRiders(r, { data: [{ name: '김민규', status: 'WORKING', completed: { total: 9, food: 8, bmart: 1, store: 0 }, rejected: { total: 1 }, canceled: { total: 0 } }] });
   assert.strictEqual(r[0].done, 9); assert.strictEqual(r[0].rej, 1); assert.strictEqual(r[0].acc, 90);
 });
+
+test('거점 현황 카드(라이더봇 형식) 데이터 (2026-12-07)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+  const i = src.indexOf('var _BL_BOTN='), j = src.indexOf('function _blBotHtml(', i);
+  const D = new Function(src.slice(i, j) + '\nreturn _blBotData;')()('서원A', { at: '2026-12-07T02:34:00Z', run: 11, v: { acc: 94.2, done: 49, otDone: 19, rej: 2, can: 1, slots: [{ done: 49, tg: 38 }, { done: 0, tg: 36 }, { done: 0, tg: 60 }, { done: 0, tg: 46 }] } });
+  assert.deepStrictEqual(D.slots.map(s => s.p), [129, 0, 0, 0]);
+  assert.strictEqual(D.tot, 68); assert.strictEqual(D.rc, 3); assert.strictEqual(D.run, 11); assert.strictEqual(D.ot, 19);
+});
