@@ -7358,6 +7358,11 @@ service cloud.firestore {
             _bpSR[_bpSite || '기본'] = {at:_bpNow, list:_bpList};
             const _bpSRk = {}; Object.keys(_bpSR).slice(0,10).forEach(k => { _bpSRk[k] = _bpSR[k]; });
             _bpF.siteRiders = {stringValue:JSON.stringify(_bpSRk)};
+            // 거점 카드(2026-12-07, 라이더봇 형식)의 '운행중 n명' = 기사별 표에서 운행중인 사람 수
+            if (_bpSites && _bpSite && _bpSites[_bpSite]) {
+              _bpSites[_bpSite].run = _bpList.filter(o => /운행중/.test(o.st||'')).length;
+              _bpF.siteVals = {stringValue:JSON.stringify(_bpSites)};
+            }
           }
         }
         const _bpMask = Object.keys(_bpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
@@ -7369,10 +7374,26 @@ service cloud.firestore {
         if (!_bpB.needLogin) {
           try {
             const _bpV = JSON.parse(_bpF.vals.stringValue), _bpSiteN = String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim();
-            const _bpSv = _bpSiteN ? ((JSON.parse(_bpF.siteVals?.stringValue||'{}')[_bpSiteN]||{}).v || _bpV) : _bpV;
+            const _bpSE = _bpSiteN ? (JSON.parse(_bpF.siteVals?.stringValue||'{}')[_bpSiteN]||{}) : {};
+            const _bpSv = _bpSE.v || _bpV;
             const _bpFmt = x => x==null ? '-' : String(x);
-            const _bpTitle = '배민 실시간 현황' + (_bpSiteN ? ' · '+_bpSiteN : '');
-            const _bpText = `수락률 ${_bpFmt(_bpSv.acc)}% · 완료 ${_bpFmt(_bpSv.done)} · 거절 ${_bpFmt(_bpSv.rej)} · 취소 ${_bpFmt(_bpSv.can)}` + (_bpSv.at ? ` (${_bpSv.at} 기준)` : '');
+            // 거점 현황 알림 (사용자 2026-12-07 '아까 이미지처럼' = 라이더봇 카드 형식): 운행중·시간대별 완료/목표·달성률·합계
+            const _bpK = new Date(Date.parse(_bpNow) + 9*3600e3);
+            const _bpHm = `${_bpK.getUTCMonth()+1}월 ${_bpK.getUTCDate()}일 ${String(_bpK.getUTCHours()).padStart(2,'0')}:${String(_bpK.getUTCMinutes()).padStart(2,'0')}`;
+            const _bpSlotN = ['아침점심피크','오후 논피크','저녁 피크','심야 논피크'];
+            const _bpSlots = (Array.isArray(_bpSv.slots)?_bpSv.slots:[]).map((s,i) => {
+              s = s||{}; if (s.tg==null && s.done==null) return '';
+              const p = s.tg ? Math.round((+s.done||0)/s.tg*100) : (s.pct!=null ? Math.round(s.pct) : null);
+              return `${_bpSlotN[i]} ${_bpFmt(s.done)}/${_bpFmt(s.tg)}` + (p!=null ? ` ${p}%` + (p>=100 ? ' 달성' : '') : '');
+            }).filter(Boolean);
+            const _bpTot = (_bpSv.done!=null || _bpSv.otDone!=null) ? (+_bpSv.done||0) + (+_bpSv.otDone||0) : null;
+            const _bpRC = (+_bpSv.rej||0) + (+_bpSv.can||0);
+            const _bpTitle = (_bpSiteN || '배민') + ' 현황 · ' + _bpHm;
+            const _bpText = [
+              (_bpSE.run!=null ? `운행중 ${_bpSE.run}명 · ` : '') + `수락률 ${_bpFmt(_bpSv.acc)}%`,
+              ..._bpSlots,
+              `완료 ${_bpFmt(_bpTot)}건` + (_bpSv.otDone ? ` (시간외 ${_bpSv.otDone}건 포함)` : '') + ` · 거절·취소 ${_bpRC}건`
+            ].join('\n');
             const _bpQ = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_bpDid}}},limit:1000}})});
             const _bpRows = (await _bpQ.json().catch(()=>[])) || [];
             // 기사별 값이 있으면(2026-12-07) 연결된 기사에게는 본인 수치로, 다른 거점 소속으로 연결된 기사에게는 이 거점 알림을 보내지 않음
@@ -7388,8 +7409,9 @@ service cloud.firestore {
               const _bpU = _bpDf.uid?.stringValue||'';
               const _bpO = _bpU && _bpMine[_bpU];
               if (!_bpO && _bpU && _bpElse.has(_bpU)) continue;
-              _bpMsgs.set(_bpT, _bpO ? {title:'배민 내 오늘 현황' + (_bpSiteN ? ' · '+_bpSiteN : ''),
-                body:`완료 ${_bpFmt(_bpO.done)} · 거절 ${_bpFmt(_bpO.rej)} · 취소 ${_bpFmt(_bpO.can)}` + (_bpO.acc!=null ? ` · 수락률 ${_bpO.acc}%` : '') + (_bpSv.at ? ` (${_bpSv.at} 기준)` : '')} : {title:_bpTitle, body:_bpText});
+              // 연결된 기사: 맨 위에 본인 줄, 아래에 거점 현황
+              _bpMsgs.set(_bpT, _bpO ? {title:_bpTitle,
+                body:`내 완료 ${_bpFmt(_bpO.done)} · 거절 ${_bpFmt(_bpO.rej)} · 취소 ${_bpFmt(_bpO.can)}` + (_bpO.acc!=null ? ` · 수락률 ${_bpO.acc}%` : '') + '\n' + _bpText} : {title:_bpTitle, body:_bpText});
             }
             for (const [_bpT, _bpM] of _bpMsgs) {
               const _bpR = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_bpT,notification:{title:_bpM.title,body:_bpM.body},android:{priority:'high',notification:{tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:'')}},webpush:{notification:{icon:'/donway-icon-192.png',tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:''),renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
