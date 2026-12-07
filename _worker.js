@@ -7431,6 +7431,22 @@ service cloud.firestore {
         const _bpMask = Object.keys(_bpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
         const _bpW = await fetch(`${_bpDoc}?${_bpMask}&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_bpF})});
         if (!_bpW.ok) return _bpErr(500,'save failed '+_bpW.status);
+        // 월 누적 (사용자 2026-12-07 '매달 1일~말일 실시간 누적 건수 취합, 대리점만, 완료·거절·취소'):
+        // delivery_sessions/{did}_bmmonth_{YYYY-MM}.days = {날짜:{거점:[[키,이름,완료,거절,취소]]}} — 날짜마다 마지막 값으로 덮어써서 중복 없음.
+        // 배민 화면 숫자는 그날 누적이라, 한국 시간 06시 전(24시 회차 등)은 전날로 셈
+        if (!_bpB.needLogin && _bpF.siteRiders) {
+          try {
+            const _bmK = new Date(Date.now() + 9*3600e3 - (new Date(Date.now()+9*3600e3).getUTCHours() < 6 ? 864e5 : 0));
+            const _bmDay = _bmK.toISOString().slice(0,10), _bmMon = _bmDay.slice(0,7);
+            const _bmDoc = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bpDid}_bmmonth_${_bmMon}`;
+            const _bmR = await fetch(`${_bmDoc}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
+            let _bmDays = {};
+            if (_bmR.ok) { try { _bmDays = JSON.parse(((await _bmR.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { _bmDays = {}; } }
+            const _bmL = ((JSON.parse(_bpF.siteRiders.stringValue)||{})[(_bpB.site==null?'':String(_bpB.site).replace(/[<>]/g,'').slice(0,20).trim()) || '기본'] || {}).list || [];
+            (_bmDays[_bmDay] = _bmDays[_bmDay] || {})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본'] = _bmL.map(o => [o.id || o.n, o.n, +o.done||0, +o.rej||0, +o.can||0]);
+            await fetch(_bmDoc,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{type:{stringValue:'bm_month'},dealerId:{stringValue:_bpDid},month:{stringValue:_bmMon},days:{stringValue:JSON.stringify(_bmDays)},updatedAt:{stringValue:_bpNow}}})});
+          } catch(e) { /* 누적 실패는 무시 */ }
+        }
         // 들어올 때마다 소속 기사(배민·둘 다)에게 앱 알림 (사용자 2026-12-07 '30분마다 매번').
         // 같은 tag 로 보내 휴대폰 알림이 쌓이지 않고 최신 1개로 바뀜. 실패해도 수집 저장은 성공 처리.
         let _bpSent = 0;
