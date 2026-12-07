@@ -13621,10 +13621,15 @@ function pageDeliverySettle(){
   _dwDeliveryLoad(did, ym);
   // 거점별 정산 (2026-12-07): 거점 목록 + 가입 기사(거점=camp)를 읽어 오면 화면을 다시 그림
   window._cpDrvs=window._cpDrvs||[];
-  Promise.all([_dhLoad(did),_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(x.data());});window._cpDrvs=a;}).catch(function(){})])
+  Promise.all([_dhLoad(did),_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._cpDrvs=a;}).catch(function(){})])
     .then(function(){if(window._cpLast&&document.getElementById('dw-settle-results'))_cpRerender();});
 }
 // 쿠팡이츠 라이더(엑셀 이름) → 연결된 가입 기사의 거점. 이름 매칭은 세무사 엑셀·정산서 보내기와 같은 _dwTaxMatch
+function _cpHubAssign(){
+  var isCpe=function(d){var x=String(d.platform||d.deliveryPlatform||'').toLowerCase();return /both|모두|둘|cpe|coupang|쿠팡|이츠/.test(x);};
+  var rows=(window._cpDrvs||[]).filter(function(d){return d._id&&isCpe(d)&&d.is_active!==false;}).map(function(d){return {docId:d._id,name:d.name||d.driverName||'(이름 없음)',camp:d.camp||''};}).sort(function(a,b){return String(a.name).localeCompare(String(b.name),'ko');});
+  return _dhAssignHtml(rows,'_cpRerender');
+}
 function _cpCampMap(results){var m={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){m[x.r.name]=(x.d&&x.d.camp)||'';});return m;}
 // 쿠팡이츠 수락률 칸: 직접 입력(%) → 월 문서 accManual{이름:%}. 비우면 건수 ÷ (건수 + 거절). 이벤트 수락률 조건·기사 정산서에 반영
 // 쿠팡이츠 건수 칸: 직접 수정 → 월 문서 ordManual{이름:건수}. 비우면 엑셀 건수
@@ -14746,7 +14751,7 @@ function _cpHtml(results,ym,did,c,T){
       return '<details class="st"><summary><div><b>'+esc(r.name)+'</b><div class="bs-sub">'+W(r.orders)+'건'+(r.over?' · 추가지급 +'+W(r.over)+'원':'')+(r.ev?' · 이벤트 +'+W(r.ev)+'원':'')+'</div></div><div style="text-align:right;flex-shrink:0"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22;white-space:nowrap">'+W(r.net)+'원</b></div></summary>'
         +'<div class="bs-sb">'+(dv?_dwCpeDriverCard(_dwCpeStmt(r,ym,DC,'',[])):_cpStmtAdmin(r,c))+'</div></details>';}).join('')+'</div>'
     +(dv?'':'<div data-s="stmt"><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwDeliverySaveExtra(\''+did+'\',\''+ym+'\')">거절·취소 저장</button></div>');
-  h+='<div data-s="setup">'+_dwEatsInlineSet(c,true)+'</div>';
+  h+='<div data-s="setup">'+_cpHubAssign()+_dwEatsInlineSet(c,true)+'</div>';
   return h;
 }
 window._cpRerender=function(){var a=window._cpLast,res=document.getElementById('dw-settle-results');if(!a||!res)return;res.innerHTML=_cpHtml(a[0],a[1],a[2],a[3],a[4]);if(window._dwCpeLastT)_dwCpeStatus(window._dwCpeLastT);};
@@ -17150,6 +17155,10 @@ function _bsMatch(key,rd,c){
   return hit.length===1?hit[0]:null;
 }
 
+function _bsHubAssign(){
+  var rows=(window._bsDrivers||[]).filter(function(d){return d.docId&&_bsPlat(d)!=='cpe';}).map(function(d){return {docId:d.docId,name:d.name||'(이름 없음)',camp:d.camp||'',sub:d.bmId?'배민 '+d.bmId:''};}).sort(function(a,b){return String(a.name).localeCompare(String(b.name),'ko');});
+  return _dhAssignHtml(rows,'_bsRender');
+}
 function _bsCampOf(r){return (r&&r.drv&&r.drv.camp)||'';}
 window._bsHubPick=function(v){window._dlvHub=_dhPickVal(v);_bsRender();};
 // ── 관리자 화면 ──
@@ -17368,7 +17377,7 @@ function _bsRender(){
       +(c.events.length?'<div class="bs-tile"><span>이벤트 지급 합계</span><b>+'+_bsW(S.ev)+'원</b></div>':'')
       +'<div class="bs-tile"><span>회사마진 (처리비 − 세전'+(c.events.length?' − 이벤트':'')+(c.dfV?' + 대리점 수수료':'')+')</span><b class="'+(S.margin>=0?'pos':'neg')+'">'+(S.margin>=0?'+':'−')+_bsW(Math.abs(S.margin))+'원</b></div>'
     +'</div>'
-    +'<div data-s="setup">'+_bsLinkHtml(full)+_bsMergeHtml()+'</div>'
+    +'<div data-s="setup">'+_bsLinkHtml(full)+_bsHubAssign()+_bsMergeHtml()+'</div>'
     +(S.na?'<div class="bs-st" data-s="settle sla" style="color:#92400e">수락률이 비었거나 확인이 필요한 기사 '+S.na+'명은 보장을 일단 적용했어요. 아래 표 수락률 칸에 직접 넣거나 <b>수락률</b> 메뉴에서 SLA를 넣어 주세요.</div>':'');
   // 기사별 표
   h+='<div class="bs-box" data-s="settle"><table><thead><tr><th>기사</th><th>연결 계정</th><th>건수</th><th>수락률</th><th>'+(c.mode==='over'?'초과 추가':'보장 단가')+'</th><th>배달처리비</th><th>추가 지급</th><th>세전</th><th>실지급</th><th>회사마진</th></tr></thead><tbody>'
@@ -18476,7 +18485,7 @@ function _ddRenderList(list){
 // ── 거점 (2026-12-06): 대리점이 거점 목록을 정하고(companies.dlvHubs), 기사 가입·수정 때 목록에서 고름. 기사 문서의 camp 칸에 저장 ──
 function _ddHubCard(){
   var hubs=window._ddHubs||[];
-  return '<div class="bs-card"><div class="bs-h" style="font-size:15px">거점</div><div class="bs-sub">기사가 일하는 거점(예: 동래중앙, 수영중앙)을 정해 두면 기사 가입 화면과 기사 정보 수정에서 목록으로 골라요. 배민·쿠팡이츠 정산 화면에서 거점별로 나눠 정산할 수 있어요.</div>'
+  return '<div class="bs-card" style="border-color:#c9a84c"><div class="bs-h" style="font-size:15px">거점 등록</div><div class="bs-sub">기사가 일하는 거점(예: 동래중앙, 수영중앙)을 정해 두면 기사 가입 화면과 기사 정보 수정에서 목록으로 골라요. 배민·쿠팡이츠 정산 화면에서 거점별로 나눠 정산할 수 있어요.</div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">'+(hubs.length?hubs.map(function(h,i){return '<span class="bs-badge on" style="display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:4px 4px 4px 10px">'+esc(h)+'<button type="button" aria-label="'+esc(h)+' 지우기" onclick="_ddHubDel('+i+')" style="min-width:32px;min-height:32px;border:none;background:transparent;color:inherit;font-size:16px;cursor:pointer">×</button></span>';}).join(''):'<span class="bs-sub">아직 거점이 없어요.</span>')+'</div>'
     +'<div style="display:flex;gap:6px"><input id="dd-hub-new" maxlength="30" placeholder="거점 이름 (예: 동래중앙)" aria-label="새 거점 이름" onkeydown="if(event.key===\'Enter\')_ddHubAdd()" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"><button type="button" class="bs-btn" onclick="_ddHubAdd()">추가</button></div></div>';
 }
@@ -18501,7 +18510,7 @@ function _dhFilter(rows,campOf){
 }
 function _dhBar(rows,campOf,pick,sec){
   var hubs=_dhList(rows,campOf),cur=window._dlvHub||'';
-  if(!hubs.length)return '<div class="bs-sub" data-s="'+sec+'">거점별로 나눠 보려면 <a href="#" onclick="goPage(\'delivery_drivers\');return false">배달 기사 관리</a>에서 거점을 만들고 기사마다 거점을 골라 주세요.</div>';
+  if(!hubs.length)return '<div class="bs-card" data-s="'+sec+'"><div class="bs-h" style="font-size:14px">거점별 정산</div><div class="bs-sub">거점(예: 서원A, 상당A)을 추가하고 <b>기사 연결·설정</b> 메뉴에서 기사마다 거점을 고르면 거점별로 나눠 정산할 수 있어요.</div>'+_dhAddForm(pick==='_cpHubPick'?'_cpRerender':'_bsRender')+'</div>';
   var cnt={},none=0;rows.forEach(function(r){var h=campOf(r);if(h)cnt[h]=(cnt[h]||0)+1;else none++;});
   var btn=function(v,lab,n){return '<button type="button" class="'+(cur===v?'on':'')+'" aria-pressed="'+(cur===v)+'" data-h="'+(v===_DH_NONE?'none':esc(v))+'" onclick="'+pick+'(this.getAttribute(\'data-h\'))">'+esc(lab)+' '+n+'</button>';};
   return '<div data-s="'+sec+'" style="display:grid;gap:4px"><div class="bs-tabs" role="group" aria-label="거점 선택">'
@@ -18509,10 +18518,39 @@ function _dhBar(rows,campOf,pick,sec){
     +(cur?'<div class="bs-sub">'+(cur===_DH_NONE?'거점이 정해지지 않은 기사(가입 기사와 연결 안 된 라이더 포함)':'<b>'+esc(cur)+'</b> 거점 기사')+'만 모아 정산했어요. 세무사용 엑셀도 이 거점만 받아요. 정산서 보내기는 거점과 상관없이 전체 기사에게 가요.</div>':'')+'</div>';
 }
 function _dhPickVal(v){return v==='none'?_DH_NONE:v;}
+// 거점 추가·기사 거점 지정을 정산 화면에서도 (사용자 2026-12-07 "기사관리에도 거점 등록하는 곳이 없어")
+function _dhAddForm(re){
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap"><input maxlength="30" placeholder="거점 이름 (예: 서원A)" aria-label="새 거점 이름" onkeydown="if(event.key===\'Enter\')_dhAdd(\''+re+'\',this)" style="flex:1 1 160px;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"><button type="button" class="bs-btn" onclick="_dhAdd(\''+re+'\',this.parentNode.querySelector(\'input\'))">거점 추가</button></div>';
+}
+window._dhAdd=function(re,el){
+  var h=String((el||{}).value||'').trim().slice(0,30);if(!h){toast('거점 이름을 넣어 주세요');return;}
+  var list=(window._ddHubs||[]).slice();if(list.indexOf(h)>=0){toast('이미 있는 거점이에요');return;}
+  list.push(h);var did=_CU.dealerId||_CU.uid||'';
+  _db.collection('companies').doc(did).update({dlvHubs:list,updatedAt:new Date().toISOString()}).then(function(){window._ddHubs=list;toast(h+' 거점을 추가했어요');if(typeof window[re]==='function')window[re]();}).catch(function(e){toast('저장 실패: '+e.message);});
+};
+window._dhSetCamp=function(docId,camp,re){
+  if(!docId)return;
+  _db.collection('drivers').doc(docId).update({camp:camp||''}).then(function(){
+    [window._bsDrivers,window._cpDrvs,window._ddAll].forEach(function(a){(a||[]).forEach(function(d){if(d.docId===docId||d._id===docId)d.camp=camp||'';});});
+    toast(camp?camp+' 거점으로 정했어요':'거점을 비웠어요');if(typeof window[re]==='function')window[re]();
+  }).catch(function(e){toast('저장 실패: '+e.message);});
+};
+// 기사별 거점 지정 표: rows=[{docId,name,camp,sub}]
+function _dhAssignHtml(rows,re){
+  var hubs=(window._ddHubs||[]).slice();rows.forEach(function(r){if(r.camp&&hubs.indexOf(r.camp)<0)hubs.push(r.camp);});
+  var none=rows.filter(function(r){return !r.camp;}).length;
+  return '<div class="bs-card"><div class="bs-h">거점 등록 · 기사별 거점 지정</div><div class="bs-sub">거점을 만들고 기사마다 거점을 고르면 정산 화면 위 거점 버튼으로 나눠 정산할 수 있어요. 배달 기사 관리에서도 같은 값이 보여요.</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+(hubs.length?hubs.map(function(h){return '<span class="bs-badge on" style="font-size:13px;padding:4px 10px">'+esc(h)+'</span>';}).join(''):'<span class="bs-sub">아직 거점이 없어요. 아래에서 추가해 주세요.</span>')+'</div>'
+    +_dhAddForm(re)
+    +(rows.length&&hubs.length?'<div class="bs-sub" style="font-weight:700">기사별 거점'+(none?' · 미지정 '+none+'명':'')+'</div><div class="bs-box"><table><thead><tr><th>기사</th><th>거점</th></tr></thead><tbody>'
+      +rows.map(function(r){return '<tr><td class="nm">'+esc(r.name)+(r.sub?'<div style="font-size:10px;color:var(--text3);font-weight:400">'+esc(r.sub)+'</div>':'')+'</td><td><select data-doc="'+esc(r.docId)+'" onchange="_dhSetCamp(this.getAttribute(\'data-doc\'),this.value,\''+re+'\')" aria-label="'+esc(r.name)+' 거점" style="max-width:none;min-height:44px;font-size:14px"><option value="">미지정</option>'+hubs.map(function(h){return '<option'+(h===r.camp?' selected':'')+'>'+esc(h)+'</option>';}).join('')+'</select></td></tr>';}).join('')
+      +'</tbody></table></div>':(rows.length?'':'<div class="bs-sub">가입한 기사가 아직 없어요.</div>'))
+    +'</div>';
+}
 function _dhFileTag(){var c=window._dlvHub;return c?'_'+(c===_DH_NONE?'거점미지정':String(c).replace(/[\\\/:*?"<>|]/g,'')):'';}
 function _ddHubSelect(cur){
   var hubs=(window._ddHubs||[]).slice();if(cur&&hubs.indexOf(cur)<0)hubs.push(cur);
-  if(!hubs.length)return '';
+  if(!hubs.length)return '<div class="bs-sub">거점: 아직 만든 거점이 없어요. <b>목록으로</b> 돌아가 위쪽 \'거점\' 카드에서 먼저 추가해 주세요.</div>';
   return '<label class="bs-sub" style="display:grid;gap:4px">거점<select id="dd-hub" style="max-width:none;min-height:44px;font-size:16px"><option value="">미지정</option>'+hubs.map(function(h){return '<option'+(h===cur?' selected':'')+'>'+esc(h)+'</option>';}).join('')+'</select></label>';
 }
 function _ddHubSave(list){
