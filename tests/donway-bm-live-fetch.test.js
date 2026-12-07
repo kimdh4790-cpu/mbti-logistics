@@ -165,3 +165,20 @@ test('기사 응원 메시지: 초과수당·이벤트 (2026-12-07)', () => {
   L = pay({ ...wk, settle: { n: 10, evItems: [{ name: '옛', type: 'week', ok: true, amt: 1000 }] } }, null, '2026-12-07');
   assert.ok(L[0].text.includes("'옛' 달성"));
 });
+
+test('쿠팡이츠 응원: 151건째부터 추가·주 6일+200건 (2026-12-07)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+  const i = src.indexOf('function _blKstDay('), j = src.indexOf('function _blMineHtml(', i);
+  const pre = 'function _bsW(n){return Math.round(n||0).toLocaleString("ko-KR");}function _bmAddDays(ds,n){var p=String(ds).split("-");var d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}';
+  const cp = new Function(pre + src.slice(i, j) + '\nreturn _cpPayCheer;')();
+  const pay = { overMin: 150, overAmt: 1700, evAcc: 0, events: [{ name: '주 6일 + 200건 달성', type: 'week', days: 6, min: 200, amt: 100000 }] };
+  const days = [30, 30, 30, 30, 20].map((d, k) => ({ date: '2026-12-0' + (2 + k), done: d, rej: 0 }));
+  let L = cp({ week: '2026-12-02', weekEnd: '2026-12-08', days, total: { done: 140, rej: 2 }, pay }, '2026-12-07');
+  assert.ok(L[0].text.includes('11건만 더') && L[0].text.includes('151건째') && L[0].text.includes('1,700원'));
+  assert.ok(L[1].text.includes('출근 1일 · 60건') && L[1].text.includes('+100,000원'));
+  L = cp({ week: '2026-12-02', weekEnd: '2026-12-08', days: days.concat([{ date: '2026-12-07', done: 70 }]), total: { done: 210, rej: 2 }, pay }, '2026-12-08');
+  assert.ok(L[0].tone === 'top' && L[0].text.includes('+102,000원'));
+  assert.ok(L[1].tone === 'top' && L[1].text.includes('달성'));
+  assert.deepStrictEqual(cp({ week: '2026-12-02', total: { done: 10 }, days: [], pay }, '2026-12-12'), []);
+  assert.deepStrictEqual(cp({ week: '2026-12-02', total: { done: 10 }, days: [] }, '2026-12-07'), []); // 예전 반영분(설정 없음)
+});

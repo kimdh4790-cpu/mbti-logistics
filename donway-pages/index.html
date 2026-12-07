@@ -18182,26 +18182,31 @@ function _blPayCheer(bm,today,day){
   var b=bm;if(typeof b==='string'){try{b=JSON.parse(b);}catch(e){b=null;}}
   var s=b&&b.settle;if(!s||!b.week)return [];
   var D=day||_blKstDay(),we=b.weekEnd||_bmAddDays(b.week,6);if(D<b.week||D>we)return [];
-  var td=Math.max(0,+(today&&today.done)||0),add=(!b.latest||D>b.latest)?td:0,N=Math.max(0,+s.n||0)+add;
-  var W=_bsW,out=[],ap=s.acc==null?null:Math.round(s.acc*1000)/10,base='이번 주 '+W(N)+'건'+(add?'(오늘 포함)':'');
-  var off=ap!=null&&ap<(+s.accMin||0);
-  if(s.mode==='over'&&+s.ovAmt>0){var oa=W(s.ovAmt),st=W((+s.ovMin||0)+1),k=N-(+s.ovMin||0);
-    if(off)out.push({tone:'warn',text:'수락률 '+s.accMin+'%를 넘기면 '+st+'건째부터 건당 '+oa+'원 초과수당이 붙어요. 이번 주 수락률은 '+ap+'%예요.'});
-    else if(k>0)out.push({tone:'top',text:'초과수당 적용 중! '+base+' · '+W(k)+'건 × '+oa+'원 = +'+W(k*s.ovAmt)+'원. 1건 더 탈 때마다 '+oa+'원씩 더 붙어요.'});
+  var td=Math.max(0,+(today&&today.done)||0),add=(!b.latest||D>b.latest)?td:0,ap=s.acc==null?null:Math.round(s.acc*1000)/10;
+  return _payCheerLines({N:Math.max(0,+s.n||0)+add,add:!!add,mode:s.mode==='over'?'over':'tier',ovMin:s.ovMin,ovAmt:s.ovAmt,tiers:s.tiers,ap:ap,accMin:+s.accMin||0,gate:true,evs:s.evItems,evAcc:s.evAcc});
+}
+// 공용(배민·이츠): 이번 주 건수 N으로 초과수당·구간·이벤트 문구 (최대 3줄)
+// o={N,add(오늘 포함 여부),mode:'over'|'tier',ovMin,ovAmt,tiers,ap(수락률 %),accMin,gate(초과수당에 수락률 조건),evs:[{name,type,from,min,days,wd,unit,ok,amt,hint}],evAcc,wdAdd}
+function _payCheerLines(o){
+  var W=_bsW,out=[],N=o.N,ap=o.ap,base='이번 주 '+W(N)+'건'+(o.add?'(오늘 포함)':'');
+  var off=o.gate&&ap!=null&&ap<(+o.accMin||0);
+  if(o.mode==='over'&&+o.ovAmt>0){var oa=W(o.ovAmt),st=W((+o.ovMin||0)+1),k=N-(+o.ovMin||0);
+    if(off)out.push({tone:'warn',text:'수락률 '+o.accMin+'%를 넘기면 '+st+'건째부터 건당 '+oa+'원 초과수당이 붙어요. 이번 주 수락률은 '+ap+'%예요.'});
+    else if(k>0)out.push({tone:'top',text:'초과수당 적용 중! '+base+' · '+W(k)+'건 × '+oa+'원 = +'+W(k*o.ovAmt)+'원. 1건 더 탈 때마다 '+oa+'원씩 더 붙어요.'});
     else out.push({tone:'go',text:base+'이에요. '+W(1-k)+'건만 더 타면 '+st+'건째부터 건당 '+oa+'원 초과수당이 붙어요!'});
-  }else if(s.mode!=='over'&&Array.isArray(s.tiers)&&s.tiers.length){
-    var T=s.tiers.slice().sort(function(a,c){return a.min-c.min;}),cur=null,nx=null;
+  }else if(o.mode==='tier'&&Array.isArray(o.tiers)&&o.tiers.length){
+    var T=o.tiers.slice().sort(function(a,c){return a.min-c.min;}),cur=null,nx=null;
     T.forEach(function(t){if(N>=t.min)cur=t;else if(!nx)nx=t;});
-    if(off)out.push({tone:'warn',text:'수락률 '+s.accMin+'%를 넘기면 건당 '+W((cur||T[0]).rate)+'원 보장을 받아요. 이번 주 수락률은 '+ap+'%예요.'});
+    if(off)out.push({tone:'warn',text:'수락률 '+o.accMin+'%를 넘기면 건당 '+W((cur||T[0]).rate)+'원 보장을 받아요. 이번 주 수락률은 '+ap+'%예요.'});
     else if(nx){var need=nx.min-N,g1=N*((cur||T[0]).rate),g2=nx.min*nx.rate;out.push({tone:'go',text:base+'이에요. '+W(need)+'건만 더 타면 보장 단가 '+W(nx.rate)+'원으로 올라가요 (+'+W(g2-g1)+'원 이상).'});}
     else if(cur)out.push({tone:'top',text:base+', 최고 구간이에요! 모든 건 '+W(cur.rate)+'원 보장 중이에요.'});
   }
   // 이벤트: '건수 초과 건당'은 여러 개여도 가장 큰 한 가지만(정산과 같음) — 적용 중인 것 중 금액 큰 것, 없으면 가장 가까운 것
-  var ev=(s.evItems||[]).filter(function(x){return x&&x.type!=='manual';}),eAcc=+s.evAcc||0,eNote=eAcc&&ap!=null&&ap<eAcc?' (수락률 '+eAcc+'% 이상이어야 지급)':'';
+  var ev=(o.evs||[]).filter(function(x){return x&&x.type!=='manual';}),eAcc=+o.evAcc||0,eNote=eAcc&&ap!=null&&ap<eAcc?' (수락률 '+eAcc+'% 이상이어야 지급)':'';
   var per=[],evOut=[];
   ev.forEach(function(x){var nm="'"+(x.name||'이벤트')+"'";
     if(x.type==='per'&&x.from!=null){var ov=N-x.from+1;per.push(ov>0?{on:1,amt:ov*x.unit,text:nm+' 적용 중: '+W(ov)+'건 × '+W(x.unit)+'원 = +'+W(ov*x.unit)+'원'+eNote}:{on:0,need:x.from-N,text:W(x.from-N)+'건 더 타면 '+nm+' 시작! 그 뒤로 건당 '+W(x.unit)+'원 추가'+eNote});return;}
-    if(x.type==='week'&&x.min!=null){var wd=(+x.wd||0)+(add?1:0),nN=Math.max(0,x.min-N),nD=Math.max(0,(+x.days||0)-wd),amt=x.unit!=null?x.unit:x.amt;
+    if(x.type==='week'&&x.min!=null){var wd=(+x.wd||0)+(o.wdAdd!=null?o.wdAdd:(o.add?1:0)),nN=Math.max(0,x.min-N),nD=Math.max(0,(+x.days||0)-wd),amt=x.unit!=null?x.unit:x.amt;
       if(!nN&&!nD)evOut.push({tone:eNote?'warn':'top',text:nm+' 달성! +'+W(amt)+'원'+eNote});
       else evOut.push({tone:'go',text:'앞으로 '+(nD?'출근 '+nD+'일'+(nN?' · ':''):'')+(nN?W(nN)+'건':'')+' 더 하면 '+nm+' 달성이에요 (+'+W(amt)+'원)'+eNote});return;}
     // 예전에 보낸 정산(조건값 없음): 엑셀 기준 결과 그대로
@@ -18210,6 +18215,15 @@ function _blPayCheer(bm,today,day){
   var act=per.filter(function(p){return p.on;}).sort(function(a,c){return c.amt-a.amt;})[0],nxt=per.filter(function(p){return !p.on;}).sort(function(a,c){return a.need-c.need;})[0];
   if(act)evOut.unshift({tone:eNote?'warn':'top',text:act.text});else if(nxt)evOut.unshift({tone:'go',text:nxt.text});
   return out.concat(evOut).slice(0,3);
+}
+// 쿠팡이츠(사용자 2026-12-07 '이츠도 같이'): 기사 현황 입력 > 이츠 탭에서 반영한 주간 엑셀(cpDays) + 그때 대리점 설정(pay: 151건째부터 추가·이벤트)
+// 이츠는 실시간 수집이 없어 엑셀 반영분 기준. 추가지급은 수락률 조건 없음(정산과 같음), 이벤트만 evAcc
+function _cpPayCheer(b,day){
+  if(!b||!b.week||!b.pay)return [];
+  var D=day||_blKstDay(),we=b.weekEnd||_bmAddDays(b.week,6);if(D<b.week||D>we)return [];
+  var t=b.total||{},d=+t.done||0,j=+t.rej||0,ap=(d+j)?Math.round(d/(d+j)*1000)/10:null,wd=(b.days||[]).filter(function(x){return (+x.done||0)>0;}).length,P=b.pay;
+  return _payCheerLines({N:d,add:false,wdAdd:0,mode:'over',ovMin:P.overMin,ovAmt:P.overAmt,ap:ap,gate:false,evAcc:P.evAcc,
+    evs:(P.events||[]).map(function(e){return {name:e.name,type:e.type,from:e.type==='per'?Math.max(1,+e.from||1):null,min:e.type==='week'?Math.max(0,+e.min||0):null,days:+e.days||0,wd:wd,unit:Math.max(0,+e.amt||0)};})});
 }
 // 사용자 2026-12-07 '내 현황 이미지 버튼 삭제, 전체 실시간처럼, 전체·기사별 분리': 거점 카드와 같은 어두운 모션 카드
 function _blMineHtml(mine){
@@ -18544,6 +18558,8 @@ function _cpDriverWeekCard(raw){
       +'<span style="font-size:14px;font-weight:800">쿠팡이츠 이번 주 누적</span>'
       +'<span style="font-size:11px;color:var(--text3)">'+b.week.slice(5).replace('-','.')+'('+_bmDow(b.week)+') ~ '+we.slice(5).replace('-','.')+'('+_bmDow(we)+')</span>'
     +'</div>'
+    +(function(){var L=_cpPayCheer(b),B={top:'background:rgba(22,163,74,.12);color:#15803d',go:'background:rgba(0,162,255,.1);color:#0369a1',warn:'background:rgba(220,38,38,.1);color:#b91c1c'};
+      return L.length?'<div style="display:grid;gap:6px;margin-bottom:10px">'+L.map(function(c){return '<div style="border-radius:12px;padding:10px 12px;font-size:13px;font-weight:800;line-height:1.5;'+B[c.tone]+'">'+esc(c.text)+'</div>';}).join('')+'</div>':'';})()
     +'<div style="display:flex;gap:8px;margin-bottom:10px">'
       +box('완료',(+t.done||0).toLocaleString(),'건','#00a2ff')+box('거절',+t.rej||0,'건','#dc2626')+box('일수',b.days.length,'일')
     +'</div>'
@@ -19100,6 +19116,8 @@ function _daCpDetail(){
     +(drv?'<button type="button" onclick="_daCpPushWeek(window._cpaSel)" style="width:100%;margin-top:10px;min-height:44px;background:#08101f;color:#c9a84c;border:none;border-radius:12px;font-size:13px;font-weight:800;cursor:pointer">이 기사 앱에 반영</button>':'')
   +'</div>';
 }
+// 기사 앱 응원 문구용 이츠 설정(금액 규칙만, 개인 정산 금액 없음)
+function _cpPayCfg(){try{var c=_dwEatsCfg();return {overMin:c.overMin,overAmt:c.overAmt,evAcc:c.evAcc,events:(c.events||[]).filter(function(e){return e.type!=='manual';}).map(function(e){return {name:e.name||_DW_EV_TYPES[e.type],type:e.type,from:e.from,min:e.min,days:e.days,amt:e.amt};})};}catch(e){return null;}}
 // 선택한 주(기본 최근 주)의 현황을 매칭된 기사 앱(dw_driver_stats.cpDays)으로 보냄. onlyName이 있으면 그 기사만
 window._daCpPushWeek=function(onlyName,week){
   var D=window._cpaData||{byName:{}},did=window._cpaDid||(_CU&&(_CU.dealerId||_CU.uid))||'';
@@ -19110,7 +19128,7 @@ window._daCpPushWeek=function(onlyName,week){
     if(!s.days.length)return Promise.resolve();
     var drv=_bmMatchDriver(r);
     if(!drv){miss.push(nm);return Promise.resolve();}
-    s.name=nm;s.forAu=drv.uid;s.at=new Date().toISOString();
+    s.name=nm;s.forAu=drv.uid;s.at=new Date().toISOString();s.pay=_cpPayCfg();
     return _dwStatsPost({cpDaysOnly:true,dealerId:did,driverUid:drv.uid,driverName:drv.name,period:_dwPeriodStr(),cpDays:JSON.stringify(s)})
       .then(function(res){if(res&&res.ok)done++;else fail++;}).catch(function(){fail++;});
   });
