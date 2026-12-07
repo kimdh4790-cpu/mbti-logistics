@@ -69,7 +69,14 @@ async function main() {
   if (!fs.existsSync(statePath)) { log('bm-state.json 없음 — PC 에서 login.js 먼저 실행'); await post({ needLogin: true, reason: 'no-state' }, cfg.key); return; }
 
   const { chromium } = require('playwright');
-  const browser = await chromium.launch({ headless: true, executablePath: chromiumPath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  // 윈도우 PC 에서 시험 실행할 때(2026-12-07 원인 가리기용): 설치된 크롬을 창 없이 씀
+  let browser;
+  if (process.platform === 'win32') {
+    try { browser = await chromium.launch({ headless: true, channel: 'chrome' }); }
+    catch (e) { browser = await chromium.launch({ headless: true }); }
+  } else {
+    browser = await chromium.launch({ headless: true, executablePath: chromiumPath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  }
   try {
     const ctx = await browser.newContext({ storageState: statePath, locale: 'ko-KR', timezoneId: 'Asia/Seoul',
       userAgent: cfg.ua || undefined, viewport: { width: 1280, height: 900 } });
