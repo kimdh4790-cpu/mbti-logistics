@@ -16342,7 +16342,10 @@ function _dwRenderDriverDash(s){
         +'</div>';
       }
 
+    } else if(tab==='delivery'&&_cpDriverOnly(s)){
+      html+=_cpDriverDeliveryInfo(s.cpDays); // 쿠팡이츠만 하는 기사: 배민 SLA(푸드·배민스토어·비마트) 대신 이츠 항목 (사용자 2026-12-07 '이츠정보는 배민과 달라')
     } else if(tab==='delivery'){
+      html+=_cpDriverDeliveryInfo(s.cpDays); // 배민·이츠 둘 다 하는 기사: 이츠 칸을 위에 같이
       html+='<div style="background:var(--bg2);border-radius:16px;overflow:hidden">'
         +'<div onclick="var d=document.getElementById(\'dw-del-body\');d.style.display=d.style.display===\'none\'?\'block\':\'none\';this.querySelector(\'span\').textContent=d.style.display===\'none\'?\'∨\':\'∧\'" style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;cursor:pointer">'
           +'<span style="font-size:14px;font-weight:800">배달상세</span>'
@@ -18567,6 +18570,31 @@ function _cpDriverWeekCard(raw){
     +(b.latest?'<div style="font-size:11px;color:var(--text3);margin-top:8px">'+b.latest.slice(5).replace('-','.')+'('+_bmDow(b.latest)+')까지 쿠팡이츠 정산 기준</div>':'')
   +'</div>';
 }
+// 기사 화면 '배달정보' 탭 — 쿠팡이츠 (사용자 2026-12-07 '이츠정보는 배민과 달라'). 배민 SLA(푸드·배민스토어·비마트) 구분이 없으므로
+// 대리점이 올린 이츠 엑셀(완료) + 정산 화면에서 넣은 거절·취소로 이번 주 합계·수락률·날짜별 표. 금액 없음
+function _cpDriverDeliveryInfo(raw){
+  var b=null;try{b=raw?JSON.parse(raw):null;}catch(e){b=null;}
+  if(!b||!b.week||!b.days||!b.days.length)return '';
+  if(_CU&&_CU.role==='driver'&&b.forAu&&b.forAu!==_CU.uid)return '';
+  var t=b.total||{},done=+t.done||0,rej=+t.rej||0,can=+t.can||0,hasCan=b.days.some(function(x){return x.can!=null;});
+  var acc=done+rej>0?Math.round(done/(done+rej)*1000)/10:null,we=b.weekEnd||_bmAddDays(b.week,6);
+  var line=function(l,v,c){return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border)"><span style="font-size:14px;font-weight:800">'+l+'</span><span style="font-size:14px;font-weight:800'+(c?';color:'+c:'')+'">'+v+'</span></div>';};
+  var byD={};b.days.forEach(function(x){byD[x.date]=x;});
+  var th='padding:6px 4px;font-size:11px;color:var(--text3);font-weight:600;text-align:right',td='padding:7px 4px;font-size:13px;text-align:right;border-top:1px solid var(--border);font-variant-numeric:tabular-nums';
+  var rows='';
+  for(var i=0;i<7;i++){var d=_bmAddDays(b.week,i),x=byD[d];
+    rows+='<tr><td style="'+td+';text-align:left;color:'+(x?'var(--text1)':'var(--text3)')+'">'+d.slice(5).replace('-','.')+' '+_bmDow(d)+'</td>'
+      +(x?'<td style="'+td+';font-weight:800">'+x.done+'</td><td style="'+td+(x.rej?';color:#dc2626':'')+'">'+(+x.rej||0)+'</td>'+(hasCan?'<td style="'+td+'">'+(+x.can||0)+'</td>':'')
+         :'<td style="'+td+';color:var(--text3)">-</td><td style="'+td+';color:var(--text3)">-</td>'+(hasCan?'<td style="'+td+';color:var(--text3)">-</td>':''))+'</tr>';}
+  return '<div style="background:var(--bg2);border-radius:16px;padding:14px 16px;margin-bottom:14px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span style="font-size:14px;font-weight:800">쿠팡이츠 배달상세</span>'
+      +'<span style="font-size:11px;color:var(--text3)">'+b.week.slice(5).replace('-','.')+'('+_bmDow(b.week)+') ~ '+we.slice(5).replace('-','.')+'('+_bmDow(we)+')</span></div>'
+    +line('배달완료','총 '+done.toLocaleString()+'건')+line('거절','총 '+rej+'건',rej?'#dc2626':'')+(hasCan?line('배차취소','총 '+can+'건'):'')
+    +line('수락률',acc==null?'-':acc+'%',acc==null?'':_accCol(acc,'cpe'))
+    +'<table style="width:100%;border-collapse:collapse;margin-top:8px"><thead><tr><th style="'+th+';text-align:left">날짜</th><th style="'+th+'">완료</th><th style="'+th+'">거절</th>'+(hasCan?'<th style="'+th+'">취소</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table>'
+    +'<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">완료는 쿠팡이츠 정산 엑셀, 거절·취소는 대리점이 넣은 값이에요. 수락률 = 완료 ÷ (완료 + 거절).'+(b.latest?' '+b.latest.slice(5).replace('-','.')+'('+_bmDow(b.latest)+')까지 기준.':'')+'</div>'
+  +'</div>';
+}
 // 쿠팡이츠 현황만 있고 배민 현황이 없는 기사: 메인 탭에 배민 칸(시간대·SLA) 대신 쿠팡이츠 카드만
 function _cpDriverOnly(s){
   if(!s||s.bmDays||!_cpDriverWeekCard(s.cpDays))return false;
@@ -19060,8 +19088,8 @@ function _daCpLoad(did){
 }
 // 기사 1명의 한 주 요약 (기사 앱으로 보내는 모양)
 function _daCpWeekOf(r,week){
-  var days=[],t={done:0,rej:0};
-  for(var i=0;i<7;i++){var d=_bmAddDays(week,i),x=r.days[d];if(!x)continue;days.push({date:d,done:x.done,rej:x.rej});t.done+=x.done;t.rej+=x.rej;}
+  var days=[],t={done:0,rej:0,can:0};
+  for(var i=0;i<7;i++){var d=_bmAddDays(week,i),x=r.days[d];if(!x)continue;days.push({date:d,done:x.done,rej:x.rej,can:+x.can||0});t.done+=x.done;t.rej+=x.rej;t.can+=(+x.can||0);}
   return {week:week,weekEnd:_bmAddDays(week,6),latest:days.length?days[days.length-1].date:'',total:t,days:days};
 }
 // 거점 분리 (사용자 2026-12-07 '거점 분리도 했지?'): 기사 관리의 거점(drivers.camp)으로 이츠 주간 표·알림·월 누적을 나눔. 이름으로 연결 안 된 라이더는 '거점 미지정'
