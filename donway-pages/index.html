@@ -18420,6 +18420,7 @@ function pageDeliveryDrivers(){
   var c=document.getElementById('content');
   if(!_db||!_CU){c.innerHTML='<div class="empty">로그인 후 이용하세요</div>';return;}
   var did=_CU.dealerId||_CU.uid||'';window._bsDid=did;
+  window._ddEditing=null; // 기사 상세를 열어 둔 채 메뉴·뒤로가기로 다시 들어오면 목록이 안 그려지고 '불러오는 중'에 멈추던 문제 (2026-12-07)
   c.innerHTML=_bsStyle()+'<div class="bs" id="dd-root"><div class="bs-empty">불러오는 중…</div></div>';
   _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){}).then(function(){
     return _db.collection('companies').doc(did).get().then(function(cs){window._ddHubs=((cs.exists&&cs.data().dlvHubs)||[]).filter(Boolean);}).catch(function(){window._ddHubs=window._ddHubs||[];});
