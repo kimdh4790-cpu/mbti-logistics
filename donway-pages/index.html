@@ -18465,7 +18465,7 @@ function _bsPushReg(){
 window._bsPushOn=function(){
   Notification.requestPermission().then(function(p){
     if(p==='granted'){_bsPushReg();toast('정산서가 오면 알림으로 알려 드려요');}
-    else toast('알림이 꺼져 있어요. 휴대폰 설정에서 허용해 주세요');
+    else toast('알림이 차단돼 있어요. 주소창 자물쇠 → 권한 → 알림을 켜 주세요');
   });
 };
 // 쿠팡이츠 정산(기존 화면)으로 갔을 때 배민으로 돌아오는 탭
@@ -40345,16 +40345,38 @@ function _showWelcome(){
     var _nLabel='🔔 정산 알림 받기';
     notifBtn.textContent=_nLabel;
     notifBtn.style.cssText='background:#00e87a;color:#000;border:none;border-radius:100px;padding:12px 32px;min-height:44px;font-size:13px;font-weight:800;cursor:pointer;width:100%;display:block;position:relative;z-index:10001';
-    if(Notification.permission==='denied')setTimeout(function(){_nSay(_nBlocked);},0);
+    // 이미 '차단'이면 브라우저가 요청 창을 다시 띄우지 않음 → 눌러도 반응 없어 보였음 (2026-12-07). 차단 상태를 버튼에 보이고, 누르면 기기별 켜는 방법 + '다시 확인'
+    function _nDev(){var u=navigator.userAgent||'';
+      if(/KAKAOTALK/i.test(u))return '<b>카카오톡 안에서 열려 있어요.</b> 오른쪽 위 <b>⋮ → 다른 브라우저로 열기</b>(크롬)로 연 뒤 다시 눌러 주세요.';
+      if(/iPhone|iPad/i.test(u))return '아이폰은 사파리 <b>공유 → 홈 화면에 추가</b>로 연 앱에서만 알림이 돼요. 이미 그렇게 열었다면 <b>설정 → 알림 → DONWAY → 알림 허용</b>을 켜 주세요.';
+      if(/SamsungBrowser/i.test(u))return '삼성 인터넷: 주소창 <b>자물쇠</b> 또는 <b>≡ → 설정 → 사이트 및 다운로드 → 알림</b>에서 donway.ai.kr을 <b>허용</b>으로 바꿔 주세요.';
+      if(/Android/i.test(u))return '크롬: 주소창 왼쪽 <b>자물쇠(또는 ⓘ)</b> → <b>권한</b> → <b>알림</b>을 켜 주세요. 홈 화면 앱으로 열었다면 <b>휴대폰 설정 → 앱 → DONWAY(또는 크롬) → 알림</b>을 켜 주세요.';
+      return '주소창 왼쪽 <b>자물쇠(사이트 정보)</b> → <b>알림</b> → <b>허용</b>으로 바꿔 주세요.';}
+    var _nRe=document.createElement('button');_nRe.type='button';_nRe.textContent='설정 바꿨어요 · 다시 확인';
+    _nRe.style.cssText='display:none;margin-top:8px;width:100%;min-height:44px;border:1px solid rgba(255,255,255,.5);border-radius:100px;background:transparent;color:#fff;font-size:13px;font-weight:700;cursor:pointer';
+    function _nShowBlocked(){
+      notifBtn.disabled=false;notifBtn.textContent='🔕 알림이 차단돼 있어요 · 켜는 방법';
+      _nSay('<b>이 브라우저에서 DONWAY 알림이 차단돼 있어서</b> 허용 창이 다시 뜨지 않아요.<br>'+_nDev()+'<br>바꾼 뒤 아래 <b>다시 확인</b>을 눌러 주세요. 알림 없이도 정산서는 앱에서 볼 수 있어요.');
+      _nRe.style.display='block';
+      notifMsg.style.transition='background .3s';notifMsg.style.background='rgba(253,230,138,.25)';notifMsg.style.borderRadius='8px';notifMsg.style.padding='8px';
+      setTimeout(function(){notifMsg.style.background='transparent';},600);
+    }
+    _nRe.onclick=function(){
+      if(Notification.permission==='granted'){_nRe.style.display='none';notifBtn.onclick();return;}
+      if(Notification.permission==='default'){_nRe.style.display='none';notifBtn.textContent=_nLabel;notifBtn.onclick();return;}
+      _nSay('아직 <b>차단</b>으로 돼 있어요.<br>'+_nDev()+'<br>바꿨는데도 그대로면 페이지를 새로고침해 주세요.');
+    };
+    try{if(navigator.permissions&&navigator.permissions.query)navigator.permissions.query({name:'notifications'}).then(function(st){st.onchange=function(){if(Notification.permission!=='denied'&&_nRe.style.display==='block'){_nRe.onclick();}};}).catch(function(){});}catch(e){}
+    if(Notification.permission==='denied')setTimeout(function(){notifBtn.textContent='🔕 알림이 차단돼 있어요 · 켜는 방법';},0);
     notifBtn.onclick=function(){
-      if(Notification.permission==='denied'){_nSay(_nBlocked);return;}
+      if(Notification.permission==='denied'){try{Notification.requestPermission();}catch(e){}_nShowBlocked();return;}
       notifBtn.textContent='⏳ 브라우저 창에서 "허용"을 눌러 주세요';
       notifBtn.disabled=true;
       _nSay('주소창 아래에 뜨는 알림 요청 창에서 <b>허용</b>을 눌러 주세요. 창이 안 보이면 주소창 오른쪽 종 모양 아이콘을 눌러 보세요.');
       var _p;try{_p=Notification.requestPermission();}catch(e){_p=null;}
       Promise.resolve(_p).then(function(perm){
         perm=perm||Notification.permission;
-        if(perm==='denied'){notifBtn.disabled=false;notifBtn.textContent=_nLabel;_nSay(_nBlocked);return;}
+        if(perm==='denied'){_nShowBlocked();return;}
         if(perm!=='granted'){notifBtn.disabled=false;notifBtn.textContent=_nLabel;_nSay('알림 요청 창이 닫혔어요. 다시 눌러서 <b>허용</b>을 골라 주세요.');return;}
         notifBtn.textContent='⏳ 알림 등록 중...';
         var _to=new Promise(function(_,rj){setTimeout(function(){rj(new Error('timeout'));},15000);});
@@ -40384,6 +40406,7 @@ function _showWelcome(){
     };
     notifArea.appendChild(notifBtn);
     notifArea.appendChild(notifMsg);
+    notifArea.appendChild(_nRe);
   } else {
     notifArea.innerHTML='<div style="font-size:11px;color:#86efac">✅ 알림 허용됨</div>';
     // 이미 허용됐으면 바로 FCM 등록
