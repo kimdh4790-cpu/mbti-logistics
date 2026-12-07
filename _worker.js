@@ -276,7 +276,8 @@ async function _bmLiveSend(tok, did, siteN, siteValsStr, siteRidersStr, valsStr,
     if (onlyUid && u !== onlyUid) continue;
     const o = u && mine[u];
     if (!o && u && other.has(u)) continue;
-    msgs.set(t, o ? {title, body:`내 완료 ${fmt(o.done)} · 거절 ${fmt(o.rej)} · 취소 ${fmt(o.can)}` + (o.acc!=null ? ` · 수락률 ${o.acc}%` : '') + '\n' + text} : {title, body:text});
+    // 연결된 기사는 제목에 이름(사용자 2026-12-07 '기사 공유 시 이름도 같이')
+    msgs.set(t, o ? {title:(o.n ? o.n+'님 · ' : '') + title, body:`내 완료 ${fmt(o.done)} · 거절 ${fmt(o.rej)} · 취소 ${fmt(o.can)}` + (o.acc!=null ? ` · 수락률 ${o.acc}%` : '') + '\n' + text} : {title, body:text});
   }
   let sent = 0;
   const tag = 'bmlive' + (siteN ? '-'+siteN : '');
