@@ -7333,7 +7333,32 @@ service cloud.firestore {
         const _bpMask = Object.keys(_bpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
         const _bpW = await fetch(`${_bpDoc}?${_bpMask}&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_bpF})});
         if (!_bpW.ok) return _bpErr(500,'save failed '+_bpW.status);
-        return new Response(JSON.stringify({ok:true,at:_bpNow}),{headers:_bpH});
+        // 들어올 때마다 소속 기사(배민·둘 다)에게 앱 알림 (사용자 2026-12-07 '30분마다 매번').
+        // 같은 tag 로 보내 휴대폰 알림이 쌓이지 않고 최신 1개로 바뀜. 실패해도 수집 저장은 성공 처리.
+        let _bpSent = 0;
+        if (!_bpB.needLogin) {
+          try {
+            const _bpV = JSON.parse(_bpF.vals.stringValue), _bpSiteN = String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim();
+            const _bpSv = _bpSiteN ? ((JSON.parse(_bpF.siteVals?.stringValue||'{}')[_bpSiteN]||{}).v || _bpV) : _bpV;
+            const _bpFmt = x => x==null ? '-' : String(x);
+            const _bpTitle = '배민 실시간 현황' + (_bpSiteN ? ' · '+_bpSiteN : '');
+            const _bpText = `수락률 ${_bpFmt(_bpSv.acc)}% · 완료 ${_bpFmt(_bpSv.done)} · 거절 ${_bpFmt(_bpSv.rej)} · 취소 ${_bpFmt(_bpSv.can)}` + (_bpSv.at ? ` (${_bpSv.at} 기준)` : '');
+            const _bpQ = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_bpDid}}},limit:1000}})});
+            const _bpRows = (await _bpQ.json().catch(()=>[])) || [];
+            const _bpToks = new Set();
+            for (const _bpRow of (Array.isArray(_bpRows)?_bpRows:[])) {
+              const _bpDf = _bpRow.document?.fields || {};
+              if ((_bpDf.platform?.stringValue||'') === 'cpe') continue; // 쿠팡이츠 전용 기사 제외
+              const _bpT = _bpDf.fcmToken?.stringValue||'';
+              if (_bpT) _bpToks.add(_bpT);
+            }
+            for (const _bpT of _bpToks) {
+              const _bpR = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_bpT,notification:{title:_bpTitle,body:_bpText},android:{priority:'high',notification:{tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:'')}},webpush:{notification:{icon:'/donway-icon-192.png',tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:''),renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+              if (_bpR.ok) _bpSent++;
+            }
+          } catch(e) { /* 알림 실패는 무시 */ }
+        }
+        return new Response(JSON.stringify({ok:true,at:_bpNow,pushed:_bpSent}),{headers:_bpH});
       } catch(e) { return _bpErr(500, e.message); }
     }
 
