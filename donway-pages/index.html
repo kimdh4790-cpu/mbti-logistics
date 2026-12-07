@@ -18086,10 +18086,10 @@ function _blSitesHtml(box,sites){
 // 완료 합계 = 일일 현황 완료(슬롯 9~24시) + 시간 외 완료 (라이더봇 카드와 같은 셈). 대리점 화면에는 이미지 저장·공유 버튼
 var _BL_BOTN=['아침점심피크','오후 논피크','저녁 피크','심야 논피크'];
 function _blBotData(site,e){
-  e=e||{};var v=e.v||{},sl=(v.slots||[]).map(function(s,i){s=s||{};var p=s.tg?Math.round((+s.done||0)/s.tg*100):(s.pct!=null?Math.round(+s.pct):null);return {n:_BL_BOTN[i],done:s.done,tg:s.tg,p:p};}).filter(function(x){return x.tg!=null||x.done!=null;});
+  e=e||{};var v=e.v||{},sl=(v.slots||[]).map(function(s,i){s=s||{};var p=s.tg?Math.round((+s.done||0)/s.tg*100):(s.pct!=null?Math.round(+s.pct):null);return {n:_BL_BOTN[i],done:s.done,tg:s.tg,p:p,left:s.tg==null?null:Math.max(0,(+s.tg||0)-(+s.done||0))};}).filter(function(x){return x.tg!=null||x.done!=null;});
   var t=e.at?new Date(e.at):null,W='일월화수목금토';
   return {site:site,when:t&&!isNaN(t)?(t.getMonth()+1)+'월 '+t.getDate()+'일 '+W[t.getDay()]+'요일 '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0'):(v.at||''),
-    run:e.run,slots:sl,tot:(v.done!=null||v.otDone!=null)?(+v.done||0)+(+v.otDone||0):null,rc:(+v.rej||0)+(+v.can||0),acc:v.acc,ot:+v.otDone||0,at:e.at};
+    run:e.run,slots:sl,tot:(v.done!=null||v.otDone!=null)?(+v.done||0)+(+v.otDone||0):null,rc:(+v.rej||0)+(+v.can||0),rej:v.rej,can:v.can,acc:v.acc,ot:+v.otDone||0,at:e.at};
 }
 function _blBotHtml(box,site,e){
   var D=_blBotData(site,e);if(!D.slots.length&&D.tot==null)return '';
@@ -18099,7 +18099,7 @@ function _blBotHtml(box,site,e){
   var nowH=new Date().getHours(),HR=[[9,13],[13,17],[17,20],[20,24]];
   var cu=function(v,d,suf){return v==null?'-':'<span data-cu="'+(+v)+'" data-cd="'+(d||0)+'">'+f(v)+'</span>'+(suf||'');};
   var bars=D.slots.map(function(s,i){var w=Math.max(0,Math.min(100,s.p||0)),ok=(s.p||0)>=100,idx=_BL_BOTN.indexOf(s.n),live=idx>=0&&nowH>=HR[idx][0]&&nowH<HR[idx][1];
-    return '<div style="display:grid;gap:4px"><div style="display:flex;justify-content:space-between;align-items:center;font-size:14px"><span style="font-weight:700;display:flex;align-items:center;gap:6px">'+s.n+(live?'<span class="blb-live" aria-label="지금 시간대"></span>':'')+'</span><span style="font-variant-numeric:tabular-nums">'+cu(s.done)+' / '+f(s.tg)+'</span></div>'
+    return '<div style="display:grid;gap:4px"><div style="display:flex;justify-content:space-between;align-items:center;font-size:14px"><span style="font-weight:700;display:flex;align-items:center;gap:6px">'+s.n+(live?'<span class="blb-live" aria-label="지금 시간대"></span>':'')+'</span><span style="font-variant-numeric:tabular-nums;font-size:13px">완료 <b>'+cu(s.done)+'</b>건 · 남은 <b style="color:'+(s.left?'#fbbf77':'#3ddc97')+'">'+(s.left==null?'-':cu(s.left))+'</b>건</span></div>'
       +'<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;position:relative"><div class="blb-bar'+(ok?' ok':'')+'" style="width:'+w+'%;animation-delay:'+(0.25+i*0.15)+'s"></div></div><b style="min-width:56px;text-align:right;font-size:14px;color:'+(ok?'#c9a84c':'#fff')+'">'+(s.p==null?'-':cu(s.p,0,'%'))+'</b></div></div>';}).join('');
   var bst='min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(201,168,76,.6);background:transparent;color:#c9a84c;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit';
   var save=box!=='dw-bl'?'<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" onclick="_blBotSave(\''+box+'\')" style="'+bst+'">이미지 공유</button><button type="button" onclick="_blSendNow({site:(window._blBotD[\''+box+'\']||{}).site})" style="'+bst+'">이 거점 알림 보내기</button></div>':'';
@@ -18117,7 +18117,7 @@ function _blBotHtml(box,site,e){
     +'<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
     +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px">'+esc(site)+'<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div><div style="font-size:12px;color:rgba(255,255,255,.6)">'+esc(D.when)+'</div></div>'+save+'</div>'
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0">'+ring
-    +'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;flex:1;min-width:0">'+stat('완료',cu(D.tot,0,'<i style="font-style:normal;font-size:13px">건</i>'))+stat('거절·취소',cu(D.rc,0,'<i style="font-style:normal;font-size:13px">건</i>'))
+    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 10px;flex:1;min-width:0">'+stat('완료',cu(D.tot,0,'<i style="font-style:normal;font-size:13px">건</i>'))+stat('거절',cu(D.rej,0,'<i style="font-style:normal;font-size:13px">건</i>'))+stat('취소',cu(D.can,0,'<i style="font-style:normal;font-size:13px">건</i>'))
     +(D.run!=null?stat('운행중',cu(D.run,0,'<i style="font-style:normal;font-size:13px">명</i>')):'')+(D.ot?stat('시간외',cu(D.ot,0,'<i style="font-style:normal;font-size:13px">건</i>')):'')+'</div></div>'
     +bars
     +'<div style="font-size:12px;color:rgba(255,255,255,.5)">배달의민족 · 완료는 시간외(09시 이전) 포함 · 30분마다 자동 수집'+(D.at?' · 마지막 '+_blHm(D.at):'')+'</div></div>';
@@ -18188,11 +18188,11 @@ function _blBotCanvas(D){
   g.fillStyle='rgba(255,255,255,.85)';F(24);g.fillText('배달의민족'+(D.run!=null?'  ·  운행중 '+D.run+'명':''),pad,y);y+=24;
   g.fillStyle='rgba(255,255,255,.15)';g.fillRect(pad,y,W-pad*2,2);y+=44;
   D.slots.forEach(function(s){var ok=(s.p||0)>=100,w=W-pad*2-110;
-    g.fillStyle='#fff';F(24,1);g.fillText(s.n,pad,y);var r=(s.done==null?'-':s.done)+' / '+(s.tg==null?'-':s.tg);F(24);g.textAlign='right';g.fillText(r,W-pad,y);g.textAlign='left';
+    g.fillStyle='#fff';F(24,1);g.fillText(s.n,pad,y);var r='완료 '+(s.done==null?'-':s.done)+'건 · 남은 '+(s.left==null?'-':s.left)+'건';F(24);g.textAlign='right';g.fillText(r,W-pad,y);g.textAlign='left';
     g.fillStyle='rgba(255,255,255,.12)';g.fillRect(pad,y+14,w,14);g.fillStyle=ok?'#c9a84c':'rgba(201,168,76,.55)';g.fillRect(pad,y+14,w*Math.max(0,Math.min(100,s.p||0))/100,14);
     g.fillStyle=ok?'#c9a84c':'#fff';F(24,1);g.textAlign='right';g.fillText(s.p==null?'-':s.p+'%',W-pad,y+30);g.textAlign='left';y+=rowH;});
   g.fillStyle='rgba(255,255,255,.15)';g.fillRect(pad,y-20,W-pad*2,2);y+=16;
-  g.fillStyle='#fff';F(26,1);g.fillText('완료 '+(D.tot==null?'-':D.tot)+'건  ·  거절·취소 '+D.rc+'건  ·  수락률 '+(D.acc==null?'-':D.acc+'%'),pad,y);y+=36;
+  g.fillStyle='#fff';F(26,1);g.fillText('완료 '+(D.tot==null?'-':D.tot)+'건  ·  거절 '+(D.rej==null?'-':D.rej)+'건  ·  취소 '+(D.can==null?'-':D.can)+'건  ·  수락률 '+(D.acc==null?'-':D.acc+'%'),pad,y);y+=36;
   g.fillStyle='rgba(255,255,255,.6)';F(22);if(D.ot)g.fillText('시간외(09시 이전) '+D.ot+'건 포함',pad,y);y+=34;
   g.fillStyle='rgba(255,255,255,.45)';F(20);g.fillText('DONWAY · 배민 30분 자동 수집',pad,y);
   return c;
