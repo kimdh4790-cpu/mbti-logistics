@@ -53,6 +53,22 @@ test('정산서 공제 줄: 항목명 + % + 금액 (기사용도 동일)', () =>
   assert.ok(h.includes('세무 기장비 (건당 200원 × 326건)'));
   assert.ok(!h.includes('5.8'));
 });
+test('대리점 수수료: 금액(건당 원)·퍼센트(세전 %) 차감 줄, 기본 0원 (사용자 2026-12-07)', () => {
+  assert.deepStrictEqual([api._BS_DEF.dfT, api._BS_DEF.dfV], ['won', 0]);
+  const R = (a, b) => a + '=' + b + ';';
+  const r0 = api._bsCalc(rd, null, c);
+  assert.strictEqual(r0.df, 0);
+  assert.ok(!/대리점 수수료/.test(api._bsDedRows(r0, R)));
+  const rw = api._bsCalc(rd, null, Object.assign({}, c, { dfT: 'won', dfV: 100 }));
+  assert.strictEqual(rw.df, 326 * 100);
+  assert.strictEqual(rw.net, r0.net - 32600);
+  assert.ok(api._bsDedRows(rw, R).includes('대리점 수수료 (건당 100원 × 326건)=−32,600원'));
+  const rp = api._bsCalc(rd, null, Object.assign({}, c, { dfT: 'pct', dfV: 2 }));
+  assert.strictEqual(rp.df, Math.round(rp.gross * 0.02));
+  assert.ok(api._bsDedRows(rp, R).includes('대리점 수수료 (세전의 2%)'));
+  const api3 = new Function('window', code + '\nreturn {_bsC};')({ _bsCfg: { dfT: 'pct', dfV: '5' } });
+  assert.deepStrictEqual([api3._bsC().dfT, api3._bsC().dfV], ['pct', 5]);
+});
 test('SLA 취소: 입력값이 있으면 sla.can, 없으면 null', () => {
   assert.strictEqual(api._bsCalc(rd, { done: 300, rej: 5, can: 4 }, c).sla.can, 4);
   assert.strictEqual(api._bsCalc(rd, { done: 300, rej: 5 }, c).sla.can, null);

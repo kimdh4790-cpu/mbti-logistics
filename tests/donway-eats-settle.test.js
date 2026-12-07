@@ -9,7 +9,7 @@ const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
 const a = src.indexOf('var _DW_EATS_DEFAULT=');
 const b = src.indexOf('// ── 정산 방식 설정 모달 ──');
-const api = new Function(src.slice(a, b) + '\nreturn {_DW_EATS_DEFAULT,_dwEatsWeekKey,_dwEatsCalcDriver,_dwEatsWeekMonth,_dwEatsMonthDays,_dwEatsWeekLabel,_dwEatsEvents,_dwMarginLabel,_dwOverLabel,_dwBdTxt,_DW_EATS_EVENTS};')();
+const api = new Function(src.slice(a, b) + '\nreturn {_DW_EATS_DEFAULT,_dwEatsWeekKey,_dwEatsCalcDriver,_dwEatsWeekMonth,_dwEatsMonthDays,_dwEatsWeekLabel,_dwEatsEvents,_dwMarginLabel,_dwOverLabel,_dwBdTxt,_DW_EATS_EVENTS,_dwDfLabel,_dwDfTxt};')();
 const D = api._DW_EATS_DEFAULT;
 const cfg = Object.assign({}, D, {weekStart:0}); // 일~토로 검증
 
@@ -101,6 +101,22 @@ test('세무 기장비: 건당 200원 / % / 0원', () => {
   const rp = api._dwEatsCalcDriver(d, 0, 100, Object.assign({}, cfg, {bkType:'pct',bkVal:2}), 500000);
   assert.strictEqual(rp.bk, Math.round(rp.gross*0.02));
   assert.strictEqual(api._dwEatsCalcDriver(d, 0, 100, cfg, 500000).bk, 0);
+});
+test('대리점 수수료: 금액(건당 원) / 퍼센트(세전 %) / 기본 0원, 회사 수입에 더함 (사용자 2026-12-07)', () => {
+  const d=[{date:'2026-11-16',orders:100}];
+  const r0 = api._dwEatsCalcDriver(d, 0, 100, cfg, 500000);
+  assert.strictEqual(D.dfVal, 0);
+  assert.strictEqual(r0.df, 0);
+  const rw = api._dwEatsCalcDriver(d, 0, 100, Object.assign({}, cfg, {dfType:'won',dfVal:300}), 500000);
+  assert.strictEqual(rw.df, 100*300);
+  assert.strictEqual(rw.gross, r0.gross);
+  assert.strictEqual(rw.net, r0.net - 30000);
+  assert.strictEqual(rw.company, r0.company + 30000);
+  const rp = api._dwEatsCalcDriver(d, 0, 100, Object.assign({}, cfg, {dfType:'pct',dfVal:3}), 500000);
+  assert.strictEqual(rp.df, Math.round(rp.gross*0.03));
+  assert.strictEqual(rp.net, rp.gross - rp.tax - rp.emp - rp.ind - rp.bk - rp.df);
+  assert.strictEqual(api._dwDfTxt({dfType:'won',dfVal:300}, 100), '건당 300원 × 100건');
+  assert.strictEqual(api._dwDfLabel({dfType:'pct',dfVal:3}), '세전의 3%');
 });
 test('기본 주 = 수~화', () => {
   assert.strictEqual(D.weekStart, 3);
