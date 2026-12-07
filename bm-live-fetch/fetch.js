@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const { parse, looksValid } = require('./parse');
+const { parse, looksValid, parseRiderTable, enrichRiders } = require('./parse');
 
 const DIR = __dirname;
 const URL_LIVE = 'https://deliverycenter.baemin.com/delivery/history';
@@ -83,6 +83,49 @@ function dumpRiders(res, dir, i, name) {
     try { fs.chmodSync(path.join(dir, 'last-riders-' + i + '.json'), 0o600); } catch (e) {}
     log('[' + name + '] 기사별 응답 구조 (' + res.url.split('?')[1] + '):\n' + JSON.stringify(shape(res.body, 0), null, 1).slice(0, 2500));
   } catch (e) { log('기사별 응답 저장 실패', e.message); }
+}
+
+// 화면의 '라이더 운행 현황' 표 → { cols:[머리글(묶음 포함) 글자], rows:[[셀 글자]] }. 브라우저 안에서 실행
+function readRiderTableInPage() {
+  const tb = [...document.querySelectorAll('table')].find(t => /운행\s*상태/.test(t.innerText));
+  if (!tb) return null;
+  const clean = x => String(x || '').replace(/\s+/g, ' ').replace(/[↑↓⇅↕]/g, '').trim();
+  const grid = [];
+  [...tb.querySelectorAll('thead tr')].forEach((tr, ri) => {
+    grid[ri] = grid[ri] || [];
+    let ci = 0;
+    [...tr.children].forEach(td => {
+      while (grid[ri][ci] !== undefined) ci++;
+      const cs = +td.colSpan || 1, rs = +td.rowSpan || 1, t = clean(td.innerText);
+      for (let a = 0; a < rs; a++) { grid[ri + a] = grid[ri + a] || []; for (let b = 0; b < cs; b++) grid[ri + a][ci + b] = t; }
+      ci += cs;
+    });
+  });
+  const n = Math.max(0, ...grid.map(r => r.length));
+  const cols = [];
+  for (let c = 0; c < n; c++) { const p = []; grid.forEach(r => { const t = r[c] || ''; if (t && p[p.length - 1] !== t) p.push(t); }); cols.push(p.join(' ')); }
+  const rows = [...tb.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => clean(td.innerText)));
+  return { cols, rows };
+}
+// '20개씩 보기'를 가장 큰 개수로 바꿔 한 페이지에 다 보이게 (안 되면 그냥 둠)
+async function showAllRiders(page) {
+  try {
+    const sel = page.getByText(/\d+개씩 보기/).first();
+    if (!(await sel.isVisible({ timeout: 2000 }).catch(() => false))) return;
+    const total = +(((await page.evaluate(() => document.body.innerText)).match(/총\s*(\d+)\s*명/) || [])[1] || 0);
+    const cur = +(((await sel.innerText().catch(() => '')).match(/(\d+)개씩/) || [])[1] || 0);
+    if (total && cur && total <= cur) return;
+    await sel.click({ timeout: 3000 });
+    await page.waitForTimeout(700);
+    const opts = page.getByText(/^\s*\d+개씩 보기\s*$/);
+    let best = null, bestN = cur;
+    for (let i = 0; i < await opts.count(); i++) {
+      const o = opts.nth(i); const k = +(((await o.innerText().catch(() => '')).match(/(\d+)/) || [])[1] || 0);
+      if (k > bestN && await o.isVisible().catch(() => false)) { best = o; bestN = k; }
+    }
+    if (best) { await best.click({ timeout: 3000 }); await page.waitForTimeout(2000); }
+    else await page.keyboard.press('Escape').catch(() => {});
+  } catch (e) {}
 }
 
 async function main() {
@@ -172,10 +215,21 @@ async function main() {
       }
       const t2 = site ? await page.evaluate(() => document.body.innerText) : text;
       fs.writeFileSync(path.join(DIR, site ? 'last-page-' + sites.indexOf(site) + '.txt' : 'last-page.txt'), page.url() + '\n\n' + t2);
-      if (ridersRes) dumpRiders(ridersRes, DIR, site ? sites.indexOf(site) : 0, site || '기본');
       const vals = parse(t2);
       if (!looksValid(vals)) { log('[' + (site || '기본') + '] 숫자를 찾지 못함 — last-page 파일 확인'); continue; }
-      const r = await post(site ? { site, vals } : { vals }, cfg.key);
+      // 기사별: 표를 한 페이지에 다 보이게 한 뒤(가능하면) 표 글자를 읽고, API 응답에서 라이더 ID·휴대폰번호를 붙임
+      let riders = [];
+      try {
+        await showAllRiders(page);
+        const tbl = await page.evaluate(readRiderTableInPage);
+        riders = parseRiderTable(tbl);
+        if (ridersRes) { dumpRiders(ridersRes, DIR, site ? sites.indexOf(site) : 0, site || '기본'); enrichRiders(riders, ridersRes.body); }
+        const total = ((await page.evaluate(() => document.body.innerText)).match(/총\s*(\d+)\s*명/) || [])[1];
+        log('[' + (site || '기본') + '] 기사 ' + riders.length + '명 읽음' + (total ? ' / 화면 합계 ' + total + '명' : '') +
+          (tbl ? '' : ' (표를 못 찾음)') + ' · 라이더ID ' + riders.filter(x => x.id).length + '명 · 휴대폰 ' + riders.filter(x => x.ph).length + '명');
+        if (tbl && !riders.length) log('표 머리글: ' + JSON.stringify(tbl.cols));
+      } catch (e) { log('기사별 읽기 실패', e.message); }
+      const r = await post(site ? { site, vals, riders } : { vals, riders }, cfg.key);
       sent++;
       log('[' + (site || '기본') + '] 보냄', r.status, '수락률', vals.acc + '%', '완료', vals.done, '거절', vals.rej, '취소', vals.can, '| 응답', r.text.slice(0, 120));
     }

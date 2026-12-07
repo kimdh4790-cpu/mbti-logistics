@@ -16308,7 +16308,7 @@ function _dwRenderDriverDash(s){
 
     if(tab==='live'){
       // 배민 실시간 운영현황 — 메뉴 따로 (사용자 2026-11-24). 대리점이 캡처를 올리고 고친 값만 보임
-      html+='<div id="dw-bl">'+(window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):_blDrvEmpty())+'</div>';
+      html+='<div id="dw-bl">'+_blDrvInner()+'</div>';
     } else if(tab==='main'&&_cpDriverOnly(s)){
       html+=_cpDriverWeekCard(s.cpDays); // 쿠팡이츠만 하는 기사 (2026-12-06)
     } else if(tab==='main'){
@@ -17975,7 +17975,43 @@ function _blSitesHtml(box,sites){
     return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_blSitePick(\''+box+'\',\''+esc(n).replace(/'/g,'')+'\')" style="min-height:44px;padding:0 16px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer">'+esc(n)+'</button>';}).join('')+'</div>'
     +'<div id="'+bid+'">'+_blBoard(bid)+'</div>';
 }
-window._blSitePick=function(box,n){(window._blSiteCur||(window._blSiteCur={}))[box]=n;var el=document.getElementById(box);if(el)el.innerHTML=_blSitesHtml(box,(window._blSiteMap||{})[box]);};
+window._blSitePick=function(box,n){(window._blSiteCur||(window._blSiteCur={}))[box]=n;var el=document.getElementById(box);if(el)el.innerHTML=box==='dw-bl'?_blDrvInner():_blSitesHtml(box,(window._blSiteMap||{})[box]);};
+// 기사별 오늘 현황 (2026-12-07): 자동 수집이 '라이더 운행 현황' 표를 거점별로 보냄 (siteRiders {거점:{at,list:[{n,st,done,rej,can,acc,id,u}]}})
+// u = 연결된 DONWAY 기사(배민 아이디 → 휴대폰번호 → 같은 이름 1명 순으로 서버가 연결). 10명씩 페이지
+function _blRidersHtml(){
+  var R=window._blRidersData||{},names=Object.keys(R).filter(function(n){return R[n]&&Array.isArray(R[n].list);});if(!names.length)return '';
+  var S=window._blRdSt||(window._blRdSt={site:'',pg:0});if(names.indexOf(S.site)<0){S.site=names[0];S.pg=0;}
+  var L=R[S.site].list,per=10,pages=Math.max(1,Math.ceil(L.length/per));if(S.pg>=pages)S.pg=pages-1;
+  var f=function(x){return x==null?'-':esc(String(x));};
+  var linked=L.filter(function(o){return o.u;}).length;
+  var tabs=names.length>1?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">'+names.map(function(n){var on=n===S.site;
+    return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_blRdGo(\''+esc(n).replace(/'/g,'')+'\',0)" style="min-height:44px;padding:0 16px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer">'+esc(n)+'</button>';}).join('')+'</div>':'';
+  var rows=L.slice(S.pg*per,S.pg*per+per).map(function(o){
+    var on=/운행중/.test(o.st||'');
+    return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+(o.id?'<div style="font-size:11px;color:var(--text3);font-weight:400">'+esc(o.id)+'</div>':'')+'</td>'
+      +'<td><span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;'+(on?'background:rgba(22,163,74,.12);color:#15803d':'background:var(--bg2);color:var(--text3)')+'">'+f(o.st||'-')+'</span></td>'
+      +'<td>'+f(o.done)+'</td><td>'+f(o.rej)+'</td><td>'+f(o.can)+'</td><td>'+(o.acc==null?'-':f(o.acc)+'%')+'</td>'
+      +'<td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
+  var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg?'':'disabled')+' onclick="_blRdGo(null,'+(S.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(S.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg<pages-1?'':'disabled')+' onclick="_blRdGo(null,'+(S.pg+1)+')">다음</button></div>':'';
+  return tabs+'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+(R[S.site].at?_blHm(R[S.site].at)+' 기준 · ':'')+L.length+'명 · DONWAY 기사 연결 '+linked+'명'+(linked<L.length?' (미연결은 기사 가입 때 배민 아이디나 같은 이름·휴대폰번호로 연결돼요)':'')+'</div>'
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums" class="bl-rt"><thead><tr><th style="text-align:left">이름</th><th>상태</th><th>완료</th><th>거절</th><th>취소</th><th>수락률</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav
+    +'<style>.bl-rt th,.bl-rt td{padding:8px 6px;border-bottom:1px solid var(--border);white-space:nowrap}.bl-rt th{font-size:12px;color:var(--text3);font-weight:600}</style>';
+}
+window._blRdGo=function(site,pg){var S=window._blRdSt||(window._blRdSt={});if(site!=null)S.site=site;S.pg=Math.max(0,pg|0);var el=document.getElementById('bl-riders');if(el)el.innerHTML=_blRidersHtml();};
+// 기사 앱: 본인 줄(/api/bm-live 의 mine — 서버가 연결된 기사 본인 것만 줌)
+function _blMineHtml(mine){
+  if(!Array.isArray(mine)||!mine.length)return '';
+  var f=function(x){return x==null?'-':esc(String(x));};
+  return mine.map(function(m){var r=m.r||{},on=/운행중/.test(r.st||'');
+    var box=function(lab,val,c){return '<div style="flex:1;min-width:0;text-align:center"><div style="font-size:12px;color:var(--text3)">'+lab+'</div><div style="font-size:24px;font-weight:800;'+(c||'')+'">'+val+'</div></div>';};
+    return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><div style="font-size:16px;font-weight:800">내 오늘 현황'+(m.site&&m.site!=='기본'?' · '+esc(m.site):'')+'</div>'
+      +'<span style="padding:2px 8px;border-radius:6px;font-size:12px;'+(on?'background:rgba(22,163,74,.12);color:#15803d':'background:var(--bg);color:var(--text3)')+'">'+f(r.st||'-')+'</span></div>'
+      +'<div style="display:flex;gap:8px">'+box('완료',f(r.done))+box('거절',f(r.rej),r.rej?'color:#b91c1c':'')+box('취소',f(r.can))+box('수락률',r.acc==null?'-':f(r.acc)+'%',r.acc!=null&&r.acc<80?'color:#b91c1c':'color:#c9a84c')+'</div>'
+      +'<div style="font-size:12px;color:var(--text3);margin-top:8px">배민 기준'+(m.at?' '+_blHm(m.at):'')+' · 30분마다 바뀌어요</div></div>';}).join('');
+}
+function _blDrvInner(){
+  return _blMineHtml(window._blDrvMine)+(window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites):(window._blV||{})['dw-bl']?_blBoard('dw-bl'):(window._blDrvMine&&window._blDrvMine.length?'':_blDrvEmpty()));
+}
 function _blSitesOf(raw){var s=raw;if(typeof s==='string'){try{s=JSON.parse(s);}catch(e){s=null;}}return s&&typeof s==='object'&&Object.keys(s).length?s:null;}
 window._blGo=function(id,tab,slot){var S=(window._blSt||(window._blSt={}))[id]||(window._blSt[id]={});S.tab=tab;S.slot=slot==null?-1:slot;var el=document.getElementById(id);if(el)el.innerHTML=_blBoard(id);};
 
@@ -18004,6 +18040,8 @@ function _blAdminRender(){
     +_blAutoHtml(d);
   var sites=_blSitesOf(d.siteVals);
   if(sites)h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">거점별 자동 수집 (기사 앱에도 거점 버튼으로 보여요)</div><div id="bl-sites">'+_blSitesHtml('bl-sites',sites)+'</div>';
+  var riders=_blSitesOf(d.siteRiders);
+  if(riders){window._blRidersData=riders;h+='<div class="bs-sub" style="font-weight:700;color:var(--text2)">기사별 오늘 현황 (기사에게는 본인 줄만 보여요)</div><div id="bl-riders">'+_blRidersHtml()+'</div>';}
   if(v){
     var O=A.ocr||{},os=O.slots||[];
     var inp=function(path,val,ov,attr){var ed=ov!==undefined&&String(ov==null?'':ov)!==String(val==null?'':val);
@@ -18121,8 +18159,8 @@ function _blDrvFetch(did){
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/bm-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
       if(!res||!res.ok)return;var v=res.data;(window._blV||(window._blV={}))['dw-bl']=v&&v.slots?v:null;
-      window._blDrvSites=_blSitesOf(res.sites);
-      var el=document.getElementById('dw-bl');if(el)el.innerHTML=window._blDrvSites?_blSitesHtml('dw-bl',window._blDrvSites):window._blV['dw-bl']?_blBoard('dw-bl'):_blDrvEmpty();
+      window._blDrvSites=_blSitesOf(res.sites);window._blDrvMine=Array.isArray(res.mine)?res.mine:[];
+      var el=document.getElementById('dw-bl');if(el)el.innerHTML=_blDrvInner();
     }).catch(function(){});
 }
 

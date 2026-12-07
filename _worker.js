@@ -7270,12 +7270,16 @@ service cloud.firestore {
           _blOk = (Array.isArray(_blRows)?_blRows:[]).some(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid);
         }
         if (!_blOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_blH});
-        const _blRes = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=sharedAt&mask.fieldPaths=siteVals`,{headers:{'Authorization':`Bearer ${_blTok}`}});
+        const _blRes = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=sharedAt&mask.fieldPaths=siteVals&mask.fieldPaths=siteRiders`,{headers:{'Authorization':`Bearer ${_blTok}`}});
         if (!_blRes.ok) return new Response(JSON.stringify({ok:true,data:null}),{headers:_blH});
         const _blF = (await _blRes.json()).fields || {};
         let _blV = null; try { _blV = JSON.parse(_blF.vals?.stringValue||'null'); } catch(e) { _blV = null; }
         let _blS = null; try { _blS = JSON.parse(_blF.siteVals?.stringValue||'null'); } catch(e) { _blS = null; }
-        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
+        // 기사별(2026-12-07): 기사에게는 본인(연결된 drivers.uid) 줄만 돌려줌. 다른 기사 수치는 보내지 않음
+        let _blR = {}; try { _blR = JSON.parse(_blF.siteRiders?.stringValue||'{}') || {}; } catch(e) { _blR = {}; }
+        const _blMine = [];
+        if (_blUid) Object.keys(_blR).forEach(k => ((_blR[k]||{}).list||[]).forEach(o => { if (o.u === _blUid) _blMine.push({site:k, at:(_blR[k]||{}).at||'', r:{n:o.n, st:o.st, done:o.done, rej:o.rej, can:o.can, acc:o.acc, food:o.food, bmart:o.bmart, store:o.store}}); }));
+        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,mine:_blMine,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_blH}); }
     }
 
@@ -7293,7 +7297,7 @@ service cloud.firestore {
         if (!_bpDid || /[\/?#\s]/.test(_bpDid) || _bpDid.length>80 || !/^[0-9a-f]{40,128}$/.test(_bpSec)) return _bpErr(401,'bad key');
         const _bpTok = await getAccessToken(env);
         const _bpDoc = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bpDid}_bmlive`;
-        const _bpCur = await fetch(`${_bpDoc}?mask.fieldPaths=pushKeyHash&mask.fieldPaths=siteVals`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
+        const _bpCur = await fetch(`${_bpDoc}?mask.fieldPaths=pushKeyHash&mask.fieldPaths=siteVals&mask.fieldPaths=siteRiders`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
         const _bpCurF = _bpCur.ok ? ((await _bpCur.json()).fields||{}) : {};
         const _bpWant = _bpCurF.pushKeyHash?.stringValue||'';
         const _bpGot = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(_bpSec)))].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -7329,6 +7333,32 @@ service cloud.firestore {
           _bpF = {vals:{stringValue:js}, draft:{stringValue:js}, ocr:{stringValue:js}, img:{stringValue:''}, sharedAt:{stringValue:_bpNow}, updatedAt:{stringValue:_bpNow},
             autoAt:{stringValue:_bpNow}, needLogin:{booleanValue:false}, autoErr:{stringValue:''}};
           if (_bpSites) _bpF.siteVals = {stringValue:JSON.stringify(_bpSites)};
+          // 기사별 '라이더 운행 현황' (2026-12-07): siteRiders {거점:{at,list:[{n,st,done,rej,can,acc,id,u}]}}
+          // DONWAY 가입 기사 연결(u = drivers.uid): 배민 아이디(bmUserId) → 휴대폰번호 → 같은 이름 1명 순. 휴대폰번호는 연결에만 쓰고 저장 안 함
+          if (Array.isArray(_bpB.riders)) {
+            const _bpDq = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_bpDid}}},limit:1000}})});
+            const _bpDqJ = await _bpDq.json().catch(()=>[]);
+            const _bpDrv = (Array.isArray(_bpDqJ) ? _bpDqJ : []).map(r => r.document?.fields || null).filter(f => f && (f.platform?.stringValue||'') !== 'cpe')
+              .map(f => ({u:f.uid?.stringValue||'', n:(f.name?.stringValue||'').trim(), bid:(f.bmUserId?.stringValue||'').trim().toLowerCase(), ph:(f.phone?.stringValue||'').replace(/\D/g,'')})).filter(d => d.u);
+            const _bpList = _bpB.riders.slice(0,300).map(R => {
+              R = R || {};
+              const o = {n:t(R.n,30).trim(), st:t(R.st,10).trim(), done:n(R.done), rej:n(R.rej), can:n(R.can), acc:n(R.acc), food:n(R.food), bmart:n(R.bmart), store:n(R.store)};
+              const id = /^[A-Za-z][\w.-]{2,40}$/.test(String(R.id||'')) ? String(R.id) : '';
+              const ph = String(R.ph||'').replace(/\D/g,'').slice(0,11);
+              if (id) o.id = id;
+              let m = id ? _bpDrv.filter(d => d.bid && d.bid === id.toLowerCase()) : [];
+              if (m.length !== 1 && ph.length >= 10) m = _bpDrv.filter(d => d.ph === ph);
+              if (m.length !== 1 && o.n) m = _bpDrv.filter(d => d.n === o.n);
+              if (m.length === 1) o.u = m[0].u;
+              return o;
+            }).filter(o => o.n);
+            let _bpSR = {};
+            try { _bpSR = JSON.parse(_bpCurF.siteRiders?.stringValue||'{}') || {}; } catch(e) { _bpSR = {}; }
+            if (typeof _bpSR !== 'object' || Array.isArray(_bpSR)) _bpSR = {};
+            _bpSR[_bpSite || '기본'] = {at:_bpNow, list:_bpList};
+            const _bpSRk = {}; Object.keys(_bpSR).slice(0,10).forEach(k => { _bpSRk[k] = _bpSR[k]; });
+            _bpF.siteRiders = {stringValue:JSON.stringify(_bpSRk)};
+          }
         }
         const _bpMask = Object.keys(_bpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
         const _bpW = await fetch(`${_bpDoc}?${_bpMask}&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_bpF})});
@@ -7345,15 +7375,24 @@ service cloud.firestore {
             const _bpText = `수락률 ${_bpFmt(_bpSv.acc)}% · 완료 ${_bpFmt(_bpSv.done)} · 거절 ${_bpFmt(_bpSv.rej)} · 취소 ${_bpFmt(_bpSv.can)}` + (_bpSv.at ? ` (${_bpSv.at} 기준)` : '');
             const _bpQ = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_bpDid}}},limit:1000}})});
             const _bpRows = (await _bpQ.json().catch(()=>[])) || [];
-            const _bpToks = new Set();
+            // 기사별 값이 있으면(2026-12-07) 연결된 기사에게는 본인 수치로, 다른 거점 소속으로 연결된 기사에게는 이 거점 알림을 보내지 않음
+            let _bpSR = {}; try { _bpSR = JSON.parse(_bpF.siteRiders?.stringValue||'{}') || {}; } catch(e) { _bpSR = {}; }
+            const _bpMine = {}, _bpElse = new Set(), _bpKey2 = _bpSiteN || '기본';
+            Object.keys(_bpSR).forEach(k => ((_bpSR[k]||{}).list||[]).forEach(o => { if (!o.u) return; if (k === _bpKey2) _bpMine[o.u] = o; else _bpElse.add(o.u); }));
+            const _bpMsgs = new Map();
             for (const _bpRow of (Array.isArray(_bpRows)?_bpRows:[])) {
               const _bpDf = _bpRow.document?.fields || {};
               if ((_bpDf.platform?.stringValue||'') === 'cpe') continue; // 쿠팡이츠 전용 기사 제외
               const _bpT = _bpDf.fcmToken?.stringValue||'';
-              if (_bpT) _bpToks.add(_bpT);
+              if (!_bpT || _bpMsgs.has(_bpT)) continue;
+              const _bpU = _bpDf.uid?.stringValue||'';
+              const _bpO = _bpU && _bpMine[_bpU];
+              if (!_bpO && _bpU && _bpElse.has(_bpU)) continue;
+              _bpMsgs.set(_bpT, _bpO ? {title:'배민 내 오늘 현황' + (_bpSiteN ? ' · '+_bpSiteN : ''),
+                body:`완료 ${_bpFmt(_bpO.done)} · 거절 ${_bpFmt(_bpO.rej)} · 취소 ${_bpFmt(_bpO.can)}` + (_bpO.acc!=null ? ` · 수락률 ${_bpO.acc}%` : '') + (_bpSv.at ? ` (${_bpSv.at} 기준)` : '')} : {title:_bpTitle, body:_bpText});
             }
-            for (const _bpT of _bpToks) {
-              const _bpR = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_bpT,notification:{title:_bpTitle,body:_bpText},android:{priority:'high',notification:{tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:'')}},webpush:{notification:{icon:'/donway-icon-192.png',tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:''),renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+            for (const [_bpT, _bpM] of _bpMsgs) {
+              const _bpR = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_bpT,notification:{title:_bpM.title,body:_bpM.body},android:{priority:'high',notification:{tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:'')}},webpush:{notification:{icon:'/donway-icon-192.png',tag:'bmlive'+(_bpSiteN?'-'+_bpSiteN:''),renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
               if (_bpR.ok) _bpSent++;
             }
           } catch(e) { /* 알림 실패는 무시 */ }
