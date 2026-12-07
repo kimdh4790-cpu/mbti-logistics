@@ -19026,6 +19026,7 @@ function _daCpePage(){
       +'</div>'
       +'<div style="font-size:11px;color:var(--text3);line-height:1.5">비밀번호 걸린 파일도 열려요. 올리면 같은 이름의 기사 앱에 이번 주 건수가 바로 떠요. 같은 날짜를 다시 올리면 그 날짜만 새 값으로 바뀌고, 쿠팡이츠 정산 화면에도 같이 들어가요.</div>'
       +'<div id="cpa-status" style="font-size:12px;margin-top:8px"></div>'
+      +'<div id="cpa-hub" style="margin-top:10px"></div>'
       +'<div id="cpa-table" style="margin-top:10px"><div style="font-size:12px;color:var(--text3)">불러오는 중...</div></div>'
     +'</div>'
     +'<div id="cpa-detail"></div>'
@@ -19034,8 +19035,8 @@ function _daCpePage(){
   if(!_db)return;
   _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){
     var seen={};window._daDrivers=[];
-    snap.forEach(function(doc){var d=doc.data(),u=d.uid||d.userId||doc.id;if(seen[u])return;seen[u]=1;window._daDrivers.push({uid:u,name:(d.name||d.driverName||'')});});
-  }).catch(function(){window._daDrivers=window._daDrivers||[];}).then(function(){return _daCpLoad(did);});
+    snap.forEach(function(doc){var d=doc.data(),u=d.uid||d.userId||doc.id;if(seen[u])return;seen[u]=1;window._daDrivers.push({uid:u,name:(d.name||d.driverName||''),camp:d.camp||''});});
+  }).catch(function(){window._daDrivers=window._daDrivers||[];}).then(function(){return _dhLoad(did);}).then(function(){return _daCpLoad(did);});
 }
 // 저장된 쿠팡이츠 월 문서를 모두 읽어 기사 × 날짜 표로 정리 → window._cpaData={byName:{이름:{name,days:{날짜:{done,rej}}}}, weeks:[주 시작일...]}
 function _daCpLoad(did){
@@ -19063,7 +19064,22 @@ function _daCpWeekOf(r,week){
   for(var i=0;i<7;i++){var d=_bmAddDays(week,i),x=r.days[d];if(!x)continue;days.push({date:d,done:x.done,rej:x.rej});t.done+=x.done;t.rej+=x.rej;}
   return {week:week,weekEnd:_bmAddDays(week,6),latest:days.length?days[days.length-1].date:'',total:t,days:days};
 }
+// 거점 분리 (사용자 2026-12-07 '거점 분리도 했지?'): 기사 관리의 거점(drivers.camp)으로 이츠 주간 표·알림·월 누적을 나눔. 이름으로 연결 안 된 라이더는 '거점 미지정'
+function _daCpHubOf(nm){var r=((window._cpaData||{}).byName||{})[nm],d=r&&_bmMatchDriver(r);return (d&&d.camp)||'';}
+function _daCpHubOk(nm){var h=window._cpaHub||'';if(!h)return true;var c=_daCpHubOf(nm);return h==='\u0000none'?!c:c===h;}
+window._daCpHubGo=function(h){window._cpaHub=h==='none'?'\u0000none':(h||'');window._cpaSel='';window._cpaMonPg=0;_daCpRender();_daCpMonRender();};
+function _daCpHubBar(){
+  var box=document.getElementById('cpa-hub');if(!box)return;
+  var by=(window._cpaData||{}).byName||{},hubs=(window._ddHubs||[]).slice(),cnt={},none=0;
+  Object.keys(by).forEach(function(nm){var c=_daCpHubOf(nm);if(c){cnt[c]=(cnt[c]||0)+1;if(hubs.indexOf(c)<0)hubs.push(c);}else none++;});
+  var cur=window._cpaHub||'';if(cur&&cur!=='\u0000none'&&hubs.indexOf(cur)<0)cur=window._cpaHub='';
+  if(!hubs.length){box.innerHTML='';return;}
+  var pill=function(v,lab,n){var on=(v==='none'?'\u0000none':v)===cur;return '<button type="button" aria-pressed="'+on+'" data-h="'+esc(v)+'" onclick="_daCpHubGo(this.getAttribute(\'data-h\'))" style="min-height:44px;padding:0 14px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg1)')+';color:'+(on?'#fff':'var(--text1)')+';font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">'+esc(lab)+' '+n+'</button>';};
+  box.innerHTML='<div role="group" aria-label="거점 선택" style="display:flex;gap:6px;flex-wrap:wrap">'+pill('','전체',Object.keys(by).length)+hubs.map(function(h){return pill(h,h,cnt[h]||0);}).join('')+(none?pill('none','거점 미지정',none):'')+'</div>'
+    +(cur?'<div style="font-size:11px;color:var(--text3);margin-top:4px">주간 표·기사별 알림·월 누적 모두 <b>'+(cur==='\u0000none'?'거점 미지정':esc(cur))+'</b> 기사만이에요.</div>':'');
+}
 function _daCpRender(){
+  _daCpHubBar();
   var box=document.getElementById('cpa-table');if(!box)return;
   var D=window._cpaData||{byName:{},weeks:[]},w=window._cpaWeek;
   if(!D.weeks.length){box.innerHTML='<div style="font-size:12px;color:var(--text3);padding:8px 0">아직 등록된 쿠팡이츠 엑셀이 없어요.</div>';var dt=document.getElementById('cpa-detail');if(dt)dt.innerHTML='';return;}
@@ -19072,7 +19088,7 @@ function _daCpRender(){
     var r=D.byName[nm],tot=0,rej=0;
     var cells=days.map(function(d){var x=r.days[d];if(x){tot+=x.done;rej+=x.rej;}return x?x.done:null;});
     return {name:nm,cells:cells,tot:tot,rej:rej,drv:_bmMatchDriver(r)};
-  }).filter(function(r){return r.cells.some(function(v){return v!=null;});}).sort(function(a,b){return b.tot-a.tot;});
+  }).filter(function(r){return r.cells.some(function(v){return v!=null;})&&_daCpHubOk(r.name);}).sort(function(a,b){return b.tot-a.tot;});
   var colTot=days.map(function(_,i){return rows.reduce(function(s,r){return s+(r.cells[i]||0);},0);});
   var th='padding:6px 2px;font-size:10px;color:var(--text3);font-weight:700;text-align:right;white-space:nowrap';
   var td='padding:9px 2px;font-size:12px;text-align:right;border-top:1px solid var(--border);white-space:nowrap';
@@ -19127,9 +19143,9 @@ function _cpPayCfg(){try{var c=_dwEatsCfg();return {overMin:c.overMin,overAmt:c.
 // 이츠는 실시간 수집이 없어 엑셀 반영분 기준. 먼저 앱에 반영하고(카드와 알림 내용 맞춤) /api/bm-notify msgs로 보냄. 제목 앞 [회사명]·진동은 서버가 붙임
 window._daCpNotify=function(onlyName){
   var D=window._cpaData||{byName:{}},did=window._cpaDid||(_CU&&(_CU.dealerId||_CU.uid))||'',week=window._cpaWeek;if(!week)return;
-  if(!confirm((onlyName?onlyName+' 기사에게':'연결된 기사들에게')+' 쿠팡이츠 이번 주 현황 알림을 보낼까요?'))return;
+  if(!confirm((onlyName?onlyName+' 기사에게':(window._cpaHub?(window._cpaHub==='\u0000none'?'거점 미지정':window._cpaHub)+' 거점 ':'')+'연결된 기사들에게')+' 쿠팡이츠 이번 주 현황 알림을 보낼까요?'))return;
   var msgs=[],pay=_cpPayCfg(),md=function(d){return (+d.slice(5,7))+'.'+(+d.slice(8));};
-  Object.keys(D.byName).filter(function(nm){return !onlyName||nm===onlyName;}).forEach(function(nm){
+  Object.keys(D.byName).filter(function(nm){return onlyName?nm===onlyName:_daCpHubOk(nm);}).forEach(function(nm){
     var r=D.byName[nm],s=_daCpWeekOf(r,week),drv=_bmMatchDriver(r);if(!drv||!s.days.length)return;
     s.pay=pay;var t=s.total,acc=(t.done+t.rej)?Math.round(t.done/(t.done+t.rej)*1000)/10:null,L=_cpPayCheer(s);
     msgs.push({uid:drv.uid,title:nm+'님 쿠팡이츠 이번 주 · '+md(s.week)+'~'+md(s.weekEnd),
@@ -19162,7 +19178,8 @@ function _daCpMonRender(){
   var by=(window._cpaData||{}).byName||{},yms={};
   Object.keys(by).forEach(function(nm){Object.keys(by[nm].days||{}).forEach(function(d){yms[d.slice(0,7)]=1;});});
   var all=Object.keys(yms).sort();if(!all.length){box.innerHTML='<div style="font-size:12px;color:var(--text3)">아직 등록된 쿠팡이츠 엑셀이 없어요.</div>';return;}
-  var ym=window._cpaMon&&yms[window._cpaMon]?window._cpaMon:all[all.length-1],S=_daCpMonSum(by,ym),P=10,pg=Math.min(window._cpaMonPg||0,Math.max(0,Math.ceil(S.list.length/P)-1));
+  var byH={};Object.keys(by).forEach(function(nm){if(_daCpHubOk(nm))byH[nm]=by[nm];});
+  var ym=window._cpaMon&&yms[window._cpaMon]?window._cpaMon:all[all.length-1],S=_daCpMonSum(byH,ym),P=10,pg=Math.min(window._cpaMonPg||0,Math.max(0,Math.ceil(S.list.length/P)-1));
   var th='padding:8px 4px;font-size:11px;color:var(--text3);font-weight:600;text-align:right;white-space:nowrap',td='padding:9px 4px;font-size:13px;text-align:right;border-top:1px solid var(--border);font-variant-numeric:tabular-nums;white-space:nowrap';
   var tile=function(l,v,c){return '<div style="flex:1;background:var(--bg1,#fff);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">'+l+'</div><div style="font-size:18px;font-weight:900'+(c?';color:'+c:'')+'">'+v+'</div></div>';};
   var pages=Math.ceil(S.list.length/P),nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" '+(pg?'':'disabled ')+'onclick="_daCpMonGo(null,'+(pg-1)+')" style="min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--border);background:var(--bg1);cursor:pointer">이전</button><span style="font-size:12px;color:var(--text3)">'+(pg+1)+' / '+pages+'</span><button type="button" '+(pg<pages-1?'':'disabled ')+'onclick="_daCpMonGo(null,'+(pg+1)+')" style="min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--border);background:var(--bg1);cursor:pointer">다음</button></div>':'';
