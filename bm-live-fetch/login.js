@@ -12,6 +12,8 @@ const URL_LIVE = 'https://deliverycenter.baemin.com/delivery/history';
 const CFG = path.join(DIR, 'config.json');
 const STATE = path.join(DIR, 'bm-state.json');
 const SESS = path.join(DIR, 'bm-session.json');
+// --pc (2026-12-07~ 기본): 이 PC 에 로그인 상태만 저장. 오라클(도쿄)은 배민 데이터가 해외 IP 라 막혀서 안 씀
+const PC = process.argv.includes('--pc');
 const FILES = ['package.json', 'parse.js', 'fetch.js', 'setup-oracle.sh', 'config.json', 'bm-state.json', 'bm-session.json'];
 
 function ask(q) {
@@ -32,7 +34,7 @@ async function main() {
     if (!/^[^\s\/?#]{1,80}\.[0-9a-f]{40,}$/.test(k)) throw new Error('연결 키 모양이 아니에요. DONWAY 화면에서 다시 복사해 주세요.');
     cfg.key = k;
   }
-  if (!cfg.oracle) {
+  if (!PC && !cfg.oracle) {
     cfg.oracle = await ask('오라클 서버 접속 주소 (예: opc@123.45.67.89) 입력 후 Enter: ');
     if (!/^[\w.-]+@[\w.-]+$/.test(cfg.oracle)) throw new Error('주소 모양이 아니에요 (opc@숫자주소)');
   }
@@ -71,6 +73,11 @@ async function main() {
   fs.writeFileSync(SESS, await page.evaluate(() => JSON.stringify(Object.assign({}, sessionStorage))));
   fs.writeFileSync(CFG, JSON.stringify(cfg, null, 2));
   await browser.close();
+  if (PC) {
+    console.log('\n로그인 상태 저장 완료. 이 PC 에서 한 번 읽어 DONWAY 로 보내 볼게요 (창은 안 떠요, 1~2분)...\n');
+    spawnSync(process.execPath, ['fetch.js'], { cwd: DIR, stdio: 'inherit' });
+    return;
+  }
   console.log('\n로그인 상태 저장 완료. 오라클 서버로 옮기는 중...\n');
 
   run('ssh', ['-o', 'StrictHostKeyChecking=accept-new', cfg.oracle, 'mkdir -p ~/bm-live-fetch']);
