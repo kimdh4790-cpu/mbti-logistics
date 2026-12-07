@@ -18161,6 +18161,19 @@ function _blRidersHtml(){
 }
 window._blRdGo=function(site,pg){var S=window._blRdSt||(window._blRdSt={});if(site!=null)S.site=site;S.pg=Math.max(0,pg|0);var el=document.getElementById('bl-riders');if(el)el.innerHTML=_blRidersHtml();};
 // 기사 앱: 본인 줄(/api/bm-live 의 mine — 서버가 연결된 기사 본인 것만 줌)
+// 응원 메시지 (사용자 2026-12-07 '기사별 현황에 응원 메시지, 상황에 맞게'). 배민 보장 기준 80%(수락률 색 규칙과 같음)
+// 수락률 = 완료 ÷ (완료 + 거절). 80% 이상이면 '거절 n건까지 여유', 미만이면 '연속 n건 받으면 80% 회복'. 문구는 몇 개 중 돌려가며
+function _blCheer(r,seed){
+  r=r||{};var d=+r.done||0,j=+r.rej||0,acc=r.acc==null?((d+j)?Math.round(d/(d+j)*1000)/10:null):+r.acc,off=!/운행중/.test(r.st||'')&&!!r.st;
+  var pick=function(a){return a[Math.abs(seed==null?(d+j+new Date().getHours()):seed)%a.length];};
+  var end=off?pick(['오늘도 수고 많으셨어요. ','오늘 하루 고생하셨어요. ','푹 쉬세요, 오늘도 잘하셨어요. ']):'';
+  if(acc==null||(d+j)===0)return {tone:'go',text:off?'오늘도 수고 많으셨어요. 내일도 안전운행하세요!':pick(['첫 콜을 기다리는 중이에요. 오늘도 안전운행하세요!','오늘도 화이팅! 첫 배달부터 차근차근 가 봐요.'])};
+  if(acc>=100)return {tone:'top',text:end+pick([d>=30?'오늘 '+d+'건, 거절 0건! 완벽한 하루예요.':'거절 0건, 수락률 100%! 이대로 쭉 가요.','수락률 100% 유지 중이에요. 정말 멋져요!','한 건도 놓치지 않았어요. 최고예요!'])};
+  if(acc>=80){var room=Math.floor(d/4)-j;
+    return {tone:room<=1?'go':'top',text:end+(room<=1?pick(['보장 기준 80%를 넘었어요. 거절이 한 번만 더 나오면 아슬아슬해요. 조금만 더 신경 써 줘요!','80% 넘었어요! 남은 콜도 잘 받아 주면 보장 그대로 가요.']):pick(['보장 기준 80% 넘었어요. 거절 '+room+'건까지는 여유 있어요.','잘하고 있어요! 수락률 '+acc+'%, 보장 기준 안정권이에요.','오늘 '+d+'건 완료! 이 흐름 그대로 가요.']))};}
+  var need=Math.max(1,4*j-d);
+  return {tone:'warn',text:end+(off?'오늘 수락률은 '+acc+'%예요. 내일은 조금만 더 받아서 80% 넘겨 봐요!':pick(['앞으로 '+need+'건만 연속으로 받으면 80% 회복해요. 할 수 있어요!','수락률이 '+acc+'%예요. '+need+'건만 더 받으면 보장 기준 80%로 돌아가요.']))};
+}
 // 사용자 2026-12-07 '내 현황 이미지 버튼 삭제, 전체 실시간처럼, 전체·기사별 분리': 거점 카드와 같은 어두운 모션 카드
 function _blMineHtml(mine){
   if(!Array.isArray(mine)||!mine.length)return '';
@@ -18180,6 +18193,7 @@ function _blMineHtml(mine){
       +'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;'+(on?'background:rgba(61,220,151,.15);color:#3ddc97':'background:rgba(255,255,255,.1);color:rgba(255,255,255,.7)')+'">'+f(r.st||'-')+'</span></div>'
       +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'+ring
       +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+stat('완료',cu(r.done,0,u('건')))+stat('거절',cu(r.rej,0,u('건')),r.rej?'color:#ff6b6b':'')+stat('취소',cu(r.can,0,u('건')))+'</div></div>'
+      +(function(){var c=_blCheer(r),bg={top:'rgba(61,220,151,.14);color:#86efac',go:'rgba(201,168,76,.16);color:#e9cf8c',warn:'rgba(255,107,107,.15);color:#fca5a5'}[c.tone];return '<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:'+bg+'">'+esc(c.text)+'</div>';})()
       +'<div style="font-size:12px;color:rgba(255,255,255,.5)">배달의민족 · 수락률 = 완료 ÷ (완료 + 거절) · 30분마다 자동 수집</div></div>';}).join('');
 }
 // 기사 앱 보기 나눔: 전체(거점) / 내 현황(기사별)

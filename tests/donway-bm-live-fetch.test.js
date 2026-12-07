@@ -120,3 +120,17 @@ test('월 누적: 날짜마다 마지막 값을 더함, 거점 필터 (2026-12-0
   const s = sum(days, '상당A');
   assert.deepStrictEqual([s.tot.done, s.list.length, s.nd], [5, 1, 1]);
 });
+
+test('기사 응원 메시지: 수락률 상황별 (2026-12-07)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+  const i = src.indexOf('function _blCheer('), j = src.indexOf('function _blMineHtml(', i);
+  const cheer = new Function(src.slice(i, j) + '\nreturn _blCheer;')();
+  assert.strictEqual(cheer({ done: 11, rej: 0, acc: 100, st: '운행중' }, 0).tone, 'top');
+  const ok = cheer({ done: 40, rej: 2, acc: 95.2, st: '운행중' }, 0);
+  assert.ok(ok.tone === 'top' && ok.text.includes('거절 8건까지'));
+  assert.strictEqual(cheer({ done: 12, rej: 2, acc: 85.7, st: '운행중' }, 0).tone, 'go'); // 여유 1건
+  const lo = cheer({ done: 10, rej: 5, acc: 66.7, st: '운행중' }, 0);
+  assert.ok(lo.tone === 'warn' && lo.text.includes('10건만 연속'));
+  assert.ok(cheer({ done: 20, rej: 0, acc: 100, st: '운행종료' }, 0).text.startsWith('오늘도 수고'));
+  assert.strictEqual(cheer({ done: 0, rej: 0, st: '운행중' }, 0).tone, 'go');
+});
