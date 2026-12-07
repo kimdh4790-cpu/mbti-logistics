@@ -53,8 +53,8 @@ test('화면: 대리점 기사별 표와 기사 본인 카드', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
   const i = src.indexOf("// 기사별 오늘 현황 (2026-12-07)"), j = src.indexOf('function _blSitesOf(raw)', i);
   const window = {};
-  const ui = new Function('window', 'esc', '_blHm', '_blSitesHtml', '_blBoard', '_blDrvEmpty', 'document',
-    src.slice(i, j) + '\nreturn {_blRidersHtml,_blMineHtml,_blDrvInner};')(window, s => String(s).replace(/</g, '&lt;'), () => '12.7 12:30', () => 'SITES', () => 'BOARD', () => 'EMPTY', {});
+  const ui = new Function('window', 'esc', '_blHm', '_blSitesHtml', '_blBoard', '_blDrvEmpty', 'document', '_accCol',
+    src.slice(i, j) + '\nreturn {_blRidersHtml,_blMineHtml,_blDrvInner};')(window, s => String(s).replace(/</g, '&lt;'), () => '12.7 12:30', () => 'SITES', () => 'BOARD', () => 'EMPTY', {}, (a) => (a == null ? 'X' : a >= 100 ? 'GOLD' : a >= 80 ? 'GREEN' : 'RED'));
   window._blRidersData = { 서원A: { at: 'x', list: Array.from({ length: 12 }, (_, k) => ({ n: '기사' + k, st: k % 2 ? '운행중' : '운행종료', done: k, rej: 1, can: 0, acc: 50, u: k < 3 ? 'U' + k : undefined })) }, 상당A: { at: 'x', list: [{ n: '<b>', done: 1 }] } };
   const h = ui._blRidersHtml();
   assert.ok(h.includes('12명') && h.includes('연결 3명') && h.includes('1 / 2'));
@@ -83,4 +83,13 @@ test('거점 현황 카드(라이더봇 형식) 데이터 (2026-12-07)', () => {
   const D = new Function(src.slice(i, j) + '\nreturn _blBotData;')()('서원A', { at: '2026-12-07T02:34:00Z', run: 11, v: { acc: 94.2, done: 49, otDone: 19, rej: 2, can: 1, slots: [{ done: 49, tg: 38 }, { done: 0, tg: 36 }, { done: 0, tg: 60 }, { done: 0, tg: 46 }] } });
   assert.deepStrictEqual(D.slots.map(s => s.p), [129, 0, 0, 0]);
   assert.strictEqual(D.tot, 68); assert.strictEqual(D.rc, 3); assert.strictEqual(D.run, 11); assert.strictEqual(D.ot, 19);
+});
+
+test('수락률 색 기준: 배민 80 · 쿠팡이츠 90 · 100 이상 금색 (2026-12-07)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+  const i = src.indexOf('function _accCol('), j = src.indexOf('var _BL_BOTN=', i);
+  const c = new Function(src.slice(i, j) + '\nreturn _accCol;')();
+  assert.deepStrictEqual([79.9, 80, 99.9, 100].map(a => c(a, 'bm')), ['#dc2626', '#15803d', '#15803d', '#a07d22']);
+  assert.deepStrictEqual([89.9, 90, 100].map(a => c(a, 'cpe')), ['#dc2626', '#15803d', '#a07d22']);
+  assert.strictEqual(c(85, 'cpe', true), '#ff6b6b');
 });
