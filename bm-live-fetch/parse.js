@@ -126,6 +126,13 @@ function enrichRiders(riders, body) {
   for (const o of riders) {
     const f = rows.find(r => Object.keys(r).some(k => /name/i.test(k) && String(r[k]).trim() === o.n));
     if (!f) continue;
+    // 응답 구조(2026-12-07 확인): completed/rejected/canceled 각각 {food,bmart,store,total} → 표보다 정확하면 덮어씀
+    const g = k => (typeof f[k] === 'number' ? f[k] : null);
+    if (g('completed.total') != null) o.done = g('completed.total');
+    if (g('rejected.total') != null) o.rej = g('rejected.total');
+    if (g('canceled.total') != null) o.can = g('canceled.total');
+    if (g('completed.food') != null) { o.food = g('completed.food'); o.bmart = g('completed.bmart'); o.store = g('completed.store'); }
+    if (o.done != null && o.rej != null) o.acc = o.done + o.rej > 0 ? Math.round(o.done / (o.done + o.rej) * 1000) / 10 : null;
     for (const k of Object.keys(f)) {
       const v = String(f[k]).trim();
       if (!o.ph && /phone|mobile|tel/i.test(k) && /^0\d{8,10}$/.test(v.replace(/\D/g, ''))) o.ph = v.replace(/\D/g, '');
@@ -135,4 +142,13 @@ function enrichRiders(riders, body) {
   return riders;
 }
 
-module.exports = { parse, looksValid, SLOTS, parseRiderTable, enrichRiders };
+// '라이더 상세' 창 글자 → 라이더 ID·휴대폰번호 (2026-12-07 캡처: 기본정보 이름/운행상태/라이더 ID/휴대폰번호)
+function parseRiderDetail(text) {
+  const t = String(text || '').replace(/\r/g, '');
+  const id = (t.match(/라이더\s*ID\s*[:\n\t ]\s*([A-Za-z][\w.-]{2,40})/) || [])[1] || '';
+  const ph = ((t.match(/휴대폰\s*번호\s*[:\n\t ]\s*(0[\d -]{8,13}\d)/) || [])[1] || '').replace(/\D/g, '');
+  const n = ((t.match(/기본\s*정보[\s\S]{0,20}?이름\s*[:\n\t ]\s*([^\n\t]{1,30})/) || [])[1] || '').trim();
+  return { n, id, ph: /^0\d{9,10}$/.test(ph) ? ph : '' };
+}
+
+module.exports = { parse, looksValid, SLOTS, parseRiderTable, enrichRiders, parseRiderDetail };

@@ -7,3 +7,4 @@ last-*.png
 node_modules/
 bm-session.json
 last-*.json
+rider-cache.json

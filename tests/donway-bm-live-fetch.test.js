@@ -65,3 +65,14 @@ test('화면: 대리점 기사별 표와 기사 본인 카드', () => {
   window._blDrvMine = []; window._blDrvSites = null;
   assert.strictEqual(ui._blDrvInner(), 'EMPTY');
 });
+
+test('라이더 상세 창 글자 → 이름·라이더 ID·휴대폰번호 (2026-12-07)', () => {
+  const { parseRiderDetail, enrichRiders } = require('../bm-live-fetch/parse');
+  const d = parseRiderDetail('라이더 상세\n기본 정보\n이름\n김민규\n운행 상태\n운행중\n라이더 ID\nkmg01\n휴대폰 번호\n010-1234-5678\n');
+  assert.deepStrictEqual(d, { n: '김민규', id: 'kmg01', ph: '01012345678' });
+  assert.deepStrictEqual(parseRiderDetail('라이더 상세\n휴대폰 번호\n010-****-5678'), { n: '', id: '', ph: '' });
+  // 목록 응답의 합계 항목(completed.total 등)으로 숫자 채우기
+  const r = [{ n: '김민규', done: 0, rej: 0, can: 0 }];
+  enrichRiders(r, { data: [{ name: '김민규', status: 'WORKING', completed: { total: 9, food: 8, bmart: 1, store: 0 }, rejected: { total: 1 }, canceled: { total: 0 } }] });
+  assert.strictEqual(r[0].done, 9); assert.strictEqual(r[0].rej, 1); assert.strictEqual(r[0].acc, 90);
+});
