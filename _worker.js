@@ -268,6 +268,10 @@ async function _bmLiveSend(tok, did, siteN, siteValsStr, siteRidersStr, valsStr,
   let SR = {}; try { SR = JSON.parse(siteRidersStr||'{}') || {}; } catch(e) {}
   const mine = {}, other = new Set(), key = siteN || '기본';
   Object.keys(SR).forEach(k => ((SR[k]||{}).list||[]).forEach(o => { if (!o.u) return; if (k === key) mine[o.u] = o; else other.add(o.u); }));
+  // 사용자 2026-12-07 '알림 소리는 각 회사 이름으로': 회사(대리점) 이름을 제목 앞 [회사명] + data.company(앱이 열려 있으면 음성으로 회사 이름을 읽음)
+  let co = '';
+  try { const cr = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/companies/${did}?mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${tok}`}}); if (cr.ok) { const cf = (await cr.json()).fields||{}; co = String(cf.companyName?.stringValue || cf.name?.stringValue || '').replace(/[<>\[\]]/g,'').slice(0,30).trim(); } } catch(e) {}
+  const pre = co ? '[' + co + '] ' : '';
   const msgs = [], seen = new Set();
   const tag = 'bmlive' + (siteN ? '-'+siteN : ''), tagMe = 'bmlive-me';
   for (const row of (Array.isArray(rows)?rows:[])) {
@@ -280,14 +284,14 @@ async function _bmLiveSend(tok, did, siteN, siteValsStr, siteRidersStr, valsStr,
     const o = u && mine[u];
     if (!o && u && other.has(u)) continue;
     seen.add(t);
-    if (kind !== 'rider') msgs.push({t, tag, title, body:text});
+    if (kind !== 'rider') msgs.push({t, tag, title:pre + title, body:text});
     // 기사별(본인) 현황은 따로 한 통. 제목에 이름(사용자 2026-12-07 '기사 공유 시 이름도 같이')
-    if (o && kind !== 'site') msgs.push({t, tag:tagMe, title:(o.n ? o.n+'님 ' : '') + '내 현황 · ' + hm,
+    if (o && kind !== 'site') msgs.push({t, tag:tagMe, title:pre + (o.n ? o.n+'님 ' : '') + '내 현황 · ' + hm,
       body:[(siteN ? siteN + ' · ' : '') + (o.st || '-'), `완료 ${fmt(o.done)}건 · 거절 ${fmt(o.rej)}건 · 취소 ${fmt(o.can)}건`, `수락률 ${o.acc!=null ? o.acc+'%' : '-'}`].join('\n')});
   }
   let sent = 0;
   for (const m of msgs) {
-    const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:m.t,notification:{title:m.title,body:m.body},android:{priority:'high',notification:{tag:m.tag}},webpush:{notification:{icon:'/donway-icon-192.png',tag:m.tag,renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:m.t,notification:{title:m.title,body:m.body},data:{type:'bm_live',company:co},android:{priority:'high',notification:{tag:m.tag}},webpush:{notification:{icon:'/donway-icon-192.png',tag:m.tag,renotify:true},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
     if (r.ok) sent++;
   }
   return sent;
