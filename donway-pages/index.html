@@ -19029,6 +19029,7 @@ function _daCpePage(){
       +'<div id="cpa-table" style="margin-top:10px"><div style="font-size:12px;color:var(--text3)">불러오는 중...</div></div>'
     +'</div>'
     +'<div id="cpa-detail"></div>'
+    +'<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:12px"><div style="font-size:13px;font-weight:800;margin-bottom:4px">월 누적 <span style="font-size:11px;font-weight:400;color:var(--text3)">매달 1일~말일 · 대리점만 보여요</span></div><div id="cpa-month"><div style="font-size:12px;color:var(--text3)">불러오는 중...</div></div></div>'
   +'</div>';
   if(!_db)return;
   _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){
@@ -19045,11 +19046,12 @@ function _daCpLoad(did){
       var r=by[nm]||(by[nm]={name:nm,days:{}});
       Object.keys(d.dailyRecords||{}).forEach(function(dt){
         var v=d.dailyRecords[dt]||{};
-        r.days[dt]={done:Math.round(+v.orders||0),rej:Math.round(+v.rejected||0)};
+        r.days[dt]={done:Math.round(+v.orders||0),rej:Math.round(+v.rejected||0),can:Math.round(+v.cancelled||0)};
         var k=_dwEatsWeekKey(dt,ws);if(k)wk[k]=1;
       });
     });});
     window._cpaData={byName:by,weeks:Object.keys(wk).sort()};
+    _daCpMonRender();
     var w=window._cpaData.weeks;
     if(!window._cpaWeek||w.indexOf(window._cpaWeek)<0)window._cpaWeek=w[w.length-1]||'';
     _daCpRender();
@@ -19094,7 +19096,9 @@ function _daCpRender(){
       +'</tbody></table></div>'
     +'<div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.5">숫자는 완료(정산) 건수. 거절은 쿠팡이츠 정산 화면에서 넣은 값이에요. 기사 이름을 누르면 아래에 자세히 나와요.'
       +(miss?' <b style="color:#b45309">미매칭 '+miss+'명</b>은 기사 목록에서 같은 이름을 못 찾아 기사 앱에 안 떠요 (배달 기사 관리에서 이름 확인).':'')+'</div>'
-    +'<button type="button" onclick="_daCpPushWeek()" style="width:100%;margin-top:10px;min-height:46px;background:#5b4ff5;color:#fff;border:none;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer">이 주 현황 기사 앱에 반영</button>';
+    +'<div style="display:flex;gap:8px;margin-top:10px"><button type="button" onclick="_daCpPushWeek()" style="flex:1;min-height:46px;background:#5b4ff5;color:#fff;border:none;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer">이 주 현황 기사 앱에 반영</button>'
+    +'<button type="button" onclick="_daCpNotify()" style="flex:1;min-height:46px;background:#08101f;color:#c9a84c;border:none;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer">기사별 현황 알림</button></div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.5">알림은 기사마다 본인 이번 주 완료·거절·수락률과 초과수당·이벤트 응원 문구를 보내요 (앱에도 같이 반영).</div>';
   var wsel=document.getElementById('cpa-week');
   if(wsel)wsel.onchange=function(){window._cpaWeek=this.value;window._cpaSel='';_daCpRender();};
   box.querySelectorAll('tr[data-cpa]').forEach(function(tr){tr.onclick=function(){window._cpaSel=tr.getAttribute('data-cpa');_daCpDetail();var d=document.getElementById('cpa-detail');if(d)d.scrollIntoView({behavior:'smooth',block:'start'});};});
@@ -19113,11 +19117,64 @@ function _daCpDetail(){
       +[['완료',s.total.done+'건','#5b4ff5'],['거절',s.total.rej+'건','#dc2626'],['수락률',acc==null?'-':acc+'%',_accCol(acc,'cpe')]].map(function(x){return '<div style="background:var(--bg1);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">'+x[0]+'</div><div style="font-size:18px;font-weight:900;color:'+x[2]+'">'+x[1]+'</div></div>';}).join('')
     +'</div>'
     +s.days.map(function(x){return '<div style="display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--border);font-size:13px"><span>'+x.date.slice(5).replace('-','.')+' ('+_bmDow(x.date)+')</span><span style="font-weight:800">'+x.done+'건'+(x.rej?' <span style="color:#dc2626;font-weight:600">거절 '+x.rej+'</span>':'')+'</span></div>';}).join('')
-    +(drv?'<button type="button" onclick="_daCpPushWeek(window._cpaSel)" style="width:100%;margin-top:10px;min-height:44px;background:#08101f;color:#c9a84c;border:none;border-radius:12px;font-size:13px;font-weight:800;cursor:pointer">이 기사 앱에 반영</button>':'')
+    +(drv?'<div style="display:flex;gap:8px;margin-top:10px"><button type="button" onclick="_daCpPushWeek(window._cpaSel)" style="flex:1;min-height:44px;background:var(--bg1);color:var(--text1);border:1px solid var(--border);border-radius:12px;font-size:13px;font-weight:800;cursor:pointer">이 기사 앱에 반영</button>'
+      +'<button type="button" onclick="_daCpNotify(window._cpaSel)" style="flex:1;min-height:44px;background:#08101f;color:#c9a84c;border:none;border-radius:12px;font-size:13px;font-weight:800;cursor:pointer">이 기사에게 알림</button></div>':'')
   +'</div>';
 }
 // 기사 앱 응원 문구용 이츠 설정(금액 규칙만, 개인 정산 금액 없음)
 function _cpPayCfg(){try{var c=_dwEatsCfg();return {overMin:c.overMin,overAmt:c.overAmt,evAcc:c.evAcc,events:(c.events||[]).filter(function(e){return e.type!=='manual';}).map(function(e){return {name:e.name||_DW_EV_TYPES[e.type],type:e.type,from:e.from,min:e.min,days:e.days,amt:e.amt};})};}catch(e){return null;}}
+// 이츠 기사별 현황 알림 (사용자 2026-12-07 '이츠도 오늘 작업한 거 알림 등'): 배민 '기사별 알림'처럼 기사마다 본인 주간 현황 1통
+// 이츠는 실시간 수집이 없어 엑셀 반영분 기준. 먼저 앱에 반영하고(카드와 알림 내용 맞춤) /api/bm-notify msgs로 보냄. 제목 앞 [회사명]·진동은 서버가 붙임
+window._daCpNotify=function(onlyName){
+  var D=window._cpaData||{byName:{}},did=window._cpaDid||(_CU&&(_CU.dealerId||_CU.uid))||'',week=window._cpaWeek;if(!week)return;
+  if(!confirm((onlyName?onlyName+' 기사에게':'연결된 기사들에게')+' 쿠팡이츠 이번 주 현황 알림을 보낼까요?'))return;
+  var msgs=[],pay=_cpPayCfg(),md=function(d){return (+d.slice(5,7))+'.'+(+d.slice(8));};
+  Object.keys(D.byName).filter(function(nm){return !onlyName||nm===onlyName;}).forEach(function(nm){
+    var r=D.byName[nm],s=_daCpWeekOf(r,week),drv=_bmMatchDriver(r);if(!drv||!s.days.length)return;
+    s.pay=pay;var t=s.total,acc=(t.done+t.rej)?Math.round(t.done/(t.done+t.rej)*1000)/10:null,L=_cpPayCheer(s);
+    msgs.push({uid:drv.uid,title:nm+'님 쿠팡이츠 이번 주 · '+md(s.week)+'~'+md(s.weekEnd),
+      body:['완료 '+t.done+'건 · 거절 '+t.rej+'건 · 수락률 '+(acc==null?'-':acc+'%'),s.latest?md(s.latest)+'('+_bmDow(s.latest)+')까지 기준':''].concat(L.length?[L[0].text]:[]).filter(Boolean).join('\n')});
+  });
+  if(!msgs.length){toast('알림 보낼 연결된 기사가 없어요');return;}
+  toast('알림 보내는 중...');
+  window._daCpPushWeek(onlyName||null,week).then(function(){return _auth.currentUser.getIdToken();}).then(function(tok){
+    return fetch('/api/bm-notify',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
+      body:JSON.stringify({dealerId:did,uids:msgs.map(function(m){return m.uid;}),msgs:msgs,type:'cpe_week',tag:'cpe-week'})}).then(function(r){return r.json();});
+  }).then(function(res){
+    if(!res||!res.ok){toast('알림 실패'+(res&&res.error?': '+res.error:''));return;}
+    toast('알림 '+(res.sent||0)+'명'+(res.noToken?' · 알림 꺼진 기사 '+res.noToken+'명':''));
+  }).catch(function(e){toast('알림 실패: '+(e&&e.message||''));});
+};
+// 이츠 월 누적 (사용자 2026-12-07, 배민 월 누적과 같은 모양): 달력 1일~말일, 기사별 완료·거절·취소·수락률. 대리점 화면에만 있음
+// 거절·취소는 쿠팡이츠 정산 화면에서 넣은 값(엑셀엔 없음)
+function _daCpMonSum(byName,ym){
+  var list=[],tot={done:0,rej:0,can:0},nd={};
+  Object.keys(byName||{}).forEach(function(nm){var r=byName[nm],o={n:nm,done:0,rej:0,can:0,days:0};
+    Object.keys(r.days||{}).forEach(function(d){if(d.slice(0,7)!==ym)return;var x=r.days[d];o.done+=+x.done||0;o.rej+=+x.rej||0;o.can+=+x.can||0;if(+x.done)o.days++;nd[d]=1;});
+    if(!(o.done+o.rej+o.can))return;o.acc=(o.done+o.rej)?Math.round(o.done/(o.done+o.rej)*1000)/10:null;tot.done+=o.done;tot.rej+=o.rej;tot.can+=o.can;list.push(o);});
+  list.sort(function(a,b){return b.done-a.done||String(a.n).localeCompare(String(b.n),'ko');});
+  tot.acc=(tot.done+tot.rej)?Math.round(tot.done/(tot.done+tot.rej)*1000)/10:null;
+  return {list:list,tot:tot,nd:Object.keys(nd).length};
+}
+window._daCpMonGo=function(ym,pg){if(ym)window._cpaMon=ym;window._cpaMonPg=Math.max(0,pg|0);_daCpMonRender();};
+function _daCpMonRender(){
+  var box=document.getElementById('cpa-month');if(!box)return;
+  var by=(window._cpaData||{}).byName||{},yms={};
+  Object.keys(by).forEach(function(nm){Object.keys(by[nm].days||{}).forEach(function(d){yms[d.slice(0,7)]=1;});});
+  var all=Object.keys(yms).sort();if(!all.length){box.innerHTML='<div style="font-size:12px;color:var(--text3)">아직 등록된 쿠팡이츠 엑셀이 없어요.</div>';return;}
+  var ym=window._cpaMon&&yms[window._cpaMon]?window._cpaMon:all[all.length-1],S=_daCpMonSum(by,ym),P=10,pg=Math.min(window._cpaMonPg||0,Math.max(0,Math.ceil(S.list.length/P)-1));
+  var th='padding:8px 4px;font-size:11px;color:var(--text3);font-weight:600;text-align:right;white-space:nowrap',td='padding:9px 4px;font-size:13px;text-align:right;border-top:1px solid var(--border);font-variant-numeric:tabular-nums;white-space:nowrap';
+  var tile=function(l,v,c){return '<div style="flex:1;background:var(--bg1,#fff);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">'+l+'</div><div style="font-size:18px;font-weight:900'+(c?';color:'+c:'')+'">'+v+'</div></div>';};
+  var pages=Math.ceil(S.list.length/P),nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" '+(pg?'':'disabled ')+'onclick="_daCpMonGo(null,'+(pg-1)+')" style="min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--border);background:var(--bg1);cursor:pointer">이전</button><span style="font-size:12px;color:var(--text3)">'+(pg+1)+' / '+pages+'</span><button type="button" '+(pg<pages-1?'':'disabled ')+'onclick="_daCpMonGo(null,'+(pg+1)+')" style="min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--border);background:var(--bg1);cursor:pointer">다음</button></div>':'';
+  box.innerHTML='<select aria-label="월 선택" onchange="_daCpMonGo(this.value,0)" style="width:100%;min-height:44px;padding:6px 10px;margin:6px 0 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg1);color:var(--text1);font-size:14px">'
+      +all.slice().reverse().map(function(m){return '<option value="'+m+'"'+(m===ym?' selected':'')+'>'+m.slice(0,4)+'년 '+(+m.slice(5))+'월</option>';}).join('')+'</select>'
+    +'<div style="display:flex;gap:8px;margin-bottom:10px">'+tile('완료',S.tot.done.toLocaleString()+'건','#00a2ff')+tile('거절',S.tot.rej+'건','#dc2626')+tile('취소',S.tot.can+'건')+tile('수락률',S.tot.acc==null?'-':S.tot.acc+'%',_accCol(S.tot.acc,'cpe'))+'</div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-bottom:4px">'+S.nd+'일치 · '+S.list.length+'명</div>'
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="'+th+';text-align:left">기사</th><th style="'+th+'">완료</th><th style="'+th+'">거절</th><th style="'+th+'">취소</th><th style="'+th+'">수락률</th><th style="'+th+'">일수</th></tr></thead><tbody>'
+      +S.list.slice(pg*P,pg*P+P).map(function(o){return '<tr><td style="'+td+';text-align:left;font-weight:700">'+esc(o.n)+'</td><td style="'+td+';font-weight:800">'+o.done+'</td><td style="'+td+(o.rej?';color:#dc2626':'')+'">'+o.rej+'</td><td style="'+td+'">'+o.can+'</td><td style="'+td+';font-weight:800;color:'+_accCol(o.acc,'cpe')+'">'+(o.acc==null?'-':o.acc+'%')+'</td><td style="'+td+'">'+o.days+'</td></tr>';}).join('')
+    +'</tbody></table></div>'+nav
+    +'<div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.5">완료는 쿠팡이츠 엑셀, 거절·취소는 쿠팡이츠 정산 화면에서 넣은 값이에요. 수락률 = 완료 ÷ (완료 + 거절).</div>';
+}
 // 선택한 주(기본 최근 주)의 현황을 매칭된 기사 앱(dw_driver_stats.cpDays)으로 보냄. onlyName이 있으면 그 기사만
 window._daCpPushWeek=function(onlyName,week){
   var D=window._cpaData||{byName:{}},did=window._cpaDid||(_CU&&(_CU.dealerId||_CU.uid))||'';
@@ -28220,7 +28277,7 @@ function _speakDonway(type, body, company, title){
     // 공지 내용이 있으면 내용까지 읽어줌
     var co = String(company || (window._CU && _CU.companyName) || '돈웨이').replace(/[\[\]<>]/g,'').trim() || '돈웨이';
     // 배민 실시간 현황은 본문이 길어서 제목만 읽음 (예: 'OO물류! 서원A 현황')
-    if(type === 'bm_live' && title) body = String(title).replace(/^\[[^\]]*\]\s*/,'').replace(/ · \d+월 \d+일 \d{2}:\d{2}$/,'') + ' 알림이 왔어요.';
+    if((type === 'bm_live' || type === 'cpe_week') && title) body = String(title).replace(/^\[[^\]]*\]\s*/,'').replace(/ · \d+월 \d+일 \d{2}:\d{2}$/,'') + ' 알림이 왔어요.';
     var speakText = body
       ? co + '! ' + body
       : co + '! ' + typeText + '가 도착했습니다.';
