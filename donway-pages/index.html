@@ -40428,7 +40428,7 @@ function _showWelcome(){
             }).catch(function(){});
           }
           notifBtn.style.background='#d1fae5';notifBtn.style.color='#065f46';notifBtn.textContent='✅ 알림 허용됨';
-          _nSay('정산서가 오면 알림으로 알려 드려요.',true);
+          _nSay('정산서가 오면 알림으로 알려 드려요.<br>앱을 닫아 둘 때 진동이 안 오면 <b>휴대폰 설정 → 앱 → 크롬 → 알림 → 사이트(donway.ai.kr)</b>에서 <b>소리 및 진동</b>(또는 진동)을 켜 주세요.',true);
           setTimeout(function(){var m=document.getElementById('mo-welcome');if(m)m.remove();},2000);
         }).catch(function(e){
           console.warn('[FCM]',e);
