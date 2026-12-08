@@ -16702,7 +16702,7 @@ function _dwCpeMarkRead(c,st){
 // 기사 앱 정산표: 대리점 화면 '기사용 보기'와 같은 정산서 (사용자 2026-11-20 "정산표도 기사가 보이게")
 function _bsDriverStmt(b){
   var r=Object.assign({mems:null,fb:{},pt:{},days:[],rates:{},cheer:{tone:'',text:''}},b.settle);
-  return _bsStyle()+'<style>.bs .bs-row>span:last-child,.bs .bs-extra b,.bs details.st>summary b{white-space:nowrap}</style><div class="bs" style="margin-bottom:14px"><details class="st" open><summary><div><b>'+esc(r.name||'')+'</b><div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary>'
+  return _bsStyle()+'<style>.bs .bs-row>span:last-child,.bs .bs-extra b,.bs details.st>summary b{white-space:nowrap}</style><div class="bs" style="margin-bottom:14px"><details class="st" open><summary><div><b>'+esc(r.name||'')+'</b><div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':r.noG?'보장 없는 구간 (처리비 지급)':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary>'
     +'<div class="bs-sb">'+_bsStmtHtml(r,{week:b.week,weekEnd:b.weekEnd},true)+'</div></details>'
     +'<div class="bs-sub" style="padding:0 4px">'+(r.sentAt?_bsWhen(r.sentAt)+' 대리점 발송 · ':'')+'고친 내용이 있으면 자동으로 바뀌어요.</div></div>';
 }
@@ -17301,14 +17301,16 @@ function _bsCalc(rd,sla,c,nOv){
   var OV=c.mode==='over';
   if(OV){rate=0;T={t:{min:1,rate:0},next:null};} // 초과 추가지급 방식: 구간 단가 없이 처리비 + 초과 건 추가
   var ovN=OV?Math.max(0,n-c.ovMin):0,ovPay=0;
-  var on=!!T.t&&!off,gross=on?n*rate:fee;
+  // 보장 단가 0원 구간(예: 1~199건 0원 = 보장 없음): 세전이 0원이 되지 않게 배달처리비 그대로 지급 (2026-12-08 '실지급액 0원' 버그)
+  var noG=!OV&&!!T.t&&!(rate>0);
+  var on=!!T.t&&!off&&!noG,gross=on?n*rate:fee;
   if(OV){ovPay=on?ovN*c.ovAmt:0;gross=fee+ovPay;}
   var gap=0,low=0,over=0,high=0,eq=0,hasFb=Object.keys(fb).length>0;
   if(!OV)Object.keys(fb).forEach(function(k){var f=+k,m=fb[k];if(f<rate){gap+=(rate-f)*m;low+=m;}else if(f>rate){over+=(f-rate)*m;high+=m;}else eq+=m;});
   days.forEach(function(D){D.gap=0;D.over=0;D.low=0;Object.keys(D.fb||{}).forEach(function(k){var f=+k,m=D.fb[k];if(f<rate){D.gap+=(rate-f)*m;D.low+=m;}else if(f>rate)D.over+=(f-rate)*m;});delete D.fb;});
   var r={name:rd.name,userId:rd.userId||'',n:n,can:can,fee:fee,rate:rate,tierMin:T.t?T.t.min:0,next:T.next,on:on,off:off,flag:flag,acc:acc,sla:hasS?{done:+sla.done,rej:+sla.rej,can:sla.can!=null&&sla.can!==''?+sla.can:null}:null,accMin:c.acc,
     gross:gross,extra:on?gross-fee:0,gap:on?gap:0,over:on?over:0,low:low,high:high,eq:eq,hasFb:OV?false:hasFb,fb:fb,pt:pt,days:days,
-    margin:fee-gross,n0:n0,nMan:nMan,mode:OV?'over':'tier',ovMin:c.ovMin,ovAmt:c.ovAmt,ovN:ovN};
+    margin:fee-gross,noG:noG,n0:n0,nMan:nMan,mode:OV?'over':'tier',ovMin:c.ovMin,ovAmt:c.ovAmt,ovN:ovN};
   _bsDed(r,c);
   r.cheer=_bsCheer(r,c);
   return r;
@@ -17583,7 +17585,7 @@ function _bsRender(){
   // 기사별 정산서
   var dv=!!window._bsDrvView;
   h+='<div data-s="stmt" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"><div class="bs-h">기사별 정산서</div><div class="bs-seg" role="group" aria-label="보기"><button type="button" class="'+(dv?'':'on')+'" onclick="window._bsDrvView=false;_bsRender()">관리자 보기</button><button type="button" class="'+(dv?'on':'')+'" onclick="window._bsDrvView=true;_bsRender()">기사용 보기</button></div></div>'
-    +(dv?'<div class="bs-sub" data-s="stmt">기사 화면에 나가는 항목만 보여요 (미만 건 부족액, 어디서 어디로 메꿨는지, 날짜별 내역은 숨기고 초과분 금액은 플러스로 보여요. 공제는 항목·%·금액 모두 보여요).</div>':'')+'<div data-s="stmt" style="display:grid;gap:10px">'+list.map(function(r){return '<details class="st"><summary><div><b>'+esc(r.name)+'</b>'+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary><div class="bs-sb">'+_bsStmtHtml(r,doc,dv)+'</div></details>';}).join('')+'</div>';
+    +(dv?'<div class="bs-sub" data-s="stmt">기사 화면에 나가는 항목만 보여요 (미만 건 부족액, 어디서 어디로 메꿨는지, 날짜별 내역은 숨기고 초과분 금액은 플러스로 보여요. 공제는 항목·%·금액 모두 보여요).</div>':'')+'<div data-s="stmt" style="display:grid;gap:10px">'+list.map(function(r){return '<details class="st"><summary><div><b>'+esc(r.name)+'</b>'+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':r.noG?'보장 없는 구간 (처리비 지급)':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary><div class="bs-sb">'+_bsStmtHtml(r,doc,dv)+'</div></details>';}).join('')+'</div>';
   b.innerHTML=h+'<div data-s="setup">'+_bsSettingsHtml()+'</div>';
   if(doc.sent&&doc.sent.at&&window._bsReadsWeek!==w+doc.sent.at){window._bsReadsWeek=w+doc.sent.at;
     // 화면 열 때 한 번: 최신 계산(미션 등)으로 기사 화면 갱신 후 열람 상태 불러오기
@@ -17686,6 +17688,7 @@ function _bsStmtHtml(r,doc,forDriver){
   var _ex=forDriver?Math.max(0,r.extra):r.extra;
   if(r.mode==='over'){if(r.on)h+='<div class="bs-extra"><span>추가 지급 ('+_bsW(r.ovMin+1)+'건째부터 '+_bsW(r.ovN)+'건 × '+_bsW(r.ovAmt)+'원)</span><b>+'+_bsW(r.extra)+'원</b></div>';}
   else if(r.on)h+='<div class="bs-extra"><span>실제 추가 지급 (최저단가 보장)</span><b>'+(_ex>=0?'+':'−')+_bsW(Math.abs(_ex))+'원</b></div>';
+  if(r.noG&&!r.off)h+=R('보장 단가 0원 구간: 배달처리비 그대로 지급','','s');
   if(r.off)h+=R(r.mode==='over'?'수락률 미달: 추가 지급 없이 배달처리비만 지급':'수락률 미달: 건수 보장 없이 배달처리비만 지급','','s');
   h+=R('<b>세전 합계'+(r.mode==='over'?(r.on&&r.extra?' (배달처리비 + 추가 지급)':''):r.on?' ('+_bsW(r.n)+'건 × '+_bsW(r.rate)+'원)':'')+'</b>','<b>'+_bsW(r.gross)+'원</b>')
     +_bsMissionRows(Object.assign({mission:0,missions:[]},r),R)
@@ -17930,7 +17933,7 @@ window._bsPublish=function(verbose,send){
       var cur=(res&&res.data)||{};
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
-      bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
+      bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,noG:!!r.noG,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
         tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:+_bsC().evAcc||0,evAvg:+_bsC().evAvg||0,forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
@@ -18898,7 +18901,7 @@ function _bsDriverCard(b){
     +'</div>'+prog
     +'<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px">'
       +R('총 배달처리비 ('+_bsW(s.n)+'건)',_bsW(s.fee)+'원')
-      +(s.on?R('<b>최저단가 보장 추가 지급</b>','<b style="color:#a07d22">+'+_bsW(Math.max(0,s.extra))+'원</b>'):R('수락률 '+s.accMin+'% 미만: 보장 미적용','','color:#dc2626'))
+      +(s.on?R('<b>최저단가 보장 추가 지급</b>','<b style="color:#a07d22">+'+_bsW(Math.max(0,s.extra))+'원</b>'):s.noG&&!s.off?R('보장 단가 0원 구간: 배달처리비 그대로 지급','',''):R('수락률 '+s.accMin+'% 미만: 보장 미적용','','color:#dc2626'))
       +R('<b>세전</b>'+(s.on?' ('+_bsW(s.n)+'건 × '+_bsW(s.rate)+'원)':''),'<b>'+_bsW(s.gross)+'원</b>')
       +_bsDedRows(Object.assign({},s),function(a,v){return R(a,v,'color:var(--text3)');})
       +R('<b>예상 실지급액</b>','<b style="font-size:17px">'+_bsW(s.net)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:8px')
