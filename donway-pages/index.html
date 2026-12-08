@@ -14837,7 +14837,7 @@ function _cpEvCard(results,c,did,ym){
   return '<div class="bs-card" data-s="settle"><div class="bs-h">이벤트 달성</div><div class="bs-sub">주별 건수·출근일·수락률(기준 '+(c.evAcc?c.evAcc+'% 이상, 수락률 = 건수 ÷ (건수 + 거절)':'없음')+')로 판정해요. 이벤트 금액은 세전에 더해 공제하고 회사 수입에서 빠져요.</div>'
     +'<div class="bs-box"><table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
     +(hasMan?'<div><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwEvManualSave(\''+did+'\',\''+ym+'\')">달성 횟수 저장</button></div>':'')
-    +(c.events.some(function(e){return e.type==='ref';})?'<div><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwEvRefSave(\'dw\')">친구 초대일 저장</button> <span class="bs-sub">초대한 기사·초대받은 기사 모두 같은 초대일을 넣어 주세요. 여러 명이면 쉼표로 (예: 12.03, 12.10)</span></div>':'')+'</div>';
+    +(c.events.some(function(e){return e.type==='ref';})?'<div><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwEvRefSave(\'dw\')">친구 초대일 저장</button> <span class="bs-sub">초대한 기사·초대받은 기사 모두 같은 초대일을 넣어 주세요. 여러 명이면 쉼표로 (예: 12.03, 12.10)</span><div class="bs-sub" style="margin-top:4px;color:#1d4ed8;font-weight:700">한 주 = '+_dwEatsWeekLabel(c.weekStart)+' · 초대일이 든 주부터 '+((c.events.filter(function(e){return e.type==='ref';})[0]||{}).weeks||4)+'주 · 그 주 정산(지급)분에 반영돼요. 주가 끝난 뒤(정산표 받기 전)에 등록해도 그 주로 들어가요.</div></div>':'')+'</div>';
 }
 // 친구 초대일 입력칸 (기사별, 이벤트 설정 refs에 저장)
 function _dwEvRefInp(e,id,key,nm){
@@ -17601,7 +17601,7 @@ function _bsEvCard(list,c){
   return '<div class="bs-card" data-s="settle"><div class="bs-h">이벤트 달성</div><div class="bs-sub">이번 주 건수·출근일·수락률(기준 '+(c.evAcc?c.evAcc+'% 이상':'없음')+', SLA 미입력이면 일단 적용)로 판정해요. 이벤트 금액은 세전에 더해 공제하고 회사마진에서 빠져요.</div>'
     +'<div class="bs-box"><table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
     +(hasMan?'<div><button class="bs-btn" type="button" style="min-height:44px" onclick="_bsEvManualSave()">달성 횟수 저장</button></div>':'')
-    +(c.events.some(function(e){return e.type==='ref';})?'<div><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwEvRefSave(\'bs\')">친구 초대일 저장</button> <span class="bs-sub">초대한 기사·초대받은 기사 모두 같은 초대일을 넣어 주세요. 여러 명이면 쉼표로 (예: 12.03, 12.10)</span></div>':'')+'</div>';
+    +(c.events.some(function(e){return e.type==='ref';})?'<div><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwEvRefSave(\'bs\')">친구 초대일 저장</button> <span class="bs-sub">초대한 기사·초대받은 기사 모두 같은 초대일을 넣어 주세요. 여러 명이면 쉼표로 (예: 12.03, 12.10)</span><div class="bs-sub" style="margin-top:4px;color:#1d4ed8;font-weight:700">한 주 = 수~화 · 초대일이 든 주부터 '+((c.events.filter(function(e){return e.type==='ref';})[0]||{}).weeks||4)+'주 · 그 주 정산(지급)분에 반영돼요. 주가 끝난 뒤(정산표 받기 전)에 등록해도 그 주로 들어가요.</div></div>':'')+'</div>';
 }
 window._bsEvManualSave=function(){
   var w=window._bmWeekSel,doc=(window._bmDocs||{})[w];if(!doc)return;
