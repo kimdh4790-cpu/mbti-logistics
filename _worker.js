@@ -7581,7 +7581,17 @@ service cloud.firestore {
               if (m.length === 1) { o.u = m[0].u; _cpLinked++; }
               return o;
             }).filter(o => o.n);
-            _cpF.riders = {stringValue:JSON.stringify({at:_cpNow, list:_cpList})};
+            // 두 거점을 오가는 기사는 한 사람으로 합산 (사용자 2026-12-08 '거점별 왔다갔다하는 인원은 합산'): 같은 DONWAY 기사(u) → 없으면 같은 이름
+            // hs = 다녀간 거점들. 거점 버튼으로 나눠 볼 때는 각 거점에 '합산' 으로 보임(숫자는 한 번만 셈)
+            const _cpMerged = [], _cpIdx = {};
+            _cpList.forEach(o => {
+              const k = o.u ? 'u:'+o.u : 'n:'+o.n;
+              const m = _cpIdx[k];
+              if (!m) { o.hs = o.h ? [o.h] : []; _cpIdx[k] = o; _cpMerged.push(o); return; }
+              ['rej','can','done','order','lp','dp','np'].forEach(f => { if (o[f] != null) m[f] = Math.round(((m[f]||0) + o[f]) * 10) / 10; });
+              if (o.h && !m.hs.includes(o.h)) m.hs.push(o.h);
+            });
+            _cpF.riders = {stringValue:JSON.stringify({at:_cpNow, list:_cpMerged})};
           }
         }
         const _cpMask = Object.keys(_cpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
@@ -7618,12 +7628,12 @@ service cloud.firestore {
         let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
         let _clR = {}; try { _clR = JSON.parse(_clF.riders?.stringValue||'{}') || {}; } catch(e) { _clR = {}; }
         let _clS = {}; try { _clS = JSON.parse(_clF.siteVals?.stringValue||'{}') || {}; } catch(e) { _clS = {}; }
-        const _clMine = _clUid ? (_clR.list||[]).filter(o => o.u === _clUid).map(o => ({h:o.h, n:o.n, rej:o.rej, can:o.can, done:o.done, order:o.order, lp:o.lp, dp:o.dp, np:o.np})) : [];
+        const _clMine = _clUid ? (_clR.list||[]).filter(o => o.u === _clUid).map(o => ({h:o.h, hs:o.hs||(o.h?[o.h]:[]), n:o.n, rej:o.rej, can:o.can, done:o.done, order:o.order, lp:o.lp, dp:o.dp, np:o.np})) : [];
         // 기사에게는 본인 거점(기사 정보의 거점 → 없으면 라이더 표의 협력사) 값만. 괄호·빈칸은 빼고 비교 (동래중앙(Z) = 동래중앙)
         const _clKey = x => String(x||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,'');
         let _clSites = _clS;
         if (!_clDealer) {
-          const my = [_clCamp].concat(_clMine.map(o => o.h)).map(_clKey).filter(Boolean);
+          const my = [_clCamp].concat(..._clMine.map(o => o.hs)).map(_clKey).filter(Boolean);
           _clSites = {};
           if (my.length) Object.keys(_clS).forEach(k => { if (my.includes(_clKey(k))) _clSites[k] = _clS[k]; });
           if (_clV && Array.isArray(_clV.hubs) && my.length) _clV.hubs = _clV.hubs.filter(h => my.includes(_clKey(h.n)));
