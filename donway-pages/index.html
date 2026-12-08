@@ -14436,7 +14436,8 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
     w.over=Math.max(0,w.count-oMin);w.overPay=w.over*oAmt;
     // 기본 추가지급에도 이벤트 조건(수락률·일평균) 적용 (overGate, 사용자 2026-12-08 모집 전단 '모든 프로모션 적용')
     w.overOff='';
-    if(cfg.overGate&&w.over>0){var ga=('acc' in w)?w.acc:_dwEatsAcc(w.count,w.rej),gn=+cfg.evAcc||0,gv=+cfg.evAvg||0,gavg=w.workDays>0?Math.round(w.count/w.workDays*10)/10:0,gm=[];
+    var GP=_dwEvPeriodOf(cfg,w.week); // 그 주에 적용되는 기간 세트 (2026-12-08)
+    if(GP.overGate&&w.over>0){var ga=('acc' in w)?w.acc:_dwEatsAcc(w.count,w.rej),gn=+GP.evAcc||0,gv=+GP.evAvg||0,gavg=w.workDays>0?Math.round(w.count/w.workDays*10)/10:0,gm=[];
       if(gn&&(ga==null||ga<gn))gm.push('수락률 '+(ga==null?'-':ga)+'% (기준 '+gn+'%)');
       if(gv&&gavg<gv)gm.push('일평균 '+gavg+'건 (기준 '+gv+'건)');
       if(gm.length){w.overOff=gm.join(' · ');w.overPay=0;}}
@@ -14461,8 +14462,41 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
 // 이벤트 측정: 주별(per·week)은 그 주 건수·출근일·수락률로, manual은 대리점이 넣은 달성 횟수로 계산
 //  반환 items=[{id,name,type,week,weekEnd,ok,amt,note,hint}] — ok=false여도 진행 상황(note·hint)을 보여 줌
 function _dwEatsAcc(n,rej){n=+n||0;rej=+rej||0;return n+rej>0?Math.round(n/(n+rej)*1000)/10:null;}
+// 적용 시작일별 이벤트 세트 (사용자 2026-12-08 '12월16일부터 적용인 포스트' / '이건 이번'):
+//  cfg.events·evAcc·evAvg·overGate = 기본(시작일 이전), cfg.evSets=[{from:'YYYY-MM-DD',events,evAcc,evAvg,overGate}] = 그 날짜가 든 주부터
+function _dwEvPeriods(cfg){
+  cfg=cfg||{};var ws=cfg.weekStart,base={from:'',key:'',events:cfg.events||[],evAcc:+cfg.evAcc||0,evAvg:+cfg.evAvg||0,overGate:!!cfg.overGate};
+  var sets=(Array.isArray(cfg.evSets)?cfg.evSets:[]).filter(function(x){return x&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.from||''));}).map(function(x){
+    return {from:x.from,key:_dwEatsWeekKey(x.from,ws),events:(Array.isArray(x.events)?x.events:[]).filter(function(e){return e&&_DW_EV_TYPES[e.type];}),evAcc:Math.max(0,Math.min(100,+x.evAcc||0)),evAvg:Math.max(0,+x.evAvg||0),overGate:!!x.overGate};
+  }).sort(function(a,b){return a.key<b.key?-1:a.key>b.key?1:0;});
+  return [base].concat(sets);
+}
+// 그 주(시작일 'YYYY-MM-DD')에 적용되는 세트
+function _dwEvPeriodOf(cfg,week){var P=_dwEvPeriods(cfg),o=P[0];P.forEach(function(x){if(x.key&&week&&week>=x.key)o=x;});return o;}
+// 친구 초대 등록은 기간과 상관없이 같은 이벤트 아이디끼리 공유 {아이디:{pairs,refs}}
+function _dwRefUnion(cfg){
+  var U={};_dwEvPeriods(cfg).forEach(function(p){p.events.forEach(function(e){if(e.type!=='ref'||!e.id)return;var u=U[e.id]||(U[e.id]={pairs:[],refs:{}});
+    (Array.isArray(e.pairs)?e.pairs:[]).forEach(function(x){if(x&&!u.pairs.some(function(y){return y.by===x.by&&y.to===x.to&&y.d===x.d;}))u.pairs.push(x);});
+    Object.keys(e.refs||{}).forEach(function(k){u.refs[k]=u.refs[k]?u.refs[k]+','+e.refs[k]:e.refs[k];});});});
+  return U;
+}
+// 모든 기간의 이벤트(아이디 기준 한 번씩) — 표 칸 만들기용
+function _dwEvAll(cfg){var seen={},o=[],U=_dwRefUnion(cfg);_dwEvPeriods(cfg).forEach(function(p){p.events.forEach(function(e,i){var id=e.id||('ev'+i);if(!seen[id]){seen[id]=1;o.push(e.type==='ref'&&U[id]?Object.assign({},e,U[id]):e);}});});return o;}
 function _dwEatsEvents(weeks,cfg,manual,rider,wkCnt){
-  var evs=(cfg&&cfg.events)||[],need=+(cfg&&cfg.evAcc)||0,avgN=+(cfg&&cfg.evAvg)||0,items=[],W=function(n){return Math.round(+n||0).toLocaleString();};
+  var items=[],P=_dwEvPeriods(cfg),last=P[0],U=_dwRefUnion(cfg);
+  P.forEach(function(p){p.events=p.events.map(function(e){return e.type==='ref'&&U[e.id]?Object.assign({},e,U[e.id]):e;});});
+  P.forEach(function(p){
+    var ws=weeks.filter(function(w){var q=P[0];P.forEach(function(x){if(x.key&&w.week&&w.week>=x.key)q=x;});return q===p;});
+    if(ws.length&&ws.some(function(w){return w.week;}))last=p;
+    _dwEvRun(ws,cfg,p.events.filter(function(e){return e.type!=='manual';}),p.evAcc,p.evAvg,manual,rider,wkCnt,items);
+  });
+  // 직접 입력(횟수)은 달 단위: 모든 기간의 직접 입력 이벤트를 한 번씩, 마지막 기간 조건으로
+  var mseen={},mev=[];P.forEach(function(p){p.events.forEach(function(e,i){var id=e.id||('ev'+i);if(e.type==='manual'&&!mseen[id]){mseen[id]=1;mev.push(e);}});});
+  _dwEvRun(weeks,cfg,mev,last.evAcc,last.evAvg,manual,rider,wkCnt,items);
+  return _dwEvFinish(items);
+}
+function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
+  var W=function(n){return Math.round(+n||0).toLocaleString();};
   var accOk=function(a){return !need||(a!=null&&a>=need);};
   // 일평균 조건 (사용자 2026-12-08 모집 전단 '일평균 35건 이상 시 적용(모든 프로모션)'): 주 건수 ÷ 출근일, 0이면 조건 없음
   var avgOf=function(n,wd){return wd>0?Math.round(n/wd*10)/10:0;};
@@ -14482,7 +14516,7 @@ function _dwEatsEvents(weeks,cfg,manual,rider,wkCnt){
       if(!w.week)return;
       // 배민은 SLA 수락률(acc)을 넘겨받고, 미입력이면 보장처럼 일단 적용(accLenient)
       var a=('acc' in w)?w.acc:_dwEatsAcc(w.count,w.rej),ap=accOk(a)||(a==null&&!!w.accLenient),aok=ap&&avgOk(w.count,w.workDays||0),gt=aok?'':gateTxt(ap,a,w.count,w.workDays||0),
-        it={id:id,name:nm,type:e.type,week:w.week,weekEnd:w.weekEnd,ok:false,amt:0,note:'',hint:'',from:Math.max(1,+e.from||1),min:Math.max(0,+e.min||0),days:Math.max(0,+e.days||0),wd:w.workDays||0,unit:amt};
+        it={id:id,name:nm,type:e.type,grp:e.grp||'',week:w.week,weekEnd:w.weekEnd,ok:false,amt:0,note:'',hint:'',from:Math.max(1,+e.from||1),min:Math.max(0,+e.min||0),days:Math.max(0,+e.days||0),wd:w.workDays||0,unit:amt};
       if(e.type==='per'){
         var from=Math.max(1,+e.from||1),over=Math.max(0,w.count-from+1);
         it.cnt=over;it.unit=amt;
@@ -14513,17 +14547,20 @@ function _dwEatsEvents(weeks,cfg,manual,rider,wkCnt){
         // 친구 초대 (예: 초대 후 각 200건 달성 시 각 10만, 친구 1명당 4주) — 초대일이 든 주부터 N주 동안 주 min건 이상이면 친구 수 × amt
         // 2026-12-08 사용자: 초대 등록(pairs)은 '둘 다 성공 시' — 그 주에 초대한 기사·초대받은 기사 모두 min건 이상이어야 둘 다 지급, 한 명이라도 미달이면 둘 다 0
         var nW=Math.max(1,Math.round(+e.weeks||4)),mn3=Math.max(0,+e.min||0),inW=function(d){var s=_dwEatsWeekKey(d,cfg&&cfg.weekStart),en=new Date(s+'T00:00:00Z');en.setUTCDate(en.getUTCDate()+7*nW);return !!s&&w.week>=s&&w.week<en.toISOString().slice(0,10);};
-        var ids=(Array.isArray(rider)?rider:[rider]).filter(function(x){return x!=null&&x!=='';}).map(String),act=0,okN=0,pend=[],miss=[];
-        _dwEvRefDates({refs:e.refs},rider).forEach(function(d){if(inW(d)){act++;okN++;}}); // 예전 방식(날짜만): 본인 건수만
+        // 단계 (2026-12-08 현재 전단 '각 200건 10만 + 각 170건 5만'): 둘 다 도달한 가장 높은 단계 금액. 단계가 없으면 min·amt 한 단계
+        var T=_dwEvTiers(e);mn3=T[0].min;
+        var ids=(Array.isArray(rider)?rider:[rider]).filter(function(x){return x!=null&&x!=='';}).map(String),act=0,sum=0,okN=0,miss=[];
+        var lvl=function(a,b){var t=null;T.forEach(function(x){if(a>=x.min&&b>=x.min)t=x;});return t;};
+        _dwEvRefDates({refs:e.refs},rider).forEach(function(d){if(inW(d)){act++;var t=lvl(w.count,1e9);if(t){okN++;sum+=t.amt;}}}); // 예전 방식(날짜만): 본인 건수만
         (Array.isArray(e.pairs)?e.pairs:[]).forEach(function(p){if(!p)return;var me=ids.indexOf(String(p.by))>=0?'by':ids.indexOf(String(p.to))>=0?'to':'';if(!me||!inW(p.d))return;
-          var pt=me==='by'?p.to:p.by,pn=+(((wkCnt||{})[pt]||{})[w.week])||0;act++;if(pn>=mn3)okN++;else miss.push(pt+' '+pn+'건');});
+          var pt=me==='by'?p.to:p.by,pn=+(((wkCnt||{})[pt]||{})[w.week])||0,t=lvl(w.count,pn);act++;if(t){okN++;sum+=t.amt;}else if(w.count>=mn3)miss.push(pt+' '+pn+'건');});
         if(!act)return; // 이 주에 적용 기간인 초대가 없으면 줄을 만들지 않음
         it.cnt=act;it.min=mn3;
-        it.note='초대 '+act+'명 적용 주 · '+w.count+'건 (기준 둘 다 '+mn3+'건 이상)';
-        if(w.count>=mn3&&aok&&okN){it.ok=true;it.amt=okN*amt;it.note+=' → '+okN+'명 × '+W(amt)+'원'+(miss.length?' · 상대 미달: '+miss.join(', '):'');}
-        else if(w.count>=mn3&&!aok){it.note+=gt;}
+        it.note='초대 '+act+'명 적용 주 · '+w.count+'건 (기준 둘 다 '+T.map(function(x){return x.min+'건 '+W(x.amt)+'원';}).join(' / ')+')';
+        if(sum&&aok){it.ok=true;it.amt=sum;it.note+=' → '+W(sum)+'원'+(miss.length?' · 상대 미달: '+miss.join(', '):'');}
+        else if(sum){it.note+=gt;}
         else if(w.count>=mn3){it.note+=' · 상대 미달: '+miss.join(', ');}
-        else it.hint=(mn3-w.count)+'건 더 타면 (상대도 '+mn3+'건이면) '+W(act*amt)+'원';
+        else it.hint=(mn3-w.count)+'건 더 타면 (상대도 '+mn3+'건이면) '+W(act*T[0].amt)+'원';
       }else{
         var dd=Math.max(0,+e.days||0),mn=Math.max(0,+e.min||0),dOk=w.workDays>=dd,nOk=w.count>=mn;
         it.note=w.workDays+'일 출근 · '+w.count+'건 (기준 '+dd+'일 · '+mn+'건)';
@@ -14534,6 +14571,12 @@ function _dwEatsEvents(weeks,cfg,manual,rider,wkCnt){
       items.push(it);
     });
   });
+}
+function _dwEvFinish(items){
+  // 같은 묶음(grp)으로 정한 이벤트는 주마다 금액이 가장 큰 한 가지만 (예: 주 6일+200건 10만 / +170건 5만, 2026-12-08 현재 전단)
+  var gb={};
+  items.forEach(function(x){if(!x.grp||!x.ok)return;var k=x.grp+'|'+x.week,b=gb[k];if(!b||x.amt>b.amt)gb[k]=x;});
+  items.forEach(function(x){if(x.grp&&x.ok&&gb[x.grp+'|'+x.week]!==x){x.ok=false;x.ex=true;x.amt=0;x.note='';x.hint='';}});
   // '건수 초과 건당 추가'가 여러 개면 그 주 건수가 도달한 가장 높은 기준(시작 건수가 가장 큰 것) 하나만 적용 (사용자 2026-12-08
   //   '금액 큰 게 아니고 해당하는 건수에 맞게만', '301건부터 321건 1000원만 계산'). 2026-12-07 '금액 큰 한 가지만' 규칙 대체
   var perTop={};
@@ -14548,6 +14591,9 @@ function _dwEatsEvents(weeks,cfg,manual,rider,wkCnt){
   });
   return {items:items,total:items.reduce(function(s,x){return s+(x.ok?x.amt:0);},0)};
 }
+// 친구 초대 단계 [{min,amt}] 건수 오름차순 — tiers 없으면 min·amt 하나
+function _dwEvTiers(e){var t=(Array.isArray(e&&e.tiers)?e.tiers:[]).map(function(x){return {min:Math.max(0,Math.round(+x.min||0)),amt:Math.max(0,Math.round(+x.amt||0))};}).filter(function(x){return x.amt>0;});
+  if(!t.length)t=[{min:Math.max(0,+(e&&e.min)||0),amt:Math.max(0,+(e&&e.amt)||0)}];return t.sort(function(a,b){return a.min-b.min;});}
 // 출근 단계 [{d:일수,a:금액}] 일수 오름차순 (빈 칸 제외)
 function _dwEvSteps(e){return (Array.isArray(e&&e.steps)?e.steps:[]).map(function(s){return {d:Math.max(0,Math.min(7,Math.round(+s.d||0))),a:Math.max(0,Math.round(+s.a||0))};}).filter(function(s){return s.d>0&&s.a>0;}).sort(function(x,y){return x.d-y.d;});}
 // 요일 목록 (0=일 … 6=토)
@@ -14852,9 +14898,10 @@ function _cpEvItemsLbl(r){return (r.evItems||[]).map(function(x){return Object.a
 function _cpEvCard(results,c,did,ym){
   if(!c.events.length)return '';
   var hasMan=c.events.some(function(e){return e.type==='manual';}),man=window._dwEvManual||{};
-  var head='<th>기사</th>'+c.events.map(function(e){return '<th>'+esc(e.name||_DW_EV_TYPES[e.type])+'<div style="font-weight:400;font-size:10px">'+esc(_dwEvLabel(e))+'</div></th>';}).join('')+'<th>이벤트 합계</th>';
+  var EV=_dwEvAll(c);
+  var head='<th>기사</th>'+EV.map(function(e){return '<th>'+esc(e.name||_DW_EV_TYPES[e.type])+'<div style="font-weight:400;font-size:10px">'+esc(_dwEvLabel(e))+'</div></th>';}).join('')+'<th>이벤트 합계</th>';
   var rows=results.map(function(r){
-    return '<tr><td class="nm">'+esc(r.name)+'</td>'+c.events.map(function(e,i){
+    return '<tr><td class="nm">'+esc(r.name)+'</td>'+EV.map(function(e,i){
       var id=e.id||('ev'+i),its=(r.evItems||[]).filter(function(x){return x.id===id;}),sum=its.reduce(function(a,x){return a+(x.ok?x.amt:0);},0);
       var lines=its.map(function(x){return '<div style="font-size:10px;color:var(--text3);font-weight:400">'+(x.week?esc(x.week.slice(5).replace('-','.'))+'~ ':'')+(x.ok?'<span style="color:#15803d">달성</span> ':'미달 ')+esc(x.note||'')+(x.hint?'<br><span style="color:#1d4ed8">'+esc(x.hint)+'</span>':'')+'</div>';}).join('');
       var inp=e.type==='manual'?'<div style="margin-top:4px"><input type="number" min="0" inputmode="numeric" data-evm="1" data-name="'+esc(r.name)+'" data-ev="'+esc(id)+'" value="'+(+((man[r.name]||{})[id])||0)+'" aria-label="'+esc(r.name)+' '+esc(e.name||'')+' 달성 횟수" style="width:64px"> 회</div>'
@@ -14876,7 +14923,7 @@ function _dwRefWho(e,nm){
 }
 // '친구 초대 등록' 카드: 기사마다 한 줄 — 초대한 기사 옆에 초대받은 기사 이름·초대일 입력, 등록된 초대와 이번 정산 금액
 function _dwRefCard(k,c,wl,list){
-  var e=c.events.filter(function(x){return x.type==='ref';})[0];if(!e)return '';
+  var e=_dwEvAll(c).filter(function(x){return x.type==='ref';})[0];if(!e)return '';
   var id=e.id,P=Array.isArray(e.pairs)?e.pairs:[],md=function(d){return String(d||'').slice(5).replace('-','.');};
   var amtOf=function(r){return (r.evItems||[]).filter(function(x){return x.id===id&&x.ok;}).reduce(function(a,x){return a+x.amt;},0);};
   var rows=list.map(function(r,ri){
@@ -14893,9 +14940,12 @@ function _dwRefCard(k,c,wl,list){
     +'<datalist id="dw-ref-names-'+k+'">'+list.map(function(r){return '<option value="'+esc(r.name)+'">';}).join('')+'</datalist>'+rows+'</div>';
 }
 function _dwRefSaveEvs(k,fn,msg){
-  var put=function(evs){return evs.map(function(e){return e.type==='ref'?fn(e)||e:e;});};
-  if(k==='bs'){return _bsSaveCfgObj({events:put(_bsC().events)}).then(function(){toast(msg);_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});}
-  var nc=Object.assign({},_dwEatsCfg(),{dedV:2});nc.events=put(nc.events);var did=_CU.dealerId||_CU.uid||'';
+  // 같은 친구 초대 이벤트가 여러 기간 세트에 있으면 모두 같은 등록 목록으로 (2026-12-08)
+  var put0=function(evs,U){return (evs||[]).map(function(e){if(e.type!=='ref')return e;var b=U&&U[e.id]?Object.assign({},e,U[e.id]):e;return fn(b)||b;});};
+  var putAll=function(c0){var U=_dwRefUnion(c0);return {events:put0(c0.events,U),evSets:(Array.isArray(c0.evSets)?c0.evSets:[]).map(function(x){return Object.assign({},x,{events:put0(x.events,U)});})};};
+  var put=function(evs){return put0(evs,null);};
+  if(k==='bs'){return _bsSaveCfgObj(putAll(_bsC())).then(function(){toast(msg);_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});}
+  var nc=Object.assign({},_dwEatsCfg(),{dedV:2});nc=Object.assign(nc,putAll(nc));var did=_CU.dealerId||_CU.uid||'';
   return _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});}).then(function(){
     if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
     toast(msg);_dwDeliveryLoad(did,window._dwSettleYm);
@@ -17735,10 +17785,11 @@ function _bsRender(){
 function _bsEvCard(list,c){
   if(!c.events.length)return '';
   var hasMan=c.events.some(function(e){return e.type==='manual';}),doc=(window._bmDocs||{})[window._bmWeekSel]||{};
-  var head='<th>기사</th>'+c.events.map(function(e){return '<th>'+esc(e.name||_DW_EV_TYPES[e.type])+'<div style="font-weight:400;font-size:10px">'+esc(_dwEvLabel(e))+'</div></th>';}).join('')+'<th>이벤트 합계</th>';
+  var EV=_dwEvAll(c);
+  var head='<th>기사</th>'+EV.map(function(e){return '<th>'+esc(e.name||_DW_EV_TYPES[e.type])+'<div style="font-weight:400;font-size:10px">'+esc(_dwEvLabel(e))+'</div></th>';}).join('')+'<th>이벤트 합계</th>';
   var rows=list.map(function(r){
     var by={};(r.evItems||[]).forEach(function(x){by[x.id]=x;});
-    return '<tr><td class="nm">'+esc(r.name)+'</td>'+c.events.map(function(e,i){
+    return '<tr><td class="nm">'+esc(r.name)+'</td>'+EV.map(function(e,i){
       var x=by[e.id||('ev'+i)];if(!x)return '<td>'+(e.type==='ref'?'<span class="bs-sub">이번 주 적용 없음</span>'+_dwRefWho(e,r.name):'-')+'</td>';
       var cell=x.ok?'<b style="color:#15803d">+'+_bsW(x.amt)+'</b>':'<span class="bs-badge na">미달</span>';
       var sub='<div style="font-size:10px;color:var(--text3);font-weight:400">'+esc(x.note||'')+(x.hint?'<br><span style="color:#1d4ed8">'+esc(x.hint)+'</span>':'')+'</div>';
