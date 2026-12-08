@@ -76,4 +76,86 @@ function parse(text) {
 // 숫자가 하나도 안 읽혔으면 화면 구조가 바뀐 것
 function looksValid(v) { return v && v.acc != null && v.done != null; }
 
-module.exports = { parse, looksValid, SLOTS };
+// ── 기사별 '라이더 운행 현황' 표 (2026-12-07) ──
+// tbl = { cols: ['이름','운행상태','SLA 배달완료 푸드',...,'SLA 배달완료 합계','SLA 거절 합계',...], rows: [[셀 글자...]] } (fetch.js 가 화면 표에서 읽음)
+const rnum = x => { const m = String(x == null ? '' : x).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? +m[0] : null; };
+function colIdx(cols, re) { for (let i = 0; i < cols.length; i++) if (re.test(cols[i])) return i; return -1; }
+function parseRiderTable(tbl) {
+  if (!tbl || !Array.isArray(tbl.cols) || !Array.isArray(tbl.rows)) return [];
+  const c = tbl.cols.map(x => String(x || '').replace(/\s+/g, ' ').trim());
+  const iN = colIdx(c, /이름/), iS = colIdx(c, /운행\s*상태/);
+  const sum = re => { const i = colIdx(c, new RegExp(re.source + '.*합계')); return i >= 0 ? i : colIdx(c, re); };
+  const iD = sum(/배달\s*완료/), iR = sum(/거절/), iC = sum(/취소/);
+  const part = (grp, kind) => colIdx(c, new RegExp(grp.source + '.*' + kind));
+  const iDf = part(/배달\s*완료/, '푸드'), iDb = part(/배달\s*완료/, '비마트'), iDs = part(/배달\s*완료/, '스토어');
+  if (iN < 0) return [];
+  const out = [];
+  for (const r of tbl.rows) {
+    const n = String(r[iN] || '').replace(/\s+/g, ' ').trim();
+    if (!n || n.length > 30) continue;
+    const o = { n, st: iS >= 0 ? String(r[iS] || '').trim().slice(0, 10) : '', done: iD >= 0 ? rnum(r[iD]) : null, rej: iR >= 0 ? rnum(r[iR]) : null, can: iC >= 0 ? rnum(r[iC]) : null };
+    if (iDf >= 0) o.food = rnum(r[iDf]);
+    if (iDb >= 0) o.bmart = rnum(r[iDb]);
+    if (iDs >= 0) o.store = rnum(r[iDs]);
+    // 수락률 = 완료 ÷ (완료 + 거절) — 정산 화면과 같은 식
+    o.acc = (o.done != null && o.rej != null && o.done + o.rej > 0) ? Math.round(o.done / (o.done + o.rej) * 1000) / 10 : null;
+    out.push(o);
+  }
+  return out.slice(0, 300);
+}
+
+// 배민 API 응답(JSON)에서 이름이 같은 항목을 찾아 라이더 ID·휴대폰번호를 붙임 (DONWAY 가입 기사와 연결용).
+// 항목 이름을 정확히 모르므로 키 이름으로 찾음: id/login/user 가 들어간 글자 값, phone/mobile/tel 이 들어간 값
+function flat(o, pre, out, d) {
+  if (!o || typeof o !== 'object' || d > 3) return out;
+  for (const k of Object.keys(o)) {
+    const v = o[k];
+    if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, pre + k + '.', out, d + 1);
+    else if (typeof v === 'string' || typeof v === 'number') out[pre + k] = v;
+  }
+  return out;
+}
+function findRows(body, d) {
+  if (!body || d > 4) return [];
+  if (Array.isArray(body)) return body.filter(x => x && typeof x === 'object');
+  if (typeof body === 'object') { for (const k of Object.keys(body)) { const r = findRows(body[k], d + 1); if (r.length) return r; } }
+  return [];
+}
+function enrichRiders(riders, body) {
+  const rows = findRows(body, 0).map(r => flat(r, '', {}, 0));
+  for (const o of riders) {
+    const f = rows.find(r => Object.keys(r).some(k => /name/i.test(k) && String(r[k]).trim() === o.n));
+    if (!f) continue;
+    // 응답 구조(2026-12-07 확인): completed/rejected/canceled 각각 {food,bmart,store,total} → 표보다 정확하면 덮어씀
+    const g = k => (typeof f[k] === 'number' ? f[k] : null);
+    if (g('completed.total') != null) o.done = g('completed.total');
+    if (g('rejected.total') != null) o.rej = g('rejected.total');
+    if (g('canceled.total') != null) o.can = g('canceled.total');
+    if (g('completed.food') != null) { o.food = g('completed.food'); o.bmart = g('completed.bmart'); o.store = g('completed.store'); }
+    if (o.done != null && o.rej != null) o.acc = o.done + o.rej > 0 ? Math.round(o.done / (o.done + o.rej) * 1000) / 10 : null;
+    for (const k of Object.keys(f)) {
+      const v = String(f[k]).trim();
+      if (!o.ph && /phone|mobile|tel/i.test(k) && /^0\d{8,10}$/.test(v.replace(/\D/g, ''))) o.ph = v.replace(/\D/g, '');
+      if (!o.id && /(login|user|rider).*id$|^id$|loginid|account/i.test(k.split('.').pop()) && /^[A-Za-z][\w.-]{2,40}$/.test(v)) o.id = v;
+    }
+  }
+  return riders;
+}
+
+// '라이더 상세' 창 글자 → 라이더 ID·휴대폰번호 (2026-12-07 캡처: 기본정보 이름/운행상태/라이더 ID/휴대폰번호)
+function parseRiderDetail(text) {
+  const t = String(text || '').replace(/\r/g, '');
+  const id = (t.match(/라이더\s*ID\s*[:\n\t ]\s*([A-Za-z][\w.-]{2,40})/) || [])[1] || '';
+  const ph = ((t.match(/휴대폰\s*번호\s*[:\n\t ]\s*(0[\d -]{8,13}\d)/) || [])[1] || '').replace(/\D/g, '');
+  const n = ((t.match(/기본\s*정보[\s\S]{0,20}?이름\s*[:\n\t ]\s*([^\n\t]{1,30})/) || [])[1] || '').trim();
+  return { n, id, ph: /^0\d{9,10}$/.test(ph) ? ph : '' };
+}
+
+// 자동 수집 시간 (사용자 2026-12-07 '09시부터 24시까지 30분마다'): 한국 시간 09:00~23:59 + 24:00(=00:00 정각 회차, 0~14분)
+function inWindow(ms) {
+  const k = new Date((ms == null ? Date.now() : ms) + 9 * 3600e3);
+  const h = k.getUTCHours(), m = k.getUTCMinutes();
+  return h >= 9 || (h === 0 && m < 15);
+}
+
+module.exports = { parse, looksValid, SLOTS, parseRiderTable, enrichRiders, parseRiderDetail, inWindow };

@@ -1,0 +1,44 @@
+// 쿠팡이츠 실시간 현황 자동 수집(2026-12-08) — 파트너 화면 글자·표 → 값 (사용자 캡처 기준 가짜 이름)
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { parseDash, looksValid, parseHubTable, parseRiderTable } = require('../bm-live-fetch/cp-parse');
+const txt = fs.readFileSync(path.join(__dirname, 'fixtures', 'cp-live-dash.txt'), 'utf8');
+
+test('오늘의 실적', () => {
+  const v = parseDash(txt);
+  assert.strictEqual(v.range, '12.7 6:00 ~ 12.8 5:59');
+  assert.deepStrictEqual(v.today, { pct: 0, st: '하루 목표 진행중', asg: 64, proc: 0, left: 64, rejN: null, rejP: null, canB: null, canA: null });
+  assert.ok(looksValid(v));
+});
+test('피크타임 5칸 (점심 피크 / 점심 논피크 구분)', () => {
+  const p = parseDash(txt).peaks;
+  assert.deepStrictEqual(p.map(x => [x.n, x.tg, x.done, x.left, x.st]), [
+    ['아침', 2, 0, 2, ''], ['점심 피크', 10, 0, 10, '진행중'], ['점심 논피크', 12, 0, 12, ''], ['저녁 피크', 25, 0, 25, ''], ['저녁 논피크', 15, 0, 15, '']]);
+});
+test('주간 실적', () => {
+  assert.deepStrictEqual(parseDash(txt).week, { range: '12.2 ~ 12.8', pct: 4.2, pkA: 0, pkT: 14, npA: 0, npT: 19, allA: 0, allT: 33, rejP: 7.1 });
+});
+test('숫자가 있는 날', () => {
+  const v = parseDash('실시간 오늘의 실적\n35.5%\n배정 물량 1,064건 처리 물량 380건 잔여 물량 684건\n총 거절 수 12 거절률 3.1% 수락전 취소 2 수락후 취소 1\n피크타임별 현황\n점심 피크\n120%\n종료\n잔여\n0\n목표/완료\n10/12');
+  assert.deepStrictEqual([v.today.pct, v.today.asg, v.today.proc, v.today.rejN, v.today.rejP, v.today.canB, v.today.canA], [35.5, 1064, 380, 12, 3.1, 2, 1]);
+  assert.deepStrictEqual(v.peaks[1], { n: '점심 피크', pct: 120, left: 0, tg: 10, done: 12, st: '종료' });
+  assert.strictEqual(v.peaks[2].tg, null);
+});
+test('로그인 화면이면 값 없음', () => { assert.ok(!looksValid(parseDash('로그인\n아이디\n비밀번호'))); });
+
+test('협력사 표 (묶음 머리글)', () => {
+  const cols = ['오늘 누적 현황 협력사', '오늘 누적 현황 거절 율', '오늘 누적 현황 순서 미준수', '현재 시간대 현황 할당 현황', '현재 시간대 현황 목표', '현재 시간대 현황 배정', '현재 시간대 현황 완료', '현재 라이더 현황 전체', '현재 라이더 현황 온 라 인', '현재 라이더 현황 배달유형', ''];
+  const rows = [['동래중앙(Z)', '-', '-', '점심피크 | 소진 중', '10건', '-', '-', '0명', '0명', '이츠플러스 0명 | 일반 0명', ''],
+    ['수영중앙', '2.5%', '1', '점심피크 | 소진 중', '10건', '4', '3', '2명', '1명', '이츠플러스 2명 | 일반 0명', '']];
+  assert.deepStrictEqual(parseHubTable({ cols, rows })[1], { n: '수영중앙', rejP: 2.5, order: 1, tg: 10, asg: 4, done: 3, tot: 2, online: 1, slot: '점심피크', slotSt: '소진 중', plus: 2, normal: 0 });
+});
+test('라이더 표: 이름·연락처 분리, 소수 건수', () => {
+  const cols = ['라이더 정보 협력사 1개', '라이더 정보 이름 / 연락처 2명', '종합기록 거절/무시 4.8건', '종합기록 취소 0건', '종합기록 완료 16.4건', '종합기록 순서 미준수 0건', '피크별 상세 완료 건수 점심피크 0건', '피크별 상세 완료 건수 저녁피크 12.4건', '피크별 상세 완료 건수 논피크 4건'];
+  const rows = [['수영중앙', '홍길동 010-1234-5678 >', '4.8건', '-', '12.4건', '-', '-', '12.4건', '-'],
+    ['수영중앙', '김테스트 010-2222-3333', '-', '-', '4건', '-', '-', '-', '4건']];
+  const r = parseRiderTable({ cols, rows });
+  assert.deepStrictEqual(r[0], { h: '수영중앙', n: '홍길동', rej: 4.8, can: null, done: 12.4, order: null, lp: null, dp: 12.4, np: null, ph: '01012345678' });
+  assert.strictEqual(r[1].np, 4);
+});
