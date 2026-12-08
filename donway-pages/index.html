@@ -14335,6 +14335,10 @@ var _DW_EV_TYPES={per:'건수 초과 건당 추가',week:'출근일·건수 달�
 var _DW_DOW=['일','월','화','수','목','금','토'];
 function _dwEatsWS(ws){if(ws==null||ws==='')ws=_dwEatsCfg().weekStart;ws=parseInt(ws,10);return (ws>=0&&ws<=6)?ws:3;}
 function _dwEatsWeekLabel(ws){ws=_dwEatsWS(ws);return _DW_DOW[ws]+'~'+_DW_DOW[(ws+6)%7];}
+// 모이담 전용 (사용자 2026-12-09 '모이담 자체 이벤트는 모이담만'): 전단·확정 기준 채우기 버튼은 회사명에 '모이담'이 든 대리점에만
+function _dwIsMoidam(){var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG)||{};return /모이담/.test(String(c.companyName||c.name||'')+' '+String((typeof _CU!=='undefined'&&_CU&&_CU.companyName)||''));}
+// 2026-12-09 0시(KST) 이후 가입한 회사인지 (companies.createdAt)
+function _dwNewCo(){var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG)||{},t=c.createdAt,ms=t?(t.seconds?t.seconds*1000:(typeof t.toDate==='function'?+t.toDate():Date.parse(t))):0;return !!ms&&ms>=Date.parse('2026-12-08T15:00:00Z');}
 function _dwEatsCfg(){
   var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG&&_COMPANY_CFG.dwEatsCfg)||{};
   var d=_DW_EATS_DEFAULT, o={};
@@ -14345,7 +14349,8 @@ function _dwEatsCfg(){
   o.dfType=o.dfType==='pct'?'pct':'won';o.dfVal=Math.max(0,+o.dfVal||0);
   o.marginType=o.marginType==='won'?'won':'pct';o.marginVal=Math.max(0,+o.marginVal||0);
   o.overMin=Math.max(0,Math.floor(+o.overMin||0));o.overAmt=Math.max(0,Math.round(+o.overAmt||0));
-  if(!Array.isArray(o.events))o.events=_DW_EATS_EVENTS.map(function(e){return Object.assign({},e);}); // 한 번도 저장 안 한 회사는 확정 이벤트로 시작
+  // 한 번도 저장 안 한 회사: 기존 회사는 확정 이벤트로, 2026-12-09 이후 가입한 대리점은 이벤트 없이 시작 (사용자 2026-12-09 '다른 대리점은 방식을 초반에 잡아주고 이후엔 수동')
+  if(!Array.isArray(o.events))o.events=_dwNewCo()?[]:_DW_EATS_EVENTS.map(function(e){return Object.assign({},e);});
   o.events=o.events.filter(function(e){return e&&_DW_EV_TYPES[e.type];});
   // 예전 기본 '친구 초대 200건 달성'(횟수 직접 입력)은 초대 등록 방식으로 바꿔 읽음 (사용자 2026-12-08 '초대한 기사 옆에 초대당한 기사 이름·날짜, 건수 달성 시 금액 확정')
   o.events=o.events.map(function(e){return e.id==='evinv200'&&e.type==='manual'?Object.assign({},e,{type:'ref',weeks:4,min:200}):e;});
@@ -14864,8 +14869,8 @@ function _dwEatsInlineSet(c,open){
       +'<div style="font-size:11px;color:var(--text3);line-height:1.5;margin-bottom:14px">기사 세전 = 쿠팡 지급 − 마진 + 초과분 × 추가 단가 · 회사 수입 = 부가세 10% + 마진 − 추가지급 − 이벤트 (주 '+_dwEatsWeekLabel(c.weekStart)+' 기준)</div>'
       +'<div style="font-size:12px;font-weight:800;margin-bottom:4px">이벤트 <span style="font-weight:400;color:var(--text3)">(대리점이 주는 추가 지급 · 세전에 더해 공제하고 회사마진에서 빠져요)</span></div>'
       +_dwPerBar('dw',c)+'<div id="dw-in-evs">'+c.events.map(_dwEvRow).join('')+'</div>'
-      +'<button type="button" onclick="_dwFlyerFill(\'dw\')" style="width:100%;min-height:44px;margin-bottom:6px;background:rgba(5,150,105,.12);color:#047857;border:1px solid #059669;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700">모집 전단 기준으로 채우기 (12/15까지 지금 전단 · 12/16부터 새 전단)</button>'
-      +'<button type="button" onclick="_dwEatsPreset()" style="width:100%;min-height:44px;margin-bottom:6px;background:rgba(201,168,76,.15);color:#b45309;border:1px solid #c9a84c;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700">확정 기준으로 채우기 (마진 9% · 151건째부터 1,700원 · 주 6일+200건 10만 · 친구 초대 200건 10만)</button>'
+      +(_dwIsMoidam()?'<button type="button" onclick="_dwFlyerFill(\'dw\')" style="width:100%;min-height:44px;margin-bottom:6px;background:rgba(5,150,105,.12);color:#047857;border:1px solid #059669;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700">모집 전단 기준으로 채우기 (12/15까지 지금 전단 · 12/16부터 새 전단)</button>':'')
+      +(_dwIsMoidam()?'<button type="button" onclick="_dwEatsPreset()" style="width:100%;min-height:44px;margin-bottom:6px;background:rgba(201,168,76,.15);color:#b45309;border:1px solid #c9a84c;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700">확정 기준으로 채우기 (마진 9% · 151건째부터 1,700원 · 주 6일+200건 10만 · 친구 초대 200건 10만)</button>':'')
       +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px">'
         +['per','week','att','dow','ref','manual'].map(function(k){return '<button type="button" onclick="var w=document.createElement(\'div\');w.innerHTML=_dwEvRow({type:\''+k+'\'});document.getElementById(\'dw-in-evs\').appendChild(w.firstChild)" style="min-height:44px;background:var(--bg3);border:1px dashed var(--border);border-radius:8px;cursor:pointer;font-size:11px;line-height:1.3">+ '+_DW_EV_TYPES[k]+'</button>';}).join('')
       +'</div>'
@@ -18033,7 +18038,7 @@ function _bsSettingsHtml(){
     +'<label>대리점 수수료 방식<select id="bs-dft" style="max-width:none;min-height:44px;font-size:14px"><option value="won"'+(c.dfT==='won'?' selected':'')+'>금액 (건당 원)</option><option value="pct"'+(c.dfT==='pct'?' selected':'')+'>퍼센트 (세전의 %)</option></select></label><label>대리점 수수료 (원 또는 %, 0이면 안 뗌)<input id="bs-dfv" type="number" min="0" step="0.01" value="'+c.dfV+'"></label></div>'
     +'<div><b style="font-size:13px">이벤트</b> <span class="bs-sub">대리점이 주는 추가 지급 · 세전에 더해 공제하고 회사마진에서 빠져요</span></div>'
     +_dwPerBar('bs',c)+'<div id="bs-evs">'+c.events.map(_dwEvRow).join('')+'</div>'
-    +'<button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px;width:100%" onclick="_dwFlyerFill(\'bs\')">모집 전단 기준으로 채우기 (12/15까지 지금 전단 · 12/16부터 새 전단)</button>'
+    +(_dwIsMoidam()?'<button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px;width:100%" onclick="_dwFlyerFill(\'bs\')">모집 전단 기준으로 채우기 (12/15까지 지금 전단 · 12/16부터 새 전단)</button>':'')
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">'+['per','week','att','dow','ref','manual'].map(function(k){return '<button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px" onclick="var w=document.createElement(\'div\');w.innerHTML=_dwEvRow({type:\''+k+'\'});document.getElementById(\'bs-evs\').appendChild(w.firstChild)">+ '+_DW_EV_TYPES[k]+'</button>';}).join('')+'</div>'
     +'<div class="bs-opts"><label>이벤트 적용 수락률 (% 이상, 0이면 조건 없음)<input id="bs-evacc" type="number" min="0" max="100" value="'+c.evAcc+'"></label><label>이벤트 적용 일평균 건수 (주 건수 ÷ 출근일, 0이면 조건 없음)<input id="bs-evavg" type="number" min="0" step="0.1" value="'+(c.evAvg||0)+'"></label></div>'
     +'<div><button class="bs-btn" type="button" onclick="_bsSaveCfg()">설정 저장</button></div></div></details>';
