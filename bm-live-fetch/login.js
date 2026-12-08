@@ -29,7 +29,10 @@ function run(cmd, args) {
 function parseProxy(a) {
   a = String(a || '').trim();
   if (!a) return null;
-  let m = a.match(/^(https?):\/\/(?:([^:@\s]+):([^@\s]+)@)?([\w.-]+):(\d{2,5})\/?$/i);
+  // 본사 기기 통로(2026-12-08, Tailscale): 서버 안의 socks5://127.0.0.1:1055 (아이디·비밀번호 없음)
+  let m = a.match(/^socks5:\/\/([\w.-]+):(\d{2,5})\/?$/i);
+  if (m) return { server: 'socks5://' + m[1] + ':' + m[2] };
+  m = a.match(/^(https?):\/\/(?:([^:@\s]+):([^@\s]+)@)?([\w.-]+):(\d{2,5})\/?$/i);
   if (m) return { server: m[1].toLowerCase() + '://' + m[4] + ':' + m[5], username: m[2] ? decodeURIComponent(m[2]) : undefined, password: m[3] ? decodeURIComponent(m[3]) : undefined };
   m = a.match(/^([\w.-]+):(\d{2,5})(?::([^:\s]+):(\S+))?$/);
   if (m) return { server: 'http://' + m[1] + ':' + m[2], username: m[3], password: m[4] };

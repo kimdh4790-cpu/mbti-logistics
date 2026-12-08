@@ -203,3 +203,18 @@ test('parseProxy: 주소:포트:아이디:비밀번호 / URL / 빈칸', () => {
   assert.strictEqual(parseProxy(''), null);
   assert.strictEqual(parseProxy('엉뚱한 값'), null);
 });
+
+// 본사 기기 통로(Tailscale socks5)·AWS 비밀번호 바꾸기 (2026-12-08)
+test('통로: socks5 입력, AWS 값 교체, 본사 통로 전환', () => {
+  const { parseProxy } = require('../bm-live-fetch/login.js');
+  const { applyAws, applyHq } = require('../bm-live-fetch/tunnel.js');
+  assert.deepStrictEqual(parseProxy('socks5://127.0.0.1:1055'), { server: 'socks5://127.0.0.1:1055' });
+  const old = { server: 'http://3.3.3.3:8899', username: 'donway', password: 'a' };
+  const np = parseProxy('3.3.3.3:8899:donway:b');
+  assert.deepStrictEqual(applyAws({ proxy: old }, np).proxy.password, 'b');
+  const c = applyAws({ proxy: { server: 'http://9.9.9.9:1' } }, np);
+  assert.strictEqual(c.proxy.server, 'http://9.9.9.9:1');
+  assert.strictEqual(c.cpProxy.password, 'b');
+  const h = applyHq({ proxy: old, cpProxy: old, key: 'k' });
+  assert.deepStrictEqual(h, { proxy: { server: 'socks5://127.0.0.1:1055' }, key: 'k' });
+});

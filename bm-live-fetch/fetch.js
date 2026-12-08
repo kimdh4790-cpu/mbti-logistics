@@ -184,7 +184,8 @@ async function main() {
   const { chromium } = require('playwright');
   // 윈도우 PC 에서 시험 실행할 때(2026-12-07 원인 가리기용): 설치된 크롬을 창 없이 씀
   // 한국 프록시(2026-12-07): 배민 데이터 서버가 해외(도쿄) IP 를 막음 → config.json proxy 가 있으면 그걸 거쳐 접속
-  const proxy = cfg.proxy && cfg.proxy.server ? cfg.proxy : undefined;
+  // 한국 PC(윈도우)에서 시험할 때는 프록시 없이 바로 (통로는 오라클 서버에서만 열려 있음)
+  const proxy = process.platform !== 'win32' && cfg.proxy && cfg.proxy.server ? cfg.proxy : undefined;
   let browser;
   if (process.platform === 'win32') {
     try { browser = await chromium.launch({ headless: true, channel: 'chrome', proxy }); }
