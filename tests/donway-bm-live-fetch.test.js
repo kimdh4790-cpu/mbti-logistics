@@ -194,3 +194,12 @@ test('쿠팡이츠 월 누적: 1일~말일 완료·거절·취소 (2026-12-07)',
   assert.deepStrictEqual(S.list.map(o => [o.n, o.done, o.rej, o.can, o.days]), [['김', 50, 2, 1, 2], ['이', 10, 0, 0, 1]]);
   assert.strictEqual(S.nd, 2);
 });
+
+// 한국 프록시 입력 형식 (2026-12-07)
+test('parseProxy: 주소:포트:아이디:비밀번호 / URL / 빈칸', () => {
+  const { parseProxy } = require('../bm-live-fetch/login.js');
+  assert.deepStrictEqual(parseProxy('1.2.3.4:8080:user1:pa:ss'), { server: 'http://1.2.3.4:8080', username: 'user1', password: 'pa:ss' });
+  assert.deepStrictEqual(parseProxy('http://u:p%40x@kr.example.com:3128'), { server: 'http://kr.example.com:3128', username: 'u', password: 'p@x' });
+  assert.strictEqual(parseProxy(''), null);
+  assert.strictEqual(parseProxy('엉뚱한 값'), null);
+});

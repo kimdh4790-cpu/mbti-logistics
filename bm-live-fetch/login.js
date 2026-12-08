@@ -25,6 +25,18 @@ function run(cmd, args) {
   if (r.status !== 0) throw new Error(cmd + ' 실패 (코드 ' + r.status + ')');
 }
 
+// '주소:포트:아이디:비밀번호' · 'http://아이디:비밀번호@주소:포트' · '주소:포트' → Playwright proxy
+function parseProxy(a) {
+  a = String(a || '').trim();
+  if (!a) return null;
+  let m = a.match(/^(https?):\/\/(?:([^:@\s]+):([^@\s]+)@)?([\w.-]+):(\d{2,5})\/?$/i);
+  if (m) return { server: m[1].toLowerCase() + '://' + m[4] + ':' + m[5], username: m[2] ? decodeURIComponent(m[2]) : undefined, password: m[3] ? decodeURIComponent(m[3]) : undefined };
+  m = a.match(/^([\w.-]+):(\d{2,5})(?::([^:\s]+):(\S+))?$/);
+  if (m) return { server: 'http://' + m[1] + ':' + m[2], username: m[3], password: m[4] };
+  return null;
+}
+module.exports = { parseProxy };
+
 async function main() {
   let cfg = fs.existsSync(CFG) ? JSON.parse(fs.readFileSync(CFG, 'utf8')) : {};
   if (!cfg.key) {
@@ -37,6 +49,12 @@ async function main() {
     if (!/^[\w.-]+@[\w.-]+$/.test(cfg.oracle)) throw new Error('주소 모양이 아니에요 (opc@숫자주소)');
   }
 
+  if (!cfg.proxy || !cfg.proxy.server) {
+    // 오라클(도쿄)은 배민 데이터가 막혀서 한국 고정 프록시가 필요 (2026-12-07 확인)
+    const a = await ask('한국 프록시 정보를 붙여넣고 Enter (예: 주소:포트:아이디:비밀번호). 없으면 그냥 Enter: ');
+    cfg.proxy = parseProxy(a);
+    if (a && !cfg.proxy) throw new Error('프록시 모양이 아니에요. 주소:포트:아이디:비밀번호 또는 http://아이디:비밀번호@주소:포트');
+  }
   if (!Array.isArray(cfg.sites)) {
     const a = await ask('거점이 여러 개면 이름을 쉼표로 입력 (예: 서원A,상당A). 하나뿐이면 그냥 Enter: ');
     cfg.sites = a.split(',').map(x => x.trim()).filter(Boolean).slice(0, 10);
@@ -80,4 +98,4 @@ async function main() {
   console.log('\n끝났어요. 이제 오라클 서버가 30분마다 배민 운영 현황을 DONWAY 로 보냅니다. PC 는 꺼도 돼요.');
 }
 
-main().catch(e => { console.error('\n문제가 생겼어요: ' + (e && e.message)); process.exitCode = 1; });
+if (require.main === module) main().catch(e => { console.error('\n문제가 생겼어요: ' + (e && e.message)); process.exitCode = 1; });
