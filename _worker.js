@@ -4943,6 +4943,52 @@ Sitemap: https://donway.ai.kr/sitemap.xml`,
       }
     }
 
+    // ── 구독 계좌이체 신청 알림 (/api/pay-request-notify, 2026-12-08) ──
+    // 대리점이 구독 화면에서 '입금했어요'를 누르면 운영자에게 앱 푸시 + 메일
+    // (계좌이체라 실제 입금 여부는 알 수 없음 — 신청 시점 알림)
+    if (path === '/api/pay-request-notify' && method === 'POST') {
+      const _jh = {'Content-Type':'application/json'};
+      const _prUser = await verifyFirebaseToken(request, env);
+      if (!_prUser) return new Response(JSON.stringify({ok:false,error:'인증 필요'}),{status:401,headers:_jh});
+      try {
+        const b = await request.json();
+        const _he = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        const co = String(b.companyName||'').slice(0,60) || '대리점';
+        const plan = String(b.planName||'').slice(0,40);
+        const cap = parseInt(b.headcount)||0;
+        const amt = parseInt(b.amount)||0;
+        const payer = String(b.payer||'').slice(0,40);
+        const fsTk = await getAccessToken(env);
+        await notifyAdmins(env, fsTk, {
+          title: '💳 계좌이체 구독 신청',
+          body: `${co} · ${plan} ~${cap}명 · ${amt.toLocaleString()}원 (입금자 ${payer||'-'})`,
+          type: 'pay'
+        });
+        const emailKey = (env.EMAIL_API_KEY||env.RESEND_API_KEY||'').trim();
+        if (emailKey) {
+          const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px">
+            <h2 style="margin:0 0 12px">계좌이체 구독 신청</h2>
+            <p style="color:#555;margin:0 0 16px">하나은행 입금 내역을 확인한 뒤 슈퍼어드민 결제 신청 목록에서 승인해 주세요.</p>
+            <table style="width:100%;border-collapse:collapse;font-size:14px">
+              <tr><td style="padding:8px;font-weight:700;width:110px">회사</td><td style="padding:8px">${_he(co)}</td></tr>
+              <tr><td style="padding:8px;font-weight:700">상품</td><td style="padding:8px">${_he(plan)} (~${cap}명)</td></tr>
+              <tr><td style="padding:8px;font-weight:700">입금액</td><td style="padding:8px">${amt.toLocaleString()}원 (VAT 포함)</td></tr>
+              <tr><td style="padding:8px;font-weight:700">입금자명</td><td style="padding:8px">${_he(payer||'-')}</td></tr>
+              <tr><td style="padding:8px;font-weight:700">신청 시각</td><td style="padding:8px">${new Date(Date.now()+9*3600*1000).toISOString().slice(0,16).replace('T',' ')} (KST)</td></tr>
+            </table>
+          </body></html>`;
+          await fetch('https://api.resend.com/emails', {
+            method:'POST',
+            headers:{'Authorization':`Bearer ${emailKey}`,'Content-Type':'application/json'},
+            body:JSON.stringify({from:'DONWAY <all@donway.ai.kr>', to:['kimdh4790@gmail.com','soungkyekim@naver.com'], subject:`[DONWAY 입금 신청] ${co} · ${amt.toLocaleString()}원`, html})
+          }).catch(()=>{});
+        }
+        return new Response(JSON.stringify({ok:true}),{headers:_jh});
+      } catch(e) {
+        return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_jh});
+      }
+    }
+
     // /api/send-email
     if (path === '/api/send-email') {
       if (method !== 'POST') return new Response('Method Not Allowed', {status:405});
@@ -5040,9 +5086,9 @@ Sitemap: https://donway.ai.kr/sitemap.xml`,
           // 요금 옵션 실제값으로 교체
           'function _fixPrices(){' +
           'var sel=document.getElementById("settle-tier-select");if(!sel||sel.dataset.fixed)return;sel.dataset.fixed="1";' +
-          '[["50","~50명 — 12.5만원/월"],["100","~100명 — 25만원/월"],["200","~200명 — 50만원/월"],' +
-          '["300","~300명 — 75만원/월"],["400","~400명 — 100만원/월"],["500","~500명 — 125만원/월"],' +
-          '["1000","~1000명 — 250만원/월"],["9999","1000명+ — 별도 문의"]].forEach(function(r){var o=Array.prototype.find.call(sel.options,function(op){return op.value===r[0];});if(o)o.textContent=r[1];});' +
+          '[["100","~100명 — 8만원/월"],["200","~200명 — 16만원/월"],' +
+          '["300","~300명 — 24만원/월"],["400","~400명 — 32만원/월"],["500","~500명 — 40만원/월"],' +
+          '["1000","~1000명 — 80만원/월"],["9999","1000명+ — 별도 문의"]].forEach(function(r){var o=Array.prototype.find.call(sel.options,function(op){return op.value===r[0];});if(o)o.textContent=r[1];});' +
           '}' +
           'var obs2=new MutationObserver(_fixPrices);obs2.observe(document.body,{childList:true,subtree:true});_fixPrices();' +
           '})();</script>';
