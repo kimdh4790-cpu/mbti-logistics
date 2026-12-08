@@ -14942,6 +14942,7 @@ window._dwEvRefSave=function(k){
 function _cpStmtAdmin(r,c){
   var W=_bsW,DC=window._dwDeliveryCfg||{},R=function(a,b,cls){return '<div class="bs-row'+(cls?' '+cls:'')+'"><span>'+a+'</span><span>'+b+'</span></div>';};
   var h='<div><h4>정산서 · '+esc(window._dwSettleYm||'')+' (마진 '+esc(_dwMarginLabel(c))+' · '+esc(_dwOverLabel(c))+')</h4>'
+    +(r.hubs&&r.hubs.length?R('거점'+(r.hubs.length>1?' (합산)':''),_hubTxt(r.hubs)):'')
     +(r.weeks||[]).map(function(w){
       return R('<b>'+(w.week?esc(w.week.slice(5).replace('-','.'))+' ~ '+esc(w.weekEnd.slice(5).replace('-','.')):'날짜 미상')+'</b> · '+W(w.count)+'건'+(w.workDays?' · '+w.workDays+'일 출근':''),W(w.gross)+'원')
         +w.breakdown.map(function(b){return R('<span class="bs-sub">'+esc(b.label||'')+'</span>','<span class="bs-sub">'+W(b.pay)+'원</span>','s');}).join('');
@@ -15054,7 +15055,9 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
       var accM=(window._dwAccManual||{})[d.name];accM=accM!=null&&accM!==''&&isFinite(+accM)?Math.min(100,Math.max(0,+accM)):null;
       var nM=(window._dwOrdManual||{})[d.name];nM=nM!=null&&nM!==''&&isFinite(+nM)?Math.max(0,Math.round(+nM)):null;
       var ec=_dwEatsCalcDriver(mdays,mAmt,mOrders,ECFG,cpEx,{manual:(window._dwEvManual||{})[d.name]||{},rider:d.name,wkCnt:WKCNT,weekCp:wkCp,weekRp:wkRp,acc:accM,nOv:nM});
-      return{name:d.name,accM:accM,nM:nM,orders0:mOrders,orders:nM!=null?nM:mOrders,preTax:ec.gross,base:ec.base,over:ec.over,margin:ec.margin,ev:ec.ev,evItems:ec.evItems,tax33:ec.tax,taxWork:ec.ind,taxEmp:ec.emp,deduct:ec.deduct,bk:ec.bk,df:ec.df,net:ec.net,
+      var hubBy={};mdays.forEach(function(x){var rec=(d.dailyRecords||{})[x.date];if(rec&&rec.hubs&&Object.keys(rec.hubs).length){Object.keys(rec.hubs).forEach(function(hk){var nm=_cpHubName(hk)||hk;hubBy[nm]=(hubBy[nm]||0)+(+rec.hubs[hk].orders||0);});}else hubBy['']=(hubBy['']||0)+(+x.orders||0);});
+      var hubsL=_hubList(hubBy,(_cpCampMap([{name:d.name}])[d.name])||_cpHubName(d.hub)||'');
+      return{name:d.name,hubs:hubsL,accM:accM,nM:nM,orders0:mOrders,orders:nM!=null?nM:mOrders,preTax:ec.gross,base:ec.base,over:ec.over,margin:ec.margin,ev:ec.ev,evItems:ec.evItems,tax33:ec.tax,taxWork:ec.ind,taxEmp:ec.emp,deduct:ec.deduct,bk:ec.bk,df:ec.df,net:ec.net,
         coupang:ec.coupang,vat:ec.vat,company:ec.company,weeks:ec.weeks,topRate:ec.topRate,days:dailyList,totalRej:totalRej,totalCan:totalCan,
         incomeTax:ec.incomeTax,localTax:ec.localTax,weekPay:wp,weekDetail:Object.assign({},((window._dwAdjDet||{})[d.name])||{},d.weekDetail||{})};
     }
@@ -15471,7 +15474,7 @@ function _dwCpeStmt(r,ym,DC,au,tiers){
   if(lw&&MG){if(+DC.overAmt>0&&lw.count<=+DC.overMin)nx={min:R(+DC.overMin+1),rate:R(DC.overAmt),left:R(+DC.overMin+1-lw.count)};}
   else if(lw)ts.some(function(t){if(+t.min>lw.count){nx={min:R(t.min),rate:R(t.rate),left:R(t.min-lw.count)};return true;}return false;});
   var evs=(r.evItems||[]).map(function(x){return {name:String(x.name||''),week:x.week||'',weekEnd:x.weekEnd||'',ok:!!x.ok,ex:!!x.ex,amt:R(x.amt),note:String(x.note||''),hint:String(x.hint||'')};});
-  return {ym:ym,name:r.name,acc:r.accM!=null?r.accM:null,n:R(r.orders),rej:R(r.totalRej),can:R(r.totalCan),topRate:R(r.topRate),weeks:weeks,next:nx,mode:MG?'margin':(DC.tierMode==='flat'?'flat':'prog'),base:R(r.base!=null?r.base:r.preTax),over:R(r.over),overMin:MG?R(DC.overMin):0,overAmt:MG?R(DC.overAmt):0,ev:R(r.ev),evs:evs,
+  return {ym:ym,name:r.name,hubs:(r.hubs||[]).map(function(x){return {h:String(x.h),n:R(x.n)};}),acc:r.accM!=null?r.accM:null,n:R(r.orders),rej:R(r.totalRej),can:R(r.totalCan),topRate:R(r.topRate),weeks:weeks,next:nx,mode:MG?'margin':(DC.tierMode==='flat'?'flat':'prog'),base:R(r.base!=null?r.base:r.preTax),over:R(r.over),overMin:MG?R(DC.overMin):0,overAmt:MG?R(DC.overAmt):0,ev:R(r.ev),evs:evs,
     gross:R(r.preTax),tax:R(r.tax33),emp:R(r.taxEmp),ind:R(r.taxWork),bk:R(r.bk),df:R(r.df),net:R(r.net),
     all:!!DC.all,rates:{wh:P(DC.taxRate),emp:P(DC.empRate),ind:P(DC.indRate)},bkLabel:r.bk?_dwBkLabel(DC):'',dfLabel:r.df?_dwDfTxt(DC,r.orders):'',forAu:au,dp:(r.dp||[]).map(function(x){return {date:x.date,paid:x.paid||'',amt:R(x.amt),dn:x.dn!=null?R(x.dn):null,dv:x.dv!=null?R(x.dv):null};}),dpSum:R(r.dpSum),pay:R(r.dpSum?r.pay:r.net)};
 }
@@ -16742,6 +16745,7 @@ function _dwCpeDriverCard(c){
     :R('원천징수 ('+q.wh+'%)','−'+W(c.tax)+'원','color:var(--text3)')+R('고용보험 ('+q.emp+'%)','−'+W(c.emp)+'원','color:var(--text3)')+R('산재보험 ('+q.ind+'%)','−'+W(c.ind)+'원','color:var(--text3)');
   return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px;font-variant-numeric:tabular-nums">'
     +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;gap:8px"><span style="font-size:14px;font-weight:800"><span style="display:inline-block;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:800;background:#1d4ed8;color:#fff;margin-right:6px;vertical-align:middle">쿠팡이츠</span>'+esc(ym.slice(0,4))+'년 '+(+ym.slice(5,7)||'')+'월 정산서</span><span style="font-size:11px;color:var(--text3)">'+esc(c.name||'')+'</span></div>'
+    +(c.hubs&&c.hubs.length?R('거점'+(c.hubs.length>1?' (합산)':''),'<b>'+_hubTxt(c.hubs)+'</b>','padding:0 0 8px'):'')
     +'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px">'
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">배달 건수</div><div style="font-size:20px;font-weight:900">'+W(c.n)+'</div></div>'
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">거절</div><div style="font-size:20px;font-weight:900;color:#dc2626">'+W(c.rej)+'</div></div>'
@@ -17057,6 +17061,27 @@ function _bmParseRows(rows){
 }
 // 거점별 엑셀 합산 (사용자 2026-12-08 "거점별로 따로 나와"): 같은 날짜라도 파일(거점)마다 따로 보관(doc.srcDays[날짜][묶음]) 후 라이더별로 합산.
 // 같은 거점을 다시 받으면 배달번호가 겹치므로 그 묶음만 교체, 안 겹치면(다른 거점) 새 묶음으로 더함. 배달번호는 겹침 확인용 30개만 저장.
+// 정산서 거점 표시 (사용자 2026-12-08 "거점표시도 해 정산서안에"): hubs=[{h:거점,n:건수}], 두 곳이면 거점별 건수 + '합산'
+function _hubTxt(hubs){if(!hubs||!hubs.length)return '';return hubs.map(function(x){return esc(x.h)+(hubs.length>1?' '+Math.round(+x.n||0).toLocaleString()+'건':'');}).join(' · ');}
+function _hubList(by,fb){var o=[];Object.keys(by).forEach(function(h){var n=Math.round(by[h]*10)/10;if(!(n>0))return;var nm=h||fb||'';var e=o.filter(function(x){return x.h===nm;})[0];if(e)e.n+=n;else o.push({h:nm,n:n});});
+  if(o.some(function(x){return !x.h;})){if(o.length===1)return [];o.forEach(function(x){if(!x.h)x.h='거점 미지정';});}
+  return o.sort(function(a,b){return b.n-a.n;});}
+// 배민 엑셀 한 파일의 거점: 파일 이름에 거점 이름 → 연결 기사들의 거점(건수 많은 쪽) → 화면에서 고른 거점
+function _bmFileHub(fname,got){
+  var hubs=window._ddHubs||[],N=function(x){return String(x||'').replace(/\([^)]*\)|\s/g,'');},fn=N(fname);
+  var byName=hubs.filter(function(h){return N(h)&&fn.indexOf(N(h))>=0;}).sort(function(a,b){return N(b).length-N(a).length;})[0];if(byName)return byName;
+  var cnt={};if(typeof _bsMatch==='function'&&window._bsDrivers){var c=_bsC();Object.keys(got.byDate||{}).forEach(function(d){Object.keys(got.byDate[d]).forEach(function(k){var a=got.byDate[d][k],dv=_bsMatch(k,{name:a.name,userId:a.userId},c);if(dv&&dv.camp)cnt[dv.camp]=(cnt[dv.camp]||0)+(+a.done||0);});});}
+  var top=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a];})[0];if(top)return top;
+  var cur=window._dlvHub;return cur&&cur!==_DH_NONE?cur:'';
+}
+// 배민 주 문서에서 라이더(합친 아이디 포함)의 거점별 건수. 거점을 모르는 날은 기사 거점(camp)으로
+function _bmHubSplit(doc,ks,camp){
+  var by={},sd=doc.srcDays||{};
+  ks.forEach(function(k){var dd=((doc.riders||{})[k]||{}).days||{};Object.keys(dd).forEach(function(d){
+    var src=sd[d];if(!src){by['']=(by['']||0)+(+dd[d].done||0);return;}
+    Object.keys(src).forEach(function(id){var x=(src[id].r||{})[k];if(x){var h=src[id].h||'';by[h]=(by[h]||0)+(+x.c.done||0);}});});});
+  return _hubList(by,camp);
+}
 function _bmCellAdd(m,o){
   Object.keys(_bmEmpty()).forEach(function(x){m[x]=(+m[x]||0)+(+o[x]||0);});
   if(o.fb){m.fb=m.fb||{};Object.keys(o.fb).forEach(function(k){m.fb[k]=(m.fb[k]||0)+o.fb[k];});}
@@ -17076,7 +17101,7 @@ function _bmMergeWeek(doc,dates,files){
       Object.keys(src).forEach(function(id){if((src[id].s||[]).some(function(n){return set[n];}))delete src[id];});
       var r={};Object.keys(rows).forEach(function(k){var a=rows[k];r[k]={name:a.name,userId:a.userId,c:_bmCellOf(a)};});
       var id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-      src[id]={s:(f.nos[d]||[]).slice(0,30),r:r};
+      src[id]={s:(f.nos[d]||[]).slice(0,30),r:r};if(f.hub)src[id].h=f.hub;
     });
     srcDays[d]=src;
     Object.keys(riders).forEach(function(k){if(riders[k].days)delete riders[k].days[d];});
@@ -17160,7 +17185,7 @@ window._bmUpload=function(files){
           wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});
           if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));
           tot.rows+=got.rows;tot.dup+=got.dup;tot.skipped+=got.skipped;
-          Object.keys(got.byDate).forEach(function(d){all[d]=1;});gots.push(got);
+          Object.keys(got.byDate).forEach(function(d){all[d]=1;});got.fname=f.name;gots.push(got);
           ok();
         }).catch(bad);
       };
@@ -17168,7 +17193,8 @@ window._bmUpload=function(files){
       rd.readAsArrayBuffer(f);
     });
   });
-  Promise.all(reads).then(function(){
+  Promise.all(reads).then(function(){return window._ddHubs?null:_dhLoad(did);}).then(function(){
+    gots.forEach(function(g){try{g.hub=_bmFileHub(g.fname,g);}catch(e){g.hub='';}});
     var dates=Object.keys(all).sort();
     if(!dates.length)throw new Error('날짜가 있는 배달 내역이 없어요');
     var weeks={};dates.forEach(function(d){var w=_bmWeekStart(d);(weeks[w]=weeks[w]||[]).push(d);});
@@ -17578,6 +17604,7 @@ function _bsWeekCalc(){
     if(r.mission||r.ev){r.grossAll=r.gross+(r.mission||0)+r.ev;_bsDed(r,c);}
     r.margin+=r.df||0; // 대리점 수수료는 회사(대리점) 몫
     _dpApply(r,doc.week,doc.weekEnd,'bm',r.drv); // 일정산 선지급 차감 (달력 등록분, 2026-12-08)
+    r.hubs=_bmHubSplit(doc,ks,r.drv&&r.drv.camp);
     if(ks.length>1)r.mems=ks.map(function(k){var x=_bsCalc(doc.riders[k],null,c);return {key:k,name:doc.riders[k].name,userId:doc.riders[k].userId||'',n:x.n,fee:x.fee};});
     return r;}).sort(function(a,b){return b.n-a.n;});
 }
@@ -17791,6 +17818,7 @@ function _bsStmtHtml(r,doc,forDriver){
   var h='<div class="bs-cheer '+r.cheer.tone+'">'+esc(r.cheer.text)+'</div>';
   h+='<div><h4>정산서'+(doc?' · '+doc.week.slice(5)+' ~ '+doc.weekEnd.slice(5):'')+'</h4>'
     +(r.mems&&!forDriver?'<div class="bs-sub" style="margin-bottom:4px">합친 아이디: '+r.mems.map(function(m){return esc(m.name)+(m.userId?' ('+esc(m.userId)+')':'')+' '+_bsW(m.n)+'건 · '+_bsW(m.fee)+'원';}).join(' + ')+'</div>':'')
+    +(r.hubs&&r.hubs.length?R('거점'+(r.hubs.length>1?' (합산)':''),_hubTxt(r.hubs)):'')
     +R('총 배달처리비 '+_bsW(r.n)+'건 (할증 포함)',_bsW(r.fee)+'원')
     +R('수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' (기준 '+r.accMin+'%)',r.off?'<span class="bs-badge off">보장 미적용</span>':(r.acc==null||r.flag)?'<span class="bs-badge chk">확인 필요 (일단 적용)</span>':'<span class="bs-badge on">보장 적용</span>','s');
   // 미만 건 부족액·초과분 메꿈은 대리점만 (사용자 2026-11-25 대리점 요청: 기사에겐 실제 추가 지급만)
@@ -17936,8 +17964,9 @@ window._bsUpload=function(files){
   var did=window._bsDid,st=document.getElementById('bs-xl-st');function say(t){if(st)st.innerHTML=t;}
   say('엑셀 읽는 중…');
   var all={},gots=[],tot={rows:0,dup:0},names=[],mis={};
-  Promise.all(Array.prototype.map.call(files,function(f){names.push(f.name);return new Promise(function(ok,bad){var rd=new FileReader();rd.onload=function(ev){_dwUnlockXlsx(new Uint8Array(ev.target.result),f.name).then(function(u8){if(!u8)return bad(new Error('비밀번호 입력을 취소했어요'));var wb=XLSX.read(u8,{type:'array',raw:true}),got=null;wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});wb.SheetNames.forEach(function(sn){_bsParseMission(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}),mis);});if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));tot.rows+=got.rows;tot.dup+=got.dup;Object.keys(got.byDate).forEach(function(d){all[d]=1;});gots.push(got);ok();}).catch(bad);};rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};rd.readAsArrayBuffer(f);});}))
-  .then(function(){
+  Promise.all(Array.prototype.map.call(files,function(f){names.push(f.name);return new Promise(function(ok,bad){var rd=new FileReader();rd.onload=function(ev){_dwUnlockXlsx(new Uint8Array(ev.target.result),f.name).then(function(u8){if(!u8)return bad(new Error('비밀번호 입력을 취소했어요'));var wb=XLSX.read(u8,{type:'array',raw:true}),got=null;wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});wb.SheetNames.forEach(function(sn){_bsParseMission(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}),mis);});if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));tot.rows+=got.rows;tot.dup+=got.dup;Object.keys(got.byDate).forEach(function(d){all[d]=1;});got.fname=f.name;gots.push(got);ok();}).catch(bad);};rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};rd.readAsArrayBuffer(f);});}))
+  .then(function(){return window._ddHubs?null:_dhLoad(did);}).then(function(){
+    gots.forEach(function(g){try{g.hub=_bmFileHub(g.fname,g);}catch(e){g.hub='';}});
     var dates=Object.keys(all).sort();if(!dates.length)throw new Error('날짜가 있는 배달 내역이 없어요');
     var weeks={};dates.forEach(function(d){var w=_bmWeekStart(d);(weeks[w]=weeks[w]||[]).push(d);});
     Object.keys(mis).forEach(function(w){if(!weeks[w])weeks[w]=[];});
@@ -18042,7 +18071,7 @@ window._bsPublish=function(verbose,send){
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
       bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,noG:!!r.noG,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
-        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:+_bsC().evAcc||0,evAvg:+_bsC().evAvg||0,forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
+        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:+_bsC().evAcc||0,evAvg:+_bsC().evAvg||0,hubs:r.hubs||[],forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
         peaks:{am:sum.day.am,pm:sum.day.pm,eve:sum.day.eve,ngt:sum.day.ngt,etc:sum.day.etc},peakTargets:cur.peakTargets||{am:0,pm:0,eve:0,ngt:0},
