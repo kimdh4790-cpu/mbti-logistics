@@ -60,6 +60,7 @@ test('건수 초과 건당 추가가 여러 개면 도달한 가장 높은 기�
   assert.strictEqual(E(200).total, 0);
   const x = E(321).items.find(i => i.unit === 500);
   assert.strictEqual(x.ok, false); assert.strictEqual(x.ex, true);
+  assert.strictEqual(x.note, ''); // 빠진 줄은 설명·계산식 없이
   assert.ok(E(250).items.find(i => i.unit === 1000).ex !== true); // 아직 못 미친 건 '미달'
   assert.strictEqual(E(321, { events: cfg.events.slice().reverse(), evAcc: 0 }).total, 21000); // 목록 순서 무관
 });
