@@ -13855,7 +13855,7 @@ function _dwCpDailyRows(wb){
   var r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''});
   var head=r.slice(0,8).map(function(x){return x.join('|');}).join('|');
   if(head.indexOf('일별 정산')<0&&head.indexOf('일정산')<0)return null;
-  var date=null,hi=-1,cN=-1,cO=-1,cT=-1,cA=-1;
+  var date=null,hi=-1,cN=-1,cO=-1,cT=-1,cA=-1,cR=-1;
   for(var i=0;i<Math.min(r.length,10)&&date==null;i++)r[i].forEach(function(v){if(date==null&&typeof v==='number'&&v>40000&&v<80000)date=Math.floor(v);});
   for(i=0;i<r.length&&hi<0;i++){
     var n=-1;r[i].forEach(function(v,ci){if(n<0&&String(v).trim()==='성함')n=ci;});
@@ -13864,10 +13864,11 @@ function _dwCpDailyRows(wb){
     r[i].forEach(function(v,ci){var t=String(v||'').replace(/\s/g,'');
       if(cO<0&&t.indexOf('총정산오더수')>=0)cO=ci;
       else if(cT<0&&t.indexOf('총정산예정금액')>=0)cT=ci;
-      else if(cA<0&&t==='정산금액')cA=ci;});
+      else if(cA<0&&t==='정산금액')cA=ci;
+      else if(cR<0&&t.indexOf('라이더별실지급')>=0)cR=ci;});
   }
   if(hi<0||date==null||cO<0)return null;
-  var rows=[['','날짜','','성함','총 정산 오더수','정산금액']];
+  var rows=[['','날짜','','성함','총 정산 오더수','정산금액','라이더별 실지급액']];
   for(i=hi+1;i<r.length;i++){
     var nm=String(r[i][cN]||'').trim();if(!nm)continue;
     var o=parseFloat(r[i][cO])||0;
@@ -13875,7 +13876,9 @@ function _dwCpDailyRows(wb){
     var t=cT>=0?(parseFloat(r[i][cT])||parseFloat(r[i][cT+1])||0):0;
     if(!t&&cA>=0)t=(parseFloat(r[i][cA])||0)*1.1;
     if(!o&&!t)continue;
-    rows.push(['',date,'',nm,o,Math.round(t)]);
+    // 라이더별 실지급액(원천세/부가세 제외, 쿠팡이 협력사 수수료·시간제보험까지 뺀 금액) = 기사 기본 지급 (사용자 2026-12-08 '76,647이 정답')
+    var rp=cR>=0&&String(r[i][cR]).trim()!==''?parseFloat(r[i][cR]):NaN;
+    rows.push(['',date,'',nm,o,Math.round(t),isNaN(rp)?'':Math.round(rp)]);
   }
   return rows.length>1?rows:null;
 }
@@ -13926,13 +13929,14 @@ function _dwCpParseWb(wb){
 
       // 컬럼 자동 감지 (기본값: 쿠팡이츠 일자별 정산내역 기준)
       var hdr=rows[hdrRow];
-      var colDate=1,colName=3,colOrders=4,colAmount=5;
+      var colDate=1,colName=3,colOrders=4,colAmount=5,colRp=-1;
       // 각 항목은 처음 나온 열만 사용. 쿠팡이츠 일자별 시트는 '총 정산 오더수' 뒤에 할증·프로모션별 '오더수' 열이 반복되므로
       // 마지막 열로 덮어쓰면 '기타 프로모션4' 건수를 읽게 됨 (2026-11-16 수정). '총…오더수'를 우선, 없으면 첫 '오더수'
       var fD=0,fN=0,fT=0,fO=0,fA=0;
       hdr.forEach(function(h,ci){
         var hs=String(h||'').trim();
-        if(hs.indexOf('날짜')>=0||hs.indexOf('일자')>=0){if(!fD){colDate=ci;fD=1;}}
+        if(hs.replace(/\s/g,'').indexOf('라이더별실지급')>=0){if(colRp<0)colRp=ci;}
+        else if(hs.indexOf('날짜')>=0||hs.indexOf('일자')>=0){if(!fD){colDate=ci;fD=1;}}
         else if(hs.indexOf('성함')>=0){if(!fN){colName=ci;fN=1;}}
         else if(hs.indexOf('총')>=0&&hs.indexOf('오더수')>=0){if(!fT){colOrders=ci;fT=1;}}
         else if(hs==='오더수'||hs==='오더 수'){if(!fT&&!fO){colOrders=ci;fO=1;}}
@@ -13965,6 +13969,8 @@ function _dwCpParseWb(wb){
           if(!byDriver[rawName].days[dateStr]) byDriver[rawName].days[dateStr]={orders:0,amount:0};
           byDriver[rawName].days[dateStr].orders+=rawOrders;
           byDriver[rawName].days[dateStr].amount+=rawAmt;
+          var rawRp=colRp>=0&&String(row[colRp]).trim()!==''?parseFloat(row[colRp]):NaN;
+          if(!isNaN(rawRp))byDriver[rawName].days[dateStr].rp=(byDriver[rawName].days[dateStr].rp||0)+Math.round(rawRp);
         }
       }
 
@@ -14207,6 +14213,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
         Object.keys(p.days).forEach(function(dt){
           var prev=ex.dailyRecords[dt]||{};
           ex.dailyRecords[dt]={orders:p.days[dt].orders||0,amount:p.days[dt].amount||0,rejected:prev.rejected||0,cancelled:prev.cancelled||0};
+          if(p.days[dt].rp!=null)ex.dailyRecords[dt].rp=p.days[dt].rp; // 쿠팡 라이더별 실지급액 (하루치 리포트)
           var od=p.days[dt].od||prev.od; if(od)ex.dailyRecords[dt].od=od; // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
         });
         if(p.hub) ex.hub=p.hub; // 엑셀 협력사(거점). 기사 관리에서 거점을 정하면 그쪽이 우선
@@ -14359,7 +14366,7 @@ function _dwEatsWeekMonth(ds, ws){
 function _dwEatsMonthDays(curDays, adjRecords, ym, ws){
   var map={};
   (curDays||[]).forEach(function(d){map[d.date]=d;});
-  Object.keys(adjRecords||{}).forEach(function(dt){if(!map[dt]){var r=adjRecords[dt];map[dt]={date:dt,orders:Math.round(r.orders||0),amount:Math.round(r.amount||0),rejected:Math.round(r.rejected||0),cancelled:Math.round(r.cancelled||0)};}});
+  Object.keys(adjRecords||{}).forEach(function(dt){if(!map[dt]){var r=adjRecords[dt];map[dt]={date:dt,orders:Math.round(r.orders||0),amount:Math.round(r.amount||0),rejected:Math.round(r.rejected||0),cancelled:Math.round(r.cancelled||0),rp:r.rp!=null?Math.round(+r.rp||0):null};}});
   return Object.keys(map).sort().map(function(k){return map[k];}).filter(function(d){return _dwEatsWeekMonth(d.date, ws)===ym;});
 }
 // 회사 수입에 더하는 부가세: 라이더별 실지급액(부가세 제외) × 10% (사용자 확정 2026-12-04)
@@ -14407,11 +14414,16 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
   unk.forEach(function(w,i){w.cp=i===unk.length-1?left:Math.round(unkN?rest*w.count/unkN:rest/unk.length);left-=w.cp;});
   var mv=+cfg.marginVal||0, oMin=Math.max(0,+cfg.overMin||0), oAmt=Math.max(0,+cfg.overAmt||0), W=function(n){return Math.round(+n||0).toLocaleString();};
   weeks.forEach(function(w){
+    var rpw=(opts&&opts.weekRp&&w.week)?opts.weekRp[w.week]:null;
+    if(rpw!=null){ // 쿠팡 '라이더별 실지급액' 그대로 = 기본 지급, 회사 마진 = 쿠팡 지급 − 실지급액 (사용자 2026-12-08)
+      w.rp=Math.round(+rpw||0);w.basePay=w.rp;w.margin=w.cp-w.rp;
+    }else{
     w.margin=cfg.marginType==='won'?Math.round(w.count*mv):Math.round(w.cp*mv/100);
     w.basePay=w.cp-w.margin;
+    }
     w.over=Math.max(0,w.count-oMin);w.overPay=w.over*oAmt;
     w.gross=w.basePay+w.overPay;
-    w.breakdown=[{kind:'base',label:'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
+    w.breakdown=[{kind:'base',label:w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
     if(w.over>0)w.breakdown.push({kind:'over',label:(oMin+1)+'건째부터 '+w.over+'건 × '+W(oAmt)+'원',count:w.over,rate:oAmt,pay:w.overPay});
     w.topRate=0;
   });
@@ -14820,7 +14832,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     var taxEmp=Math.round(preTax*TAX_EMP);
     var deduct=tax33+taxWork+taxEmp;
     var dailyList=Object.entries(d.dailyRecords||{}).sort(function(a,b){return a[0].localeCompare(b[0]);}).map(function(e){
-      return{date:e[0],orders:Math.round(e[1].orders||0),amount:Math.round(e[1].amount||0),rejected:Math.round(e[1].rejected||0),cancelled:Math.round(e[1].cancelled||0)};
+      return{date:e[0],orders:Math.round(e[1].orders||0),amount:Math.round(e[1].amount||0),rejected:Math.round(e[1].rejected||0),cancelled:Math.round(e[1].cancelled||0),rp:e[1].rp!=null?Math.round(+e[1].rp||0):null};
     });
     var totalRej=dailyList.reduce(function(s,d){return s+d.rejected;},0);
     var totalCan=dailyList.reduce(function(s,d){return s+d.cancelled;},0);
@@ -14837,10 +14849,14 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
         cpEx+=v;if(wk)wkCp[wk]=(wkCp[wk]||0)+v;
       });
       Object.keys(wkCp).forEach(function(k){wkCp[k]=Math.round(wkCp[k]);});
+      // 하루치 리포트의 '라이더별 실지급액'이 그 주 모든 날에 있으면 그 합이 기사 기본 지급 (쿠팡이 이미 협력사 수수료·시간제보험을 뺀 금액)
+      var wkRp={},wkRpBad={};
+      mdays.forEach(function(x){var wk=_dwEatsWeekKey(x.date,ECFG.weekStart);if(!wk||wp[wk]!=null)return;if(x.rp==null){wkRpBad[wk]=1;return;}wkRp[wk]=(wkRp[wk]||0)+(+x.rp||0);});
+      Object.keys(wkRpBad).forEach(function(k){delete wkRp[k];});
       cpEx=Object.keys(wkCp).reduce(function(s2,k){return s2+wkCp[k];},0); // 주별 합 = 쿠팡 지급 (반올림 맞춤)
       var accM=(window._dwAccManual||{})[d.name];accM=accM!=null&&accM!==''&&isFinite(+accM)?Math.min(100,Math.max(0,+accM)):null;
       var nM=(window._dwOrdManual||{})[d.name];nM=nM!=null&&nM!==''&&isFinite(+nM)?Math.max(0,Math.round(+nM)):null;
-      var ec=_dwEatsCalcDriver(mdays,mAmt,mOrders,ECFG,cpEx,{manual:(window._dwEvManual||{})[d.name]||{},weekCp:wkCp,acc:accM,nOv:nM});
+      var ec=_dwEatsCalcDriver(mdays,mAmt,mOrders,ECFG,cpEx,{manual:(window._dwEvManual||{})[d.name]||{},weekCp:wkCp,weekRp:wkRp,acc:accM,nOv:nM});
       return{name:d.name,accM:accM,nM:nM,orders0:mOrders,orders:nM!=null?nM:mOrders,preTax:ec.gross,base:ec.base,over:ec.over,margin:ec.margin,ev:ec.ev,evItems:ec.evItems,tax33:ec.tax,taxWork:ec.ind,taxEmp:ec.emp,deduct:ec.deduct,bk:ec.bk,df:ec.df,net:ec.net,
         coupang:ec.coupang,vat:ec.vat,company:ec.company,weeks:ec.weeks,topRate:ec.topRate,days:dailyList,totalRej:totalRej,totalCan:totalCan,
         incomeTax:ec.incomeTax,localTax:ec.localTax,weekPay:wp,weekDetail:Object.assign({},((window._dwAdjDet||{})[d.name])||{},d.weekDetail||{})};
