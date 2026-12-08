@@ -14179,13 +14179,15 @@ function _dwCpSaveParsed(parsed,did,viewYm){
       var m=tm(dt)||viewYm; allDates[dt]=1;
       if(!byYm[m])byYm[m]={};
       if(!byYm[m][p.name])byYm[m][p.name]={name:p.name,days:{},weekPay:{},weekDetail:{}};
-      if(p.hub)byYm[m][p.name].hub=p.hub;
-      byYm[m][p.name].days[dt]=p.days[dt];
+      if(p.hub){var bh=byYm[m][p.name];if(!bh.hub)bh.hub=p.hub;bh.hubL=bh.hubL||[];if(bh.hubL.indexOf(p.hub)<0)bh.hubL.push(p.hub);}
+      // 두 거점을 오가는 기사(사용자 2026-12-08 '거점별 왔다갔다하는 인원은 합산'): 같은 업로드에 거점 파일이 둘이면 거점별로 따로 담아 저장 때 합산
+      var hk0=p.hub||'',cell=byYm[m][p.name].days[dt]=byYm[m][p.name].days[dt]||{_h:{}};cell._h[hk0]=p.days[dt];
     });
     Object.keys(p.weekPay||{}).forEach(function(wk){
       var m=tm(wk)||viewYm;
       if(!byYm[m])byYm[m]={};
       if(!byYm[m][p.name])byYm[m][p.name]={name:p.name,days:{},weekPay:{},weekDetail:{}};
+      var wp=byYm[m][p.name].weekPayH=byYm[m][p.name].weekPayH||{};(wp[p.hub||'']=wp[p.hub||'']||{})[wk]=p.weekPay[wk];
       byYm[m][p.name].weekPay[wk]=p.weekPay[wk];
       if(p.weekDetail&&p.weekDetail[wk])byYm[m][p.name].weekDetail[wk]=p.weekDetail[wk];
     });
@@ -14210,14 +14212,20 @@ function _dwCpSaveParsed(parsed,did,viewYm){
         if(!ex){ex={name:p.name,orders:0,amount:0,dailyRecords:{}};exDrivers.push(ex);}
         if(!ex.dailyRecords) ex.dailyRecords={};
         // 같은 날짜는 엑셀 값으로 교체 (거절·취소 수동 입력은 유지)
+        // 거점 합산 (2026-12-08): 하루 기록에 거점별 값(hubs)을 두고 건수·금액은 거점 합. 같은 거점 파일을 다시 올리면 그 거점 값만 바뀌어 중복이 안 생김
+        // 거점 정보가 없는 예전 기록은 이번 값으로 교체(예전과 같음)
         Object.keys(p.days).forEach(function(dt){
-          var prev=ex.dailyRecords[dt]||{};
-          ex.dailyRecords[dt]={orders:p.days[dt].orders||0,amount:p.days[dt].amount||0,rejected:prev.rejected||0,cancelled:prev.cancelled||0};
-          if(p.days[dt].rp!=null)ex.dailyRecords[dt].rp=p.days[dt].rp; // 쿠팡 라이더별 실지급액 (하루치 리포트)
-          var od=p.days[dt].od||prev.od; if(od)ex.dailyRecords[dt].od=od; // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
+          var prev=ex.dailyRecords[dt]||{},hubs=prev.hubs?Object.assign({},prev.hubs):{};
+          Object.keys(p.days[dt]._h).forEach(function(hk){var x=p.days[dt]._h[hk];hubs[hk]={orders:x.orders||0,amount:x.amount||0};if(x.rp!=null)hubs[hk].rp=x.rp;});
+          var rec={orders:0,amount:0,rejected:prev.rejected||0,cancelled:prev.cancelled||0,hubs:hubs},anyRp=false;
+          Object.keys(hubs).forEach(function(hk){rec.orders+=hubs[hk].orders||0;rec.amount+=hubs[hk].amount||0;if(hubs[hk].rp!=null){anyRp=true;rec.rp=(rec.rp||0)+hubs[hk].rp;}});
+          if(anyRp)rec.rp=Math.round(rec.rp); // 쿠팡 라이더별 실지급액 (하루치 리포트, 거점 합)
+          var hx=p.days[dt]._h,od=null;Object.keys(hx).forEach(function(hk){if(hx[hk].od)od=hx[hk].od;});od=od||prev.od;if(od)rec.od=od; // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
+          ex.dailyRecords[dt]=rec;
         });
-        if(p.hub) ex.hub=p.hub; // 엑셀 협력사(거점). 기사 관리에서 거점을 정하면 그쪽이 우선
-        if(Object.keys(p.weekPay).length) ex.weekPay=Object.assign({},ex.weekPay||{},p.weekPay);
+        if(p.hub){if(!ex.hub)ex.hub=p.hub;var hl=(ex.hubs||[]).slice();(p.hubL||[p.hub]).forEach(function(h){if(hl.indexOf(h)<0)hl.push(h);});ex.hubs=hl;} // 엑셀 협력사(거점). 기사 관리에서 거점을 정하면 그쪽이 우선. 두 곳이면 hubs 에 모두(정산은 한 사람으로 합산)
+        if(p.weekPayH){var wph=Object.assign({},ex.weekPayHub||{});Object.keys(p.weekPayH).forEach(function(hk){wph[hk]=Object.assign({},wph[hk]||{},p.weekPayH[hk]);});ex.weekPayHub=wph;
+          var wsum={};Object.keys(wph).forEach(function(hk){Object.keys(wph[hk]).forEach(function(wk){wsum[wk]=(wsum[wk]||0)+(+wph[hk][wk]||0);});});ex.weekPay=Object.assign({},ex.weekPay||{},wsum);}
         if(Object.keys(p.weekDetail).length) ex.weekDetail=Object.assign({},ex.weekDetail||{},p.weekDetail);
         recalc(ex);
       });
@@ -18496,6 +18504,9 @@ function _cpPayCheer(b,day){
 // 사용자 2026-12-07 '내 현황 이미지 버튼 삭제, 전체 실시간처럼, 전체·기사별 분리': 거점 카드와 같은 어두운 모션 카드
 function _blMineHtml(mine){
   if(!Array.isArray(mine)||!mine.length)return '';
+  // 두 거점을 오간 날은 한 장으로 합산 (사용자 2026-12-08 '거점별 왔다갔다하는 인원은 합산')
+  if(mine.length>1){var R0={n:(mine[0].r||{}).n,st:'',done:0,rej:0,can:0},at='',sites=[];mine.forEach(function(m){var r=m.r||{};['done','rej','can'].forEach(function(f){R0[f]+=(+r[f]||0);});if(/운행중/.test(r.st||''))R0.st=r.st;else if(!R0.st)R0.st=r.st||'';if(m.at>at)at=m.at;if(m.site&&sites.indexOf(m.site)<0)sites.push(m.site);});
+    R0.acc=(R0.done+R0.rej)?Math.round(R0.done/(R0.done+R0.rej)*1000)/10:null;mine=[{site:sites.join(' · ')+(sites.length>1?' 합산':''),at:at,r:R0}];}
   var f=function(x){return x==null?'-':esc(String(x));};
   var cu=function(v,d,suf){return v==null?'-':'<span data-cu="'+(+v)+'" data-cd="'+(d||0)+'">'+f(v)+'</span>'+(suf||'');};
   var u=function(t){return '<i style="font-style:normal;font-size:13px">'+t+'</i>';};
@@ -18589,7 +18600,7 @@ function _blMonSum(days,site){
   var M={},nd=0;
   Object.keys(days||{}).sort().forEach(function(d){var D=days[d]||{},any=false;
     Object.keys(D).forEach(function(st){if(site&&st!==site)return;(D[st]||[]).forEach(function(r){if(!Array.isArray(r))return;any=true;
-      var k=st+'|'+r[0],o=M[k]||(M[k]={n:r[1]||r[0],site:st,done:0,rej:0,can:0,days:0});o.done+=(+r[2]||0);o.rej+=(+r[3]||0);o.can+=(+r[4]||0);o.days++;});});
+      var k=(site?st+'|':'')+r[0],o=M[k]||(M[k]={n:r[1]||r[0],site:st,done:0,rej:0,can:0,days:0,_d:{}});o.done+=(+r[2]||0);o.rej+=(+r[3]||0);o.can+=(+r[4]||0);if(!o._d[d]){o._d[d]=1;o.days++;}if(o.site.split(' · ').indexOf(st)<0)o.site+=' · '+st;});}); // 전체 보기: 두 거점 기사는 한 사람으로 합산 (2026-12-08)
     if(any)nd++;});
   var L=Object.keys(M).map(function(k){var o=M[k];o.acc=(o.done+o.rej)?Math.round(o.done/(o.done+o.rej)*1000)/10:null;return o;}).sort(function(a,b){return b.done-a.done||String(a.n).localeCompare(String(b.n));});
   var T=L.reduce(function(t,o){t.done+=o.done;t.rej+=o.rej;t.can+=o.can;return t;},{done:0,rej:0,can:0});
@@ -18793,7 +18804,7 @@ function _clMineHtml(mine,at){
     var msg=acc==null?'오늘 첫 배달을 기다리고 있어요.':acc>=100?'거절 없이 달리는 중이에요. 오늘도 최고예요!':acc>=90?'수락률 90% 이상 유지 중이에요. 이대로만 가요!':'연속 '+need+'건 수락하면 90%로 올라가요.';
     return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
       +'<div><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px">'+(nm?esc(nm)+' 님':'내 현황')+'<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div>'
-      +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(r.h?esc(r.h)+' · ':'')+'쿠팡이츠 오늘 내 현황'+(at?' · '+_blHm(at):'')+'</div></div>'
+      +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+((r.hs&&r.hs.length?r.hs:r.h?[r.h]:[]).length?esc((r.hs&&r.hs.length?r.hs:[r.h]).join(' · '))+(r.hs&&r.hs.length>1?' 합산':'')+' · ':'')+'쿠팡이츠 오늘 내 현황'+(at?' · '+_blHm(at):'')+'</div></div>'
       +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'
       +'<div style="position:relative;width:104px;height:104px;flex:none"><svg viewBox="0 0 100 100" width="104" height="104" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/><circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
       +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:21px;font-weight:800;color:'+col+'">'+(acc==null?'-':cu(acc)+'<i style="font-style:normal;font-size:13px">%</i>')+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">수락률</span></div></div>'
@@ -18834,10 +18845,10 @@ window._clMakeKey=function(){
 window._clHub=function(n){var A=window._clA;if(!A)return;A.hub=n;A.pg=0;_clAdminRender();};
 window._clPg=function(p){var A=window._clA;if(!A)return;A.pg=Math.max(0,p|0);_clAdminRender();};
 function _clRidersAdminHtml(R,hub){
-  var A=window._clA,L=((R&&R.list)||[]).filter(function(o){return !hub||o.h===hub;});if(!L.length)return '<div class="bs-st">'+(R?'이 거점에 읽힌 라이더가 없어요.':'아직 라이더 현황이 안 들어왔어요.')+'</div>';
+  var A=window._clA,L=((R&&R.list)||[]).filter(function(o){return !hub||(o.hs||[o.h]).indexOf(hub)>=0;}); // 두 거점 기사는 양쪽 거점에 모두 보이고 숫자는 합산(한 줄)if(!L.length)return '<div class="bs-st">'+(R?'이 거점에 읽힌 라이더가 없어요.':'아직 라이더 현황이 안 들어왔어요.')+'</div>';
   L=L.slice().sort(function(a,b){return (+b.done||0)-(+a.done||0);});
   var per=10,pages=Math.max(1,Math.ceil(L.length/per));if(A.pg>=pages)A.pg=pages-1;var linked=L.filter(function(o){return o.u;}).length;
-  var rows=L.slice(A.pg*per,A.pg*per+per).map(function(o){var acc=_clAcc(o);return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+'</td><td>'+esc(o.h||'-')+'</td><td>'+_clF(o.done)+'</td><td style="'+(o.rej?'color:var(--red,#dc2626);font-weight:700':'')+'">'+_clF(o.rej)+'</td><td>'+_clF(o.can)+'</td><td>'+_clF(o.order)+'</td><td style="font-weight:700;color:'+_accCol(acc,'cpe')+'">'+(acc==null?'-':_clF(acc)+'%')+'</td><td>'+_clF(o.lp)+'</td><td>'+_clF(o.dp)+'</td><td>'+_clF(o.np)+'</td><td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
+  var rows=L.slice(A.pg*per,A.pg*per+per).map(function(o){var acc=_clAcc(o);return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+'</td><td>'+esc((o.hs&&o.hs.length?o.hs:[o.h||'-']).join(' · '))+(o.hs&&o.hs.length>1?' <span class="cl-bg on">합산</span>':'')+'</td><td>'+_clF(o.done)+'</td><td style="'+(o.rej?'color:var(--red,#dc2626);font-weight:700':'')+'">'+_clF(o.rej)+'</td><td>'+_clF(o.can)+'</td><td>'+_clF(o.order)+'</td><td style="font-weight:700;color:'+_accCol(acc,'cpe')+'">'+(acc==null?'-':_clF(acc)+'%')+'</td><td>'+_clF(o.lp)+'</td><td>'+_clF(o.dp)+'</td><td>'+_clF(o.np)+'</td><td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
   var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(A.pg?'':'disabled')+' onclick="_clPg('+(A.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(A.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(A.pg<pages-1?'':'disabled')+' onclick="_clPg('+(A.pg+1)+')">다음</button></div>':'';
   return '<div style="font-size:12px;color:var(--text3)">'+(R.at?_blHm(R.at)+' 기준 · ':'')+L.length+'명 · DONWAY 기사 연결 '+linked+'명'+(linked<L.length?' (미연결은 기사 정보의 휴대폰번호나 같은 이름으로 연결돼요)':'')+'</div>'
     +'<div style="overflow-x:auto"><table class="cl-t"><thead><tr><th style="text-align:left">이름</th><th>거점</th><th>완료</th><th>거절/무시</th><th>취소</th><th>순서 미준수</th><th>수락률</th><th>점심피크</th><th>저녁피크</th><th>논피크</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
@@ -18845,7 +18856,7 @@ function _clRidersAdminHtml(R,hub){
 function _clAdminRender(){
   var el=document.getElementById('cl-admin'),A=window._clA;if(!el||!A)return;var d=A.doc||{},v=null,R=null,S={};
   try{v=JSON.parse(d.vals||'null');}catch(e){}try{R=JSON.parse(d.riders||'null');}catch(e){}try{S=JSON.parse(d.siteVals||'{}')||{};}catch(e){S={};}
-  var names=Object.keys(S);((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){if(o.h&&names.indexOf(o.h)<0)names.push(o.h);});
+  var names=Object.keys(S);((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&names.indexOf(h)<0)names.push(h);});});
   if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
   var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>'+_clAutoHtml();
   if(!v){el.innerHTML=h+'<div class="bs-empty">아직 들어온 쿠팡이츠 실시간 현황이 없어요.</div></div>';return;}
@@ -18870,7 +18881,7 @@ window._clDrvTab=function(t){window._clDrvT=t;var el=document.getElementById('dw
 function _clDrvInner(){
   var D=window._clD||{},v=D.v,mine=D.mine||[];
   if(!v&&!mine.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
-  var my=mine.map(function(m){return m.h;}).filter(Boolean);
+  var my=[];mine.forEach(function(m){(m.hs||[m.h]).forEach(function(h){if(h&&my.indexOf(h)<0)my.push(h);});});
   // 본인 거점 값이 있으면 그 거점 기준 (서버가 기사에게는 본인 거점만 보냄)
   var sk=Object.keys(D.sites||{}),sv=v&&sk.length?Object.assign({},D.sites[sk[0]],{hubs:v.hubs}):v;
   var all=v?'<div style="display:grid;gap:12px">'+(sk.length?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(sk[0])+' 거점</div>':'')+_clTodayHtml(sv,D.at)+_clPeaksHtml(sv)+_clHubsHtml(v,my)+_clWeekHtml(sv)+'</div>':'';
