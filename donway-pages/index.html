@@ -14255,7 +14255,7 @@ function _dwDeliveryLoad(did, ym){
   var res=document.getElementById('dw-settle-results');
   if(!res)return;
   window._dwCpeSent=null;window._dwCpeReads={};
-  _dwCpGet(did,ym).then(function(snap){
+  _dpLoad(did).then(function(){return _dwCpGet(did,ym);}).then(function(snap){ // 일정산(달력) 먼저 불러옴 (2026-12-08)
     window._dwCpeSent=(snap.exists&&snap.data().cpeSent)||null;
     window._dwEvManual=(snap.exists&&snap.data().evManual)||{};
     window._dwAccManual=(snap.exists&&snap.data().accManual)||{};
@@ -14759,7 +14759,7 @@ function _cpStmtAdmin(r,c){
     +(DC.all?R('원천징수·공과금','−'+W(r.tax33)+'원','m'):(r.tax33?R('원천징수 ('+_dwPct(DC.taxRate)+')','−'+W(r.tax33)+'원','m'):'')+R('고용보험 ('+_dwPct(DC.empRate)+')','−'+W(r.taxEmp)+'원','m')+R('산재보험 ('+_dwPct(DC.indRate)+')','−'+W(r.taxWork)+'원','m'))
     +(r.bk?R('세무 기장비 ('+esc(_dwBkLabel(DC))+(DC.bkType==='pct'?'':' × '+W(r.orders)+'건')+')','−'+W(r.bk)+'원','m'):'')
     +(r.df?R('대리점 수수료 ('+esc(_dwDfTxt(DC,r.orders))+')','−'+W(r.df)+'원','m'):'')
-    +R('실지급액',W(r.net)+'원','t')+'</div>';
+    +R('실지급액',W(r.net)+'원','t')+_dpRows(r,R)+'</div>';
   var det='';
   (r.weeks||[]).forEach(function(w){var it=(r.weekDetail||{})[w.week];if(!it||!it.length)return;
     det+=R('<b>'+esc(w.week.slice(5))+' ~ '+esc(w.weekEnd.slice(5))+'</b>','','s')+it.map(function(x){return R('<span class="bs-sub">'+esc(x.k)+(x.n?' ('+x.n+'건)':'')+'</span>','<span class="bs-sub">'+(x.v<0?'−':'')+W(Math.abs(x.v))+'원</span>','s');}).join('');});
@@ -14801,7 +14801,7 @@ function _cpHtml(results,ym,did,c,T){
     +'<div class="bs-sub" data-s="settle">마진 '+esc(_dwMarginLabel(c))+' · '+esc(_dwOverLabel(c))+' 추가 · 부가세 수입 10% · 공제 '+(c.taxRate>0?'원천징수 '+_dwPct(c.taxRate)+' · ':'')+'고용 '+_dwPct(c.empRate)+' · 산재 '+_dwPct(c.indRate)+(c.bkVal?' · 세무 기장비 '+_dwBkLabel(c):'')+(c.dfVal?' · 대리점 수수료 '+_dwDfLabel(c):'')+' · <a href="#" onclick="_cpGoSec(\'setup\');return false">마진·이벤트 바꾸기</a></div>';
   h+='<div class="bs-box" data-s="settle"><table><thead><tr><th>기사</th><th>건수</th><th>거절</th><th>수락률</th><th>쿠팡 지급</th><th>추가지급</th><th>세전</th>'+(c.events.length?'<th>이벤트</th>':'')+'<th>실지급</th><th>회사 수입</th></tr></thead><tbody>'
     +results.map(function(r){return '<tr><td class="nm">'+esc(r.name)+'<div style="font-size:10px;color:var(--text3);font-weight:400">'+(r.weeks||[]).length+'주 · '+r.days.length+'일</div></td><td>'+_cpNCell(r,did,ym)+'</td><td>'+W(r.totalRej)+'</td><td>'+_cpAccCell(r,did,ym)+'</td><td>'+W(r.coupang)+'</td><td>'+(r.over?'+'+W(r.over):'-')+'</td><td>'+W(r.preTax)+'</td>'
-      +(c.events.length?'<td class="gold">+'+W(r.ev||0)+'</td>':'')+'<td><b>'+W(r.net)+'</b></td><td class="'+((r.company||0)>=0?'pos':'neg')+'">'+((r.company||0)>=0?'+':'−')+W(Math.abs(r.company||0))+'</td></tr>';}).join('')
+      +(c.events.length?'<td class="gold">+'+W(r.ev||0)+'</td>':'')+'<td><b>'+W(r.net)+'</b>'+_dpCell(r)+'</td><td class="'+((r.company||0)>=0?'pos':'neg')+'">'+((r.company||0)>=0?'+':'−')+W(Math.abs(r.company||0))+'</td></tr>';}).join('')
     +'<tr class="sum"><td>합계</td><td>'+W(T.n)+'</td><td>'+W(T.rej)+'</td><td></td><td>'+W(T.cpay)+'</td><td>+'+W(T.over)+'</td><td>'+W(T.pre)+'</td>'+(c.events.length?'<td class="gold">+'+W(T.ev)+'</td>':'')+'<td>'+W(T.net)+'</td><td class="'+(T.cp>=0?'pos':'neg')+'">'+(T.cp>=0?'+':'−')+W(Math.abs(T.cp))+'</td></tr></tbody></table></div>';
   h+=_cpEvCard(results,c,did,ym);
   // 기사별 정산서 (대리점 보기 / 기사용 보기 = 기사 앱에 나가는 그대로)
@@ -14864,6 +14864,9 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     var bk0=_dwBk(ECFG,preTax,Math.round(d.orders||0)),df0=_dwDf(ECFG,preTax,Math.round(d.orders||0));
     return{name:d.name,orders:Math.round(d.orders||0),preTax:preTax,tax33:tax33,taxWork:taxWork,taxEmp:taxEmp,deduct:deduct,bk:bk0,df:df0,net:preTax-deduct-bk0-df0,coupang:preTax,company:df0,days:dailyList,totalRej:totalRej,totalCan:totalCan};
   }).sort(function(a,b){return b.orders-a.orders;});
+  // 일정산 선지급 차감 (달력 등록분, 2026-12-08): 그 달 정산에 들어간 주(첫 주 시작 ~ 마지막 주 끝) 안의 날짜, 주가 없으면 그 달
+  results.forEach(function(r){var f='',t='';(r.weeks||[]).forEach(function(w){if(!w.week)return;if(!f||w.week<f)f=w.week;if(!t||w.weekEnd>t)t=w.weekEnd;});
+    if(!f){f=ym+'-01';t=ym+'-31';}_dpApply(r,f,t,'cpe',null);});
   window._dwDeliveryResults=results;
 
   var tOrders=results.reduce(function(s,r){return s+r.orders;},0);
@@ -15273,7 +15276,7 @@ function _dwCpeStmt(r,ym,DC,au,tiers){
   var evs=(r.evItems||[]).map(function(x){return {name:String(x.name||''),week:x.week||'',weekEnd:x.weekEnd||'',ok:!!x.ok,amt:R(x.amt),note:String(x.note||''),hint:String(x.hint||'')};});
   return {ym:ym,name:r.name,acc:r.accM!=null?r.accM:null,n:R(r.orders),rej:R(r.totalRej),can:R(r.totalCan),topRate:R(r.topRate),weeks:weeks,next:nx,mode:MG?'margin':(DC.tierMode==='flat'?'flat':'prog'),base:R(r.base!=null?r.base:r.preTax),over:R(r.over),overMin:MG?R(DC.overMin):0,overAmt:MG?R(DC.overAmt):0,ev:R(r.ev),evs:evs,
     gross:R(r.preTax),tax:R(r.tax33),emp:R(r.taxEmp),ind:R(r.taxWork),bk:R(r.bk),df:R(r.df),net:R(r.net),
-    all:!!DC.all,rates:{wh:P(DC.taxRate),emp:P(DC.empRate),ind:P(DC.indRate)},bkLabel:r.bk?_dwBkLabel(DC):'',dfLabel:r.df?_dwDfTxt(DC,r.orders):'',forAu:au};
+    all:!!DC.all,rates:{wh:P(DC.taxRate),emp:P(DC.empRate),ind:P(DC.indRate)},bkLabel:r.bk?_dwBkLabel(DC):'',dfLabel:r.df?_dwDfTxt(DC,r.orders):'',forAu:au,dp:(r.dp||[]).map(function(x){return {date:x.date,amt:R(x.amt)};}),dpSum:R(r.dpSum),pay:R(r.dpSum?r.pay:r.net)};
 }
 function _dwCpeHash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))|0;}return String(h);}
 // 정산 결과 → 기사 계정 연결 (이름으로 짝지음, 동명이인·한 계정에 여러 명이면 보내지 않음)
@@ -16561,6 +16564,7 @@ function _dwCpeDriverCard(c){
       +(c.bk?R('세무 기장비 ('+esc(c.bkLabel||'')+')','−'+W(c.bk)+'원','color:var(--text3)'):'')
       +(c.df?R('대리점 수수료'+(c.dfLabel?' ('+esc(c.dfLabel)+')':''),'−'+W(c.df)+'원','color:var(--text3)'):'')
       +R('<b>실지급액</b>','<b style="font-size:17px">'+W(c.net)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:8px')
+      +(c.dpSum?R('일정산 선지급 ('+esc(_dpDates(c.dp))+')','−'+W(c.dpSum)+'원','color:var(--text3)')+R('<b>남은 지급액</b>','<b style="font-size:17px">'+W(c.pay)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:8px'):'')
     +'</div>'
   +'</div>';
 }
@@ -17084,6 +17088,40 @@ function _bmSetupBasis(driverName){
 //  · 기사 화면: dw_driver_stats.bmDays JSON 안의 settle 로 전달 (Worker 변경 없음)
 //  ※ AI정산(택배) 코드와 무관. 기존 배달대행 정산 함수는 수정하지 않음.
 // ══════════════════════════════════════════════════════════════
+// ══ 일정산(하루 단위 선지급) 차감 (사용자 2026-12-08 "달력에 일정산 인원 등록하면 정산 시 차감") ══
+//  저장: cal_memos {type:'daypay', dealerId, date, ym, day, plat:'bm'|'cpe', drvId(drivers 문서 id), uid, name, amount, note, text}
+//  배민 주 정산(수~화)·쿠팡이츠 월 정산(그 달 주 범위)에서 그 기간 날짜의 일정산 합계를 실지급액 아래 '일정산 선지급 −금액' → '남은 지급액'으로 뺌
+//  세전·공제·세무 기장비·회사마진·세무사 엑셀 실지급액은 그대로 (이미 나간 돈을 지급할 금액에서만 뺌)
+function _dpLoad(did){
+  if(!_db||!did){window._dpAll=[];return Promise.resolve([]);}
+  return _db.collection('cal_memos').where('dealerId','==',did).where('type','==','daypay').get().then(function(snap){
+    var a=[];snap.forEach(function(d){var x=d.data();if(x&&x.date&&+x.amount>0)a.push({id:d.id,date:String(x.date),plat:x.plat||'',drvId:x.drvId||'',uid:x.uid||'',name:x.name||'',amount:Math.round(+x.amount),note:x.note||''});});
+    window._dpAll=a;return a;
+  }).catch(function(){window._dpAll=window._dpAll||[];return window._dpAll;});
+}
+function _dpNorm(s){return String(s||'').replace(/\s/g,'').replace(/\d+$/,'');}
+// r: 정산 행(r.name), drv: 연결된 가입 기사({docId,uid,au,name}) 또는 null
+function _dpMatch(e,plat,r,drv){
+  if(e.plat&&e.plat!==plat)return false;
+  if(drv&&e.drvId&&drv.docId)return e.drvId===drv.docId;
+  if(drv&&e.uid&&(drv.uid||drv.au))return e.uid===drv.uid||e.uid===drv.au;
+  return !!e.name&&_dpNorm(e.name)===_dpNorm(r.name);
+}
+function _dpApply(r,from,to,plat,drv){
+  var list=(window._dpAll||[]).filter(function(e){return from&&to&&e.date>=from&&e.date<=to&&_dpMatch(e,plat,r,drv);}).sort(function(a,b){return a.date<b.date?-1:1;});
+  r.dp=list.map(function(e){return {date:e.date,amt:e.amount,note:e.note};});
+  r.dpSum=list.reduce(function(s,e){return s+e.amount;},0);
+  r.pay=(r.net||0)-r.dpSum;
+  return r;
+}
+function _dpDates(dp){var seen={},o=[];(dp||[]).forEach(function(x){var k=String(x.date||'').slice(5).replace('-','.');if(k&&!seen[k]){seen[k]=1;o.push(k);}});return o.join(', ');}
+// 정산서 줄 (bs-row 형식): 일정산 선지급 −합계 → 남은 지급액
+function _dpRows(r,R){
+  if(!r||!r.dpSum)return '';
+  return R('일정산 선지급 ('+esc(_dpDates(r.dp))+(r.dp&&r.dp.length>1?' · '+r.dp.length+'회':'')+')','−'+_bsW(r.dpSum)+'원','m')
+    +R('<b>남은 지급액</b>','<b>'+_bsW(r.pay)+'원</b>','t');
+}
+function _dpCell(r){return r&&r.dpSum?'<div style="font-size:10px;color:var(--text3);font-weight:400;white-space:nowrap">일정산 −'+_bsW(r.dpSum)+'<br>남은 <b style="color:var(--text)">'+_bsW(r.pay)+'</b></div>':'';}
 var _BS_DEF={mode:'tier',ovMin:200,ovAmt:0,tiers:[{min:1,rate:3200},{min:200,rate:4000},{min:300,rate:4500},{min:400,rate:5000}],acc:80,wh:3.3,emp:0.8,ind:0.88,bkT:'won',bkV:0,dfT:'won',dfV:0};
 // 대리점 수수료 (사용자 2026-12-07): 기본 0(안 뗌), 금액(건당 원) 또는 퍼센트(세전 %). 실지급에서 빼고 회사마진에 더함
 // 공제: 원천징수 3.3% · 고용보험 0.8% · 산재보험 0.88% 세 항목 (사용자 2026-11-23, 예전 통합 5.8% 대체)
@@ -17204,6 +17242,7 @@ function pageBaeminSettle(){
   Promise.all([
     _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var seen={};snap.forEach(function(doc){var d=doc.data(),u=d.userId||d.uid||doc.id;if(seen[u])return;seen[u]=1;window._bsDrivers.push({uid:u,au:d.uid||u,name:d.name||d.driverName||'',bmId:d.bmUserId||d.baeminId||'',platform:d.platform||d.deliveryPlatform||'',bank:[d.bankName||'',d.accountNumber||d.bankAccount||'',d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' '),sm:_bsSsnMask(d.ssn),ph4:String(d.phone||'').replace(/[^0-9]/g,'').slice(-4),camp:d.camp||'',docId:doc.id});});}).catch(function(){}),
     _dhLoad(did),
+    _dpLoad(did),
     _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){}),
     _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_week').get().then(function(snap){window._bmDocs={};snap.forEach(function(d){var x=d.data();if(x.week)window._bmDocs[x.week]=x;});})
   ]).then(function(){
@@ -17292,6 +17331,7 @@ function _bsWeekCalc(){
       r.ev=E.total;r.evItems=E.items;r.margin-=r.ev;}
     if(r.mission||r.ev){r.grossAll=r.gross+(r.mission||0)+r.ev;_bsDed(r,c);}
     r.margin+=r.df||0; // 대리점 수수료는 회사(대리점) 몫
+    _dpApply(r,doc.week,doc.weekEnd,'bm',r.drv); // 일정산 선지급 차감 (달력 등록분, 2026-12-08)
     if(ks.length>1)r.mems=ks.map(function(k){var x=_bsCalc(doc.riders[k],null,c);return {key:k,name:doc.riders[k].name,userId:doc.riders[k].userId||'',n:x.n,fee:x.fee};});
     return r;}).sort(function(a,b){return b.n-a.n;});
 }
@@ -17371,7 +17411,7 @@ function _bsRender(){
   if(!ws.length){b.innerHTML='<div class="bs-empty" data-s="settle sla stmt setup">아직 등록된 배민 엑셀이 없어요. <b>정산</b> 메뉴의 ①에서 배달처리비 엑셀을 올려 주세요.</div><div data-s="setup">'+_bsSettingsHtml()+'</div>';return;}
   var doc=docs[w],full=_bsWeekCalc(),c=_bsC();window._bsList=full;
   var list=_dhFilter(full,_bsCampOf); // 거점별 정산 (2026-12-07)
-  var S={n:0,fee:0,gross:0,extra:0,net:0,margin:0,off:0,na:0,mis:0,ev:0};list.forEach(function(r){S.mis+=r.mission||0;S.ev+=r.ev||0;S.n+=r.n;S.fee+=r.fee;S.gross+=r.gross;S.extra+=r.extra;S.net+=r.net;S.margin+=r.margin;if(r.off)S.off++;if(r.acc==null||r.flag)S.na++;});
+  var S={n:0,fee:0,gross:0,extra:0,net:0,margin:0,off:0,na:0,mis:0,ev:0,dp:0,pay:0};list.forEach(function(r){S.dp+=r.dpSum||0;S.pay+=r.pay||0;S.mis+=r.mission||0;S.ev+=r.ev||0;S.n+=r.n;S.fee+=r.fee;S.gross+=r.gross;S.extra+=r.extra;S.net+=r.net;S.margin+=r.margin;if(r.off)S.off++;if(r.acc==null||r.flag)S.na++;});
   var dates={};list.forEach(function(r){r.days.forEach(function(d){dates[d.date]=1;});});var dl=Object.keys(dates).sort();
   var h='<div data-s="settle sla stmt" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select id="bs-week" onchange="window._bmWeekSel=this.value;_bsRender()">'+ws.slice().reverse().map(function(x){return '<option value="'+x+'"'+(x===w?' selected':'')+'>'+x.slice(5)+'(수) ~ '+_bmAddDays(x,6).slice(5)+'(화)</option>';}).join('')+'</select>'
     +'<span class="bs-sub">등록된 날짜: '+(dl.map(function(d){return d.slice(5);}).join(', ')||'-')+'</span>'
@@ -17386,6 +17426,7 @@ function _bsRender(){
       +'<div class="bs-tile"><span>기사 세전 합계</span><b>'+_bsW(S.gross)+'원</b></div>'
       +(S.mis?'<div class="bs-tile"><span>본사 미션 합계</span><b>+'+_bsW(S.mis)+'원</b></div>':'')
       +(c.events.length?'<div class="bs-tile"><span>이벤트 지급 합계</span><b>+'+_bsW(S.ev)+'원</b></div>':'')
+      +(S.dp?'<div class="bs-tile"><span>일정산 선지급 (달력)</span><b>−'+_bsW(S.dp)+'원</b></div><div class="bs-tile"><span>남은 지급액 합계</span><b>'+_bsW(S.pay)+'원</b></div>':'')
       +'<div class="bs-tile"><span>회사마진 (처리비 − 세전'+(c.events.length?' − 이벤트':'')+(c.dfV?' + 대리점 수수료':'')+')</span><b class="'+(S.margin>=0?'pos':'neg')+'">'+(S.margin>=0?'+':'−')+_bsW(Math.abs(S.margin))+'원</b></div>'
     +'</div>'
     +'<div data-s="setup">'+_bsLinkHtml(full)+_bsHubAssign()+_bsMergeHtml()+'</div>'
@@ -17395,9 +17436,9 @@ function _bsRender(){
     +list.map(function(r){return '<tr><td class="nm">'+esc(r.name)+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div style="font-size:10px;color:var(--text3);font-weight:400">'+(r.mems?r.mems.map(function(m){return esc(m.userId||m.name);}).join(' + '):esc(r.userId))+'</div></td>'
       +'<td>'+_bsDrvSelect(r)+'</td><td>'+_bsNCell(r)+'</td><td>'+_bsAccCell(r,doc)+'</td>'
       +'<td>'+(r.off?'<span class="bs-badge off">미적용</span>':r.mode==='over'?(r.ovN?'+'+_bsW(r.ovAmt)+' × '+_bsW(r.ovN)+'건':'-'):r.on?_bsW(r.rate):'-')+'</td><td>'+_bsW(r.fee)+'</td>'
-      +'<td class="gold">'+(r.extra>=0?'+':'−')+_bsW(Math.abs(r.extra))+'</td><td>'+_bsW(r.gross)+'</td><td><b>'+_bsW(r.net)+'</b><div data-bs-sent="'+esc(r.key)+'">'+_bsSentBadge(r)+'</div></td>'
+      +'<td class="gold">'+(r.extra>=0?'+':'−')+_bsW(Math.abs(r.extra))+'</td><td>'+_bsW(r.gross)+'</td><td><b>'+_bsW(r.net)+'</b>'+_dpCell(r)+'<div data-bs-sent="'+esc(r.key)+'">'+_bsSentBadge(r)+'</div></td>'
       +'<td class="'+(r.margin>=0?'pos':'neg')+'">'+(r.margin>=0?'+':'−')+_bsW(Math.abs(r.margin))+'</td></tr>';}).join('')
-    +'<tr class="sum"><td>합계</td><td></td><td>'+_bsW(S.n)+'</td><td></td><td></td><td>'+_bsW(S.fee)+'</td><td class="gold">'+(S.extra>=0?'+':'−')+_bsW(Math.abs(S.extra))+'</td><td>'+_bsW(S.gross)+'</td><td>'+_bsW(S.net)+'</td><td class="'+(S.margin>=0?'pos':'neg')+'">'+(S.margin>=0?'+':'−')+_bsW(Math.abs(S.margin))+'</td></tr></tbody></table></div>';
+    +'<tr class="sum"><td>합계</td><td></td><td>'+_bsW(S.n)+'</td><td></td><td></td><td>'+_bsW(S.fee)+'</td><td class="gold">'+(S.extra>=0?'+':'−')+_bsW(Math.abs(S.extra))+'</td><td>'+_bsW(S.gross)+'</td><td>'+_bsW(S.net)+(S.dp?'<div style="font-size:10px;color:var(--text3)">남은 '+_bsW(S.pay)+'</div>':'')+'</td><td class="'+(S.margin>=0?'pos':'neg')+'">'+(S.margin>=0?'+':'−')+_bsW(Math.abs(S.margin))+'</td></tr></tbody></table></div>';
   h+=_bsEvCard(list,c);
   // SLA 수정 표
   h+='<div class="bs-card" data-s="sla"><div class="bs-h">SLA 완료·거절 (직접 수정 가능)</div><div class="bs-sub">수락률 = SLA 배달완료 ÷ (배달완료 + 거절). 기준 '+c.acc+'% 이상만 건수 보장. 취소 칸을 비워 두면 엑셀 취소 건수(흐린 숫자)를 보여 줘요. 노란 줄은 캡처를 읽은 값이 맞는지 확인이 필요해요. 숫자를 고치면 확정되고 바로 정산서와 기사 화면에 반영돼요.</div>'
@@ -17519,7 +17560,7 @@ function _bsStmtHtml(r,doc,forDriver){
     +_bsEvRows(r,R,forDriver)
     +((r.mission||r.ev)?R('<b>세전 총액 ('+(r.mission&&r.ev?'미션·이벤트':r.ev?'이벤트':'미션')+' 포함)</b>','<b>'+_bsW(r.gross+(r.mission||0)+(r.ev||0))+'원</b>'):'')
     +_bsDedRows(r,R)
-    +R('실지급액',_bsW(r.net)+'원','t')+'</div>';
+    +R('실지급액',_bsW(r.net)+'원','t')+_dpRows(r,R)+'</div>';
   var _sc=r.sla&&r.sla.can!=null;
   h+='<div style="display:grid;gap:8px"><h4>수락률 (SLA 기준)</h4><div class="bs-g4 bs-g5">'
     +'<div><span>SLA 배달완료</span><b>'+(r.sla?_bsW(r.sla.done)+'건':'-')+'</b></div>'
@@ -17763,7 +17804,7 @@ window._bsPublish=function(verbose,send){
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
       bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
-        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit};}),evAcc:+_bsC().evAcc||0,forAu:au,riderId:r.userId||''};
+        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit};}),evAcc:+_bsC().evAcc||0,forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
         peaks:{am:sum.day.am,pm:sum.day.pm,eve:sum.day.eve,ngt:sum.day.ngt,etc:sum.day.etc},peakTargets:cur.peakTargets||{am:0,pm:0,eve:0,ngt:0},
@@ -25104,6 +25145,67 @@ function _saveAdvance(dateStr){
   }).catch(function(e){toast('❌ '+e.message);});
 }
 
+// ── 일정산 등록 (배달대행, 사용자 2026-12-08): 그날 일정산으로 먼저 준 기사·금액 → 배민/쿠팡이츠 정산 때 '일정산 선지급'으로 차감
+function _calIsDlv(){var d=_cachedCompanyDoc||{};return (d.services||[]).indexOf('delivery')>=0||_getIndustryMode(d)==='delivery'||window._CU_INDUSTRY==='delivery';}
+function _dpPlatOf(d){var x=String((d&&(d.platform||d.deliveryPlatform))||'').toLowerCase();if(/both|모두|둘/.test(x))return 'both';if(/cpe|coupang|쿠팡|이츠/.test(x))return 'cpe';if(/bm|baemin|배민/.test(x))return 'bm';return '';}
+function _openDayPayModal(dateStr){
+  if(!_db||!_CU){toast('로그인 필요');return;}
+  var did=_CU.dealerId||_CU.uid;
+  var mo=document.createElement('div');mo.className='mo show';mo.id='mo-daypay';
+  mo.onclick=function(e){if(e.target===mo)mo.remove();};
+  var inp='width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px';
+  mo.innerHTML='<div class="md" style="max-width:400px"><div class="mdt">일정산 등록</div>'
+    +'<div style="padding:16px;display:grid;gap:12px">'
+      +'<div style="font-size:12px;font-weight:700;color:var(--text3)">날짜: '+esc(dateStr)+'</div>'
+      +'<div style="font-size:12px;color:var(--text3);line-height:1.5">그날 일정산으로 먼저 준 금액을 넣으면 그 날짜가 들어간 배민 주간·쿠팡이츠 월 정산의 실지급액에서 빠져요 (세전·공제는 그대로).</div>'
+      +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">기사<select id="dp-drv" style="'+inp+'" onchange="_dpDrvPick()"><option value="">불러오는 중…</option></select></label>'
+      +'<div style="display:grid;gap:4px;font-size:12px;color:var(--text3)">플랫폼<div id="dp-plat" style="display:flex;gap:6px">'
+        +[['bm','배민'],['cpe','쿠팡이츠']].map(function(p){return '<button type="button" data-p="'+p[0]+'" onclick="_dpPlatSet(\''+p[0]+'\')" style="flex:1;min-height:44px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-weight:700;cursor:pointer">'+p[1]+'</button>';}).join('')
+      +'</div></div>'
+      +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">지급한 금액 (원)<input id="dp-amt" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 85000" style="'+inp+'"></label>'
+      +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">메모 (선택)<input id="dp-note" type="text" maxlength="40" placeholder="예: 계좌 이체" style="'+inp+'"></label>'
+      +'<div style="display:flex;gap:8px"><button type="button" onclick="document.getElementById(\'mo-daypay\').remove()" style="flex:1;min-height:44px;border-radius:8px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-weight:700;cursor:pointer">닫기</button>'
+      +'<button type="button" id="dp-save" onclick="_saveDayPay(\''+esc(dateStr)+'\')" style="flex:2;min-height:44px;border-radius:8px;border:none;background:#08101f;color:#e9cf8c;font-weight:800;cursor:pointer">등록</button></div>'
+      +'<div id="dp-st" style="font-size:12px;color:var(--text3)"></div>'
+    +'</div></div>';
+  document.getElementById('modals').appendChild(mo);
+  window._dpPlat='';
+  _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){
+    var a=[],seen={};snap.forEach(function(doc){var d=doc.data();if(d.deleted||d.status==='deleted')return;var u=d.uid||d.userId||doc.id;if(seen[u])return;seen[u]=1;
+      a.push({docId:doc.id,uid:u,name:d.name||d.driverName||'',plat:_dpPlatOf(d),ph4:String(d.phone||'').replace(/[^0-9]/g,'').slice(-4)});});
+    a=a.filter(function(x){return x.name;}).sort(function(x,y){return x.name.localeCompare(y.name,'ko');});
+    window._dpDrvs=a;
+    var sel=document.getElementById('dp-drv');if(!sel)return;
+    sel.innerHTML='<option value="">'+(a.length?'기사를 고르세요':'등록된 기사가 없어요')+'</option>'+a.map(function(x,i){return '<option value="'+i+'">'+esc(x.name)+(x.ph4?' (끝 '+esc(x.ph4)+')':'')+(x.plat==='bm'?' · 배민':x.plat==='cpe'?' · 쿠팡이츠':x.plat==='both'?' · 배민+이츠':'')+'</option>';}).join('');
+  }).catch(function(e){var sel=document.getElementById('dp-drv');if(sel)sel.innerHTML='<option value="">기사 목록을 못 불러왔어요</option>';});
+}
+window._dpPlatSet=function(p){window._dpPlat=p;document.querySelectorAll('#dp-plat button').forEach(function(b){var on=b.getAttribute('data-p')===p;b.style.background=on?'#08101f':'var(--bg)';b.style.color=on?'#e9cf8c':'var(--text)';});};
+window._dpDrvPick=function(){var i=(document.getElementById('dp-drv')||{}).value,d=(window._dpDrvs||[])[+i];if(i===''||!d)return;if(d.plat==='bm'||d.plat==='cpe')_dpPlatSet(d.plat);};
+function _saveDayPay(dateStr){
+  var i=(document.getElementById('dp-drv')||{}).value,d=(window._dpDrvs||[])[+i];
+  var amt=Math.round(parseFloat((document.getElementById('dp-amt')||{}).value)||0),note=String((document.getElementById('dp-note')||{}).value||'').trim(),p=window._dpPlat;
+  if(i===''||!d){toast('기사를 골라 주세요');return;}
+  if(!p){toast('배민인지 쿠팡이츠인지 골라 주세요');return;}
+  if(amt<=0){toast('지급한 금액을 넣어 주세요');return;}
+  var bt=document.getElementById('dp-save');if(bt)bt.disabled=true;
+  _db.collection('cal_memos').add({
+    type:'daypay',dealerId:_CU.dealerId||_CU.uid,date:dateStr,ym:dateStr.slice(0,7),day:parseInt(dateStr.slice(8),10)||1,
+    plat:p,drvId:d.docId,uid:d.uid,name:d.name,amount:amt,note:note,
+    text:'일정산 '+d.name+' '+amt.toLocaleString()+'원 ('+(p==='bm'?'배민':'쿠팡이츠')+')'+(note?' · '+note:''),
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()
+  }).then(function(){
+    toast(d.name+' 일정산 '+amt.toLocaleString()+'원 등록');
+    // 여러 명을 이어서 넣을 수 있게 창은 열어 두고 칸만 비움
+    var a=document.getElementById('dp-amt'),n=document.getElementById('dp-note'),s=document.getElementById('dp-drv'),st=document.getElementById('dp-st');
+    if(a)a.value='';if(n)n.value='';if(s)s.value='';if(bt)bt.disabled=false;
+    if(st)st.innerHTML=(st.innerHTML?st.innerHTML+'<br>':'')+'등록됨: '+esc(d.name)+' '+amt.toLocaleString()+'원';
+    _calSelectDay(parseInt(dateStr.slice(8),10));
+    var dot=document.getElementById('cal-dots-'+(parseInt(dateStr.slice(8),10)));
+    if(dot)dot.innerHTML+='<div style="background:#c9a84c;border-radius:3px;padding:1px 3px;font-size:9px;color:#08101f;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+esc(('일정산 '+d.name).substring(0,8))+'</div>';
+  }).catch(function(e){if(bt)bt.disabled=false;toast('등록 실패: '+e.message);});
+}
+window._openDayPayModal=_openDayPayModal;window._saveDayPay=_saveDayPay;
+
 function _calSelectDay(day){
   var y=window._calYear,m=window._calMonth;
   var mNames=['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
@@ -25118,6 +25220,7 @@ function _calSelectDay(day){
     +'</div>'
     +'<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:8px">'
     +'<button onclick="_openAdvanceModal(this.dataset.fd)" data-fd="'+fullDay+'" style="flex:1;padding:8px;background:#f59e0b;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700">💸 가불</button>'
+    +(_calIsDlv()?'<button onclick="_openDayPayModal(this.dataset.fd)" data-fd="'+fullDay+'" style="flex:1;min-height:44px;padding:8px;background:#08101f;color:#e9cf8c;border:none;border-radius:8px;cursor:pointer;font-size:12px;font-weight:800">일정산 등록</button>':'')
     +'</div>'
     +'</div>';
   _calLoadMemos(day);
