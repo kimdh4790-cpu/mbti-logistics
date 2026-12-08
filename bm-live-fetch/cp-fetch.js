@@ -1,5 +1,6 @@
 // 쿠팡이츠 파트너 '실시간 현황'·'라이더 현황'을 읽어 DONWAY 로 보냄 (2026-12-08)
-// 지금은 한국 PC 에서 이츠수집시험.bat 로 실행. 상시 수집(공유기 VPN 방식)이 준비되면 배민처럼 서버 cron 에 붙임
+// 한국 PC 에서 이츠수집시험.bat 로 시험, 오라클 서버에서는 30분마다(setup-cp-oracle.sh, 2026-12-08)
+// 통로: config.json 의 cpProxy(이츠 전용, AWS 서울 등) → 없으면 proxy(배민과 같은 통로)
 // 로그인은 cp-login.js 로 한 번 한 상태(cp-state.json)를 그대로 씀. 비밀번호는 어디에도 저장하지 않음.
 'use strict';
 const fs = require('fs');
@@ -108,7 +109,11 @@ async function main() {
   // 연결 키는 배민과 같은 키 하나 (사용자 2026-12-08 '연결키는 배민이랑 이츠랑 같지?') — config.json 의 key 를 같이 씀
   const rd = f => { try { return JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8')) || {}; } catch (e) { return {}; } };
   const cfg = Object.assign({}, rd('cp-config.json'));
-  cfg.key = cfg.key || rd('config.json').key;
+  const base = rd('config.json');
+  cfg.key = cfg.key || base.key;
+  const pick = x => (x && x.server ? x : undefined);
+  // 한국 PC(윈도우)에서 시험할 때는 통로 없이 바로 (통로는 오라클 서버에서만 열려 있음)
+  const proxy = process.platform === 'win32' ? undefined : (pick(base.cpProxy) || pick(base.proxy));
   if (!cfg.key) { log('연결 키 없음 — 이츠로그인.bat 먼저 실행'); return; }
   const statePath = path.join(DIR, 'cp-state.json');
   if (!fs.existsSync(statePath)) { log('cp-state.json 없음 — 이츠로그인.bat 먼저 실행'); await post({ needLogin: true, reason: 'no-state' }, cfg.key); return; }
@@ -116,12 +121,13 @@ async function main() {
   const { chromium } = require('playwright');
   let browser;
   if (process.platform === 'win32') {
-    try { browser = await chromium.launch({ headless: true, channel: 'chrome' }); }
-    catch (e) { browser = await chromium.launch({ headless: true }); }
+    try { browser = await chromium.launch({ headless: true, channel: 'chrome', proxy }); }
+    catch (e) { browser = await chromium.launch({ headless: true, proxy }); }
   } else {
     const ex = ['/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => fs.existsSync(p));
-    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || ex, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || ex, proxy, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   }
+  if (proxy) log('한국 통로 사용:', proxy.server.replace(/\/\/.*@/, '//'));
   try {
     const ctx = await browser.newContext({ storageState: statePath, locale: 'ko-KR', timezoneId: 'Asia/Seoul', userAgent: cfg.ua || undefined, viewport: { width: 1400, height: 1000 } });
     const sessPath = path.join(DIR, 'cp-session.json');
@@ -130,6 +136,8 @@ async function main() {
       try { if (location.hostname.indexOf('coupangeats.com') < 0 || window.__cpSessDone) return; window.__cpSessDone = true;
         for (const k of Object.keys(data)) if (sessionStorage.getItem(k) == null) sessionStorage.setItem(k, data[k]); } catch (e) {}
     }, sess);
+    // 통로 사용량 절약: 사진·글꼴·영상은 받지 않음 (숫자는 글자라 영향 없음)
+    if (proxy) await ctx.route('**/*', r => (['image', 'font', 'media'].includes(r.request().resourceType()) ? r.abort() : r.continue()));
     const page = await ctx.newPage();
     // 데이터 응답 기록(다음 단계에서 화면 대신 데이터로 읽기 위해): 주소와 항목 모양만 last-cp-api.json 에
     const api = {};

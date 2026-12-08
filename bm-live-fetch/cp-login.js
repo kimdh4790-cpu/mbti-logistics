@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const { spawnSync } = require('child_process');
 
 const DIR = __dirname;
 const URL_DASH = 'https://partner.coupangeats.com/page/peak-dashboard';
@@ -12,6 +13,14 @@ const CFG = path.join(DIR, 'config.json');
 const CPCFG = path.join(DIR, 'cp-config.json');
 const STATE = path.join(DIR, 'cp-state.json');
 const SESS = path.join(DIR, 'cp-session.json');
+
+function run(cmd, args) {
+  console.log('> ' + cmd + ' ' + args.join(' '));
+  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: DIR });
+  if (r.error) throw new Error(cmd + ' 실행 못 함: ' + r.error.message + ' (윈도우 설정 > 선택적 기능 > OpenSSH 클라이언트 필요)');
+  if (r.status !== 0) throw new Error(cmd + ' 실패 (코드 ' + r.status + ')');
+}
+const FILES = ['package.json', 'cp-parse.js', 'cp-fetch.js', 'setup-cp-oracle.sh', 'config.json', 'cp-config.json', 'cp-state.json', 'cp-session.json'];
 
 function ask(q) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -56,7 +65,13 @@ async function main() {
   await ctx.storageState({ path: STATE });
   fs.writeFileSync(SESS, await page.evaluate(() => JSON.stringify(Object.assign({}, sessionStorage))));
   await browser.close();
-  console.log('\n로그인 상태 저장 완료. 이제 이츠수집시험.bat 을 실행하면 DONWAY 로 들어가요.');
+  // 오라클 서버로 옮겨 30분 자동 수집 (2026-12-08). 배민 로그인 때 넣은 서버 주소(config.json oracle)를 같이 씀
+  if (!cfg.oracle) { console.log('\n로그인 상태 저장 완료. 서버 주소가 없어 자동 수집은 건너뜀 (배민로그인.bat 먼저). 이츠수집시험.bat 으로 시험할 수 있어요.'); return; }
+  console.log('\n로그인 상태 저장 완료. 오라클 서버로 옮기는 중...\n');
+  run('ssh', ['-o', 'StrictHostKeyChecking=accept-new', cfg.oracle, 'mkdir -p ~/bm-live-fetch']);
+  run('scp', [...FILES, cfg.oracle + ':bm-live-fetch/']);
+  run('ssh', [cfg.oracle, "sed -i 's/\\r$//' ~/bm-live-fetch/setup-cp-oracle.sh && bash ~/bm-live-fetch/setup-cp-oracle.sh"]);
+  console.log('\n끝났어요. 이제 오라클 서버가 30분마다 쿠팡이츠 현황을 DONWAY 로 보냅니다. PC 는 꺼도 돼요.');
 }
 
 main().catch(e => { console.error('\n문제가 생겼어요: ' + (e && e.message)); process.exitCode = 1; });
