@@ -385,3 +385,4 @@
 | 2026-09-03 | FILO 구독 페이지(filo-settings.js)·용차앱 프로필(yongcha.html) 계좌이체 안내 UI 추가 |
 | 2026-09-04 | GEO/AEO 최적화: filo-landing.html·donway_landing.html·yongcha.html에 Schema.org JSON-LD(SoftwareApplication+FAQPage) 삽입. filo-landing.html에 시각적 FAQ 섹션(접기/펼치기) 추가. yongcha-worker.js YONGCHA_HTML 동기화. AI 검색엔진(ChatGPT·Perplexity·Claude)이 세 제품을 정확히 인식할 수 있도록 구조화 데이터 반영 |
 | 2026-09-07 | SCAN AI 시장조사 완료 (글로벌 리걸테크 7개 + 한국 크몽·사람인 포함 6개) → 가격 확정: 이력서/자소서/면접 9,900P·계약서/영문번역 14,900P·등기부 4,900P·공문서 2,900P. scan.html SVC 배열 + CHARGE_PLANS 전면 업데이트. 충전 요금제 ₩10,000~₩100,000 (보너스 포함) 확정. |
+| 2026-12-08 | DONWAY 요금 개편: AI정산·배달대행 동일, 100명당 월 80,000원(VAT별도, 100명 단위~1000명, 초과 문의). 결제 계좌이체만(하나은행 270-910019-24204), 입금액=요금+VAT10%. 입금 신청 시 /api/pay-request-notify로 관리자 푸시+메일. 랜딩 AI정산·배달대행 두 상품으로 전면 개편 |
