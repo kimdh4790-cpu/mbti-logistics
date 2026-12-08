@@ -16958,7 +16958,7 @@ function _bmParseRows(rows){
       cDone=col('전달완료'),cAssign=col('배차완료'),cFee=col('배달처리비');
   // 배달처리비 항목(기본단가·할증) — 배민 정산 v2 정산서용
   var PT=[['base','기본단가'],['wx','기상할증'],['add','추가할증'],['peak','피크할증 등'],['area','지역 할증'],['area2','지역할증2'],['bulk','대량 할증']].map(function(x){return [x[0],H.indexOf(x[1])];}).filter(function(x){return x[1]>=0;});
-  var seen={},out={},n=0,dup=0,skipped=0;
+  var seen={},out={},nos={},n=0,dup=0,skipped=0;
   for(var r=hr+1;r<rows.length;r++){
     var row=rows[r];if(!row||!row.length)continue;
     var no=String(row[cNo]||'').trim();
@@ -16970,6 +16970,7 @@ function _bmParseRows(rows){
     var uid=String(cUid>=0?row[cUid]:'').trim();
     var key=_bmKey(name+'_'+uid);
     if(!out[date])out[date]={};
+    (nos[date]=nos[date]||[]).push(no);
     var a=out[date][key]||(out[date][key]=Object.assign({name:name,userId:uid},_bmEmpty()));
     var st=String(cSt>=0?row[cSt]:'전달완료');
     var svc=String(cSvc>=0?row[cSvc]:'');
@@ -16986,7 +16987,41 @@ function _bmParseRows(rows){
     }
     n++;
   }
-  return {byDate:out,rows:n,dup:dup,skipped:skipped};
+  return {byDate:out,nos:nos,rows:n,dup:dup,skipped:skipped};
+}
+// 거점별 엑셀 합산 (사용자 2026-12-08 "거점별로 따로 나와"): 같은 날짜라도 파일(거점)마다 따로 보관(doc.srcDays[날짜][묶음]) 후 라이더별로 합산.
+// 같은 거점을 다시 받으면 배달번호가 겹치므로 그 묶음만 교체, 안 겹치면(다른 거점) 새 묶음으로 더함. 배달번호는 겹침 확인용 30개만 저장.
+function _bmCellAdd(m,o){
+  Object.keys(_bmEmpty()).forEach(function(x){m[x]=(+m[x]||0)+(+o[x]||0);});
+  if(o.fb){m.fb=m.fb||{};Object.keys(o.fb).forEach(function(k){m.fb[k]=(m.fb[k]||0)+o.fb[k];});}
+  if(o.pt){m.pt=m.pt||{};Object.keys(o.pt).forEach(function(k){var q=m.pt[k]||(m.pt[k]={n:0,v:0});q.n+=o.pt[k].n||0;q.v+=o.pt[k].v||0;});}
+  return m;
+}
+function _bmCellOf(a){var v=_bmEmpty();Object.keys(v).forEach(function(x){v[x]=a[x]||0;});if(a.fb)v.fb=a.fb;if(a.pt)v.pt=a.pt;return v;}
+// doc: 기존 주 문서, dates: 이번에 올린 날짜들, files: [{byDate,nos}] (파일 하나 = 거점 하나)
+function _bmMergeWeek(doc,dates,files){
+  var riders=JSON.parse(JSON.stringify(doc.riders||{})),srcDays=JSON.parse(JSON.stringify(doc.srcDays||{}));
+  dates.forEach(function(d){
+    // 예전 방식으로 저장된 날짜(묶음 정보 없음)는 예전처럼 통째로 교체
+    var src=srcDays[d]||{};
+    files.forEach(function(f){
+      var rows=f.byDate[d];if(!rows)return;
+      var set={};(f.nos[d]||[]).forEach(function(n){set[n]=1;});
+      Object.keys(src).forEach(function(id){if((src[id].s||[]).some(function(n){return set[n];}))delete src[id];});
+      var r={};Object.keys(rows).forEach(function(k){var a=rows[k];r[k]={name:a.name,userId:a.userId,c:_bmCellOf(a)};});
+      var id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+      src[id]={s:(f.nos[d]||[]).slice(0,30),r:r};
+    });
+    srcDays[d]=src;
+    Object.keys(riders).forEach(function(k){if(riders[k].days)delete riders[k].days[d];});
+    Object.keys(src).forEach(function(id){var r=src[id].r||{};Object.keys(r).forEach(function(k){
+      if(!riders[k])riders[k]={name:r[k].name,userId:r[k].userId,days:{}};
+      if(!riders[k].days)riders[k].days={};
+      var cur=riders[k].days[d];riders[k].days[d]=cur?_bmCellAdd(cur,r[k].c):_bmCellAdd(_bmEmpty(),r[k].c);
+    });});
+  });
+  Object.keys(riders).forEach(function(k){if(!Object.keys(riders[k].days||{}).length)delete riders[k];});
+  return {riders:riders,srcDays:srcDays};
 }
 // 주 문서 하나에서 기사 1명 요약. basis='week' 또는 날짜
 function _bmRiderSummary(doc,key,basis,targets){
@@ -17045,7 +17080,7 @@ window._bmUpload=function(files){
   var st=document.getElementById('bm-status');
   function say(t){if(st)st.innerHTML=t;}
   say('엑셀 읽는 중...');
-  var all={},tot={rows:0,dup:0,skipped:0},names=[];
+  var all={},gots=[],tot={rows:0,dup:0,skipped:0},names=[];
   var reads=Array.prototype.map.call(files,function(f){
     names.push(f.name);
     return new Promise(function(ok,bad){
@@ -17059,7 +17094,7 @@ window._bmUpload=function(files){
           wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});
           if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));
           tot.rows+=got.rows;tot.dup+=got.dup;tot.skipped+=got.skipped;
-          Object.keys(got.byDate).forEach(function(d){all[d]=got.byDate[d];});
+          Object.keys(got.byDate).forEach(function(d){all[d]=1;});gots.push(got);
           ok();
         }).catch(bad);
       };
@@ -17077,20 +17112,9 @@ window._bmUpload=function(files){
       // 없는 문서 get()은 보안규칙상 거부되므로 dealerId 조건 쿼리로 조회
       return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_week').where('week','==',w).get().then(function(qs){
         var doc={};qs.forEach(function(x){if(x.id===ref.id)doc=x.data();});
-        var riders=doc.riders||{};
-        weeks[w].forEach(function(d){
-          Object.keys(riders).forEach(function(k){if(riders[k].days)delete riders[k].days[d];});
-          Object.keys(all[d]).forEach(function(k){
-            var a=all[d][k];
-            if(!riders[k])riders[k]={name:a.name,userId:a.userId,days:{}};
-            if(!riders[k].days)riders[k].days={};
-            var v=_bmEmpty();Object.keys(v).forEach(function(x){v[x]=a[x]||0;});if(a.fb)v.fb=a.fb;if(a.pt)v.pt=a.pt;
-            riders[k].days[d]=v;
-          });
-        });
-        Object.keys(riders).forEach(function(k){if(!Object.keys(riders[k].days||{}).length)delete riders[k];});
-        var nd={dealerId:did,type:'bm_week',week:w,weekEnd:_bmAddDays(w,6),riders:riders,updatedAt:new Date().toISOString(),
-          files:((doc.files||[]).concat(names)).slice(-30)};
+        var mg=_bmMergeWeek(doc,weeks[w],gots),riders=mg.riders;
+        var nd=Object.assign({},doc,{dealerId:did,type:'bm_week',week:w,weekEnd:_bmAddDays(w,6),riders:riders,srcDays:mg.srcDays,sla:doc.sla||{},missions:doc.missions||{},updatedAt:new Date().toISOString(),
+          files:((doc.files||[]).concat(names)).slice(-30)});
         return ref.set(nd).then(function(){return nd;});
       });
     }));
@@ -17830,8 +17854,8 @@ window._bsUpload=function(files){
   if(typeof XLSX==='undefined'){toast('엑셀 라이브러리 로딩 중이에요. 잠시 후 다시 시도해 주세요.');return;}
   var did=window._bsDid,st=document.getElementById('bs-xl-st');function say(t){if(st)st.innerHTML=t;}
   say('엑셀 읽는 중…');
-  var all={},tot={rows:0,dup:0},names=[],mis={};
-  Promise.all(Array.prototype.map.call(files,function(f){names.push(f.name);return new Promise(function(ok,bad){var rd=new FileReader();rd.onload=function(ev){_dwUnlockXlsx(new Uint8Array(ev.target.result),f.name).then(function(u8){if(!u8)return bad(new Error('비밀번호 입력을 취소했어요'));var wb=XLSX.read(u8,{type:'array',raw:true}),got=null;wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});wb.SheetNames.forEach(function(sn){_bsParseMission(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}),mis);});if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));tot.rows+=got.rows;tot.dup+=got.dup;Object.keys(got.byDate).forEach(function(d){all[d]=got.byDate[d];});ok();}).catch(bad);};rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};rd.readAsArrayBuffer(f);});}))
+  var all={},gots=[],tot={rows:0,dup:0},names=[],mis={};
+  Promise.all(Array.prototype.map.call(files,function(f){names.push(f.name);return new Promise(function(ok,bad){var rd=new FileReader();rd.onload=function(ev){_dwUnlockXlsx(new Uint8Array(ev.target.result),f.name).then(function(u8){if(!u8)return bad(new Error('비밀번호 입력을 취소했어요'));var wb=XLSX.read(u8,{type:'array',raw:true}),got=null;wb.SheetNames.some(function(sn){got=_bmParseRows(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}));return !!got;});wb.SheetNames.forEach(function(sn){_bsParseMission(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}),mis);});if(!got)return bad(new Error(_dwIsEatsWb(wb)?f.name+': 쿠팡이츠 정산 파일이에요. 쿠팡이츠 정산 메뉴에서 올려 주세요':f.name+': 배달번호·라이더명 열을 찾지 못했어요'));tot.rows+=got.rows;tot.dup+=got.dup;Object.keys(got.byDate).forEach(function(d){all[d]=1;});gots.push(got);ok();}).catch(bad);};rd.onerror=function(){bad(new Error(f.name+' 읽기 실패'));};rd.readAsArrayBuffer(f);});}))
   .then(function(){
     var dates=Object.keys(all).sort();if(!dates.length)throw new Error('날짜가 있는 배달 내역이 없어요');
     var weeks={};dates.forEach(function(d){var w=_bmWeekStart(d);(weeks[w]=weeks[w]||[]).push(d);});
@@ -17841,16 +17865,11 @@ window._bsUpload=function(files){
       var ref=_bsWeekRef(w);
       return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_week').where('week','==',w).get().then(function(qs){
         var doc={};qs.forEach(function(x){if(x.id===ref.id)doc=x.data();});
-        var riders=doc.riders||{};
-        weeks[w].forEach(function(d){
-          Object.keys(riders).forEach(function(k){if(riders[k].days)delete riders[k].days[d];});
-          Object.keys(all[d]).forEach(function(k){var a=all[d][k];if(!riders[k])riders[k]={name:a.name,userId:a.userId,days:{}};if(!riders[k].days)riders[k].days={};var v=_bmEmpty();Object.keys(v).forEach(function(x){v[x]=a[x]||0;});if(a.fb)v.fb=a.fb;if(a.pt)v.pt=a.pt;riders[k].days[d]=v;});
-        });
-        Object.keys(riders).forEach(function(k){if(!Object.keys(riders[k].days||{}).length)delete riders[k];});
+        var mg=_bmMergeWeek(doc,weeks[w],gots),riders=mg.riders;
         // 본사 미션 금액: 같은 미션(라이더·미션명·시작) 은 새 값으로 교체
         var missions=Object.assign({},doc.missions||{});
         Object.keys((mis[w]||{})).forEach(function(id){missions[id]=mis[w][id];});
-        var nd={dealerId:did,type:'bm_week',week:w,weekEnd:_bmAddDays(w,6),riders:riders,sla:doc.sla||{},missions:missions,updatedAt:new Date().toISOString(),files:((doc.files||[]).concat(names)).slice(-30)};
+        var nd=Object.assign({},doc,{dealerId:did,type:'bm_week',week:w,weekEnd:_bmAddDays(w,6),riders:riders,srcDays:mg.srcDays,sla:doc.sla||{},missions:missions,updatedAt:new Date().toISOString(),files:((doc.files||[]).concat(names)).slice(-30)});
         return ref.set(nd).then(function(){return nd;});
       });
     }));
