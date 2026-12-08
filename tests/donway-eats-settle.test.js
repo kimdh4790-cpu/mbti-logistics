@@ -142,14 +142,14 @@ test('이벤트는 추가지급과 별도로 더해지고 회사 마진에서 �
 test('확정 기준(2026-12-04): 기본 이벤트 = 주6일+200건 10만, 친구 초대 200건 10만 (151건 1,700원은 이벤트 아님)', () => {
   const E = api._DW_EATS_EVENTS;
   assert.strictEqual(E.length, 2);
-  assert.deepStrictEqual(E.map(e => [e.type, e.days||0, e.min||0, e.amt]), [['week',6,200,100000],['manual',0,0,100000]]);
+  assert.deepStrictEqual(E.map(e => [e.type, e.days||0, e.min||0, e.amt]), [['week',6,200,100000],['ref',0,200,100000]]); // 2026-12-08 친구 초대 = 초대 등록 방식
   assert.ok(!E.some(e => e.type === 'per'), '151건째 추가지급이 이벤트로 중복되면 안 됨');
 });
-test('확정 기준 예시: 주 6일 250건, 쿠팡 실지급 1,000,000원 + 친구 초대 1회', () => {
+test('확정 기준 예시: 주 6일 250건, 쿠팡 실지급 1,000,000원 + 친구 초대 1명(초대 등록)', () => {
   const days = [];
   for (let i = 0; i < 6; i++) days.push({date:'2026-11-'+(15+i), orders:i<5?42:40, rejected:0}); // 250건, 6일
-  const c1 = Object.assign({}, cfg, {events: api._DW_EATS_EVENTS});
-  const r = api._dwEatsCalcDriver(days, 0, 250, c1, 1000000, {manual:{evinv200:1}});
+  const c1 = Object.assign({}, cfg, {events: api._DW_EATS_EVENTS.map(e => e.type === 'ref' ? Object.assign({}, e, {pairs:[{by:'A', to:'B', d:'2026-11-16'}]}) : e)});
+  const r = api._dwEatsCalcDriver(days, 0, 250, c1, 1000000, {manual:{}, rider:'A'});
   assert.strictEqual(r.margin, 90000);
   assert.strictEqual(r.over, 100*1700);
   assert.strictEqual(r.ev, 200000);
