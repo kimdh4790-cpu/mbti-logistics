@@ -1,0 +1,145 @@
+// 쿠팡이츠 파트너(partner.coupangeats.com) '실시간 현황'(peak-dashboard)·'라이더 현황' 화면 → DONWAY 이츠 실시간 값
+// 2026-12-08 사용자 캡처 6장 기준으로 만든 파서. 실제 화면 글자 구조는 첫 수집(last-cp-*.txt)으로 다시 확인할 것
+'use strict';
+
+// 피크타임 5칸 (쿠팡이츠 화면 이름 그대로). 요일별 표에서는 모닝/런치/포스트런치/디너/포스트디너로 부름
+const PEAKS = ['아침', '점심 피크', '점심 논피크', '저녁 피크', '저녁 논피크'];
+const PEAK_ST = ['진행중', '예정', '종료', '달성', '미달', '완료', '소진 중', '소진중'];
+
+const sp = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+function num(s) {
+  if (s == null) return null;
+  const m = String(s).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+  return m ? +m[0] : null;
+}
+function grab(txt, re) { const m = txt.match(re); return m ? num(m[1]) : null; }
+const lineIdx = (lines, test, from) => { for (let i = from || 0; i < lines.length; i++) if (test(lines[i])) return i; return -1; };
+
+// '실시간 현황' 화면 글자(innerText) → 오늘 실적·피크타임별·주간 실적
+function parseDash(text) {
+  const lines = String(text || '').split(/\r?\n/).map(sp).filter(Boolean);
+  const all = lines.join(' ');
+  const v = {
+    range: '',
+    today: { pct: null, st: '', asg: null, proc: null, left: null, rejN: null, rejP: null, canB: null, canA: null },
+    peaks: PEAKS.map(n => ({ n, pct: null, left: null, tg: null, done: null, st: '' })),
+    week: { range: '', pct: null, pkA: null, pkT: null, npA: null, npT: null, allA: null, allT: null, rejP: null },
+  };
+  const rg = all.match(/(\d{1,2}\.\d{1,2}\s*\d{1,2}:\d{2}\s*~\s*\d{1,2}\.\d{1,2}\s*\d{1,2}:\d{2})/);
+  if (rg) v.range = rg[1].replace(/\s*~\s*/, ' ~ ');
+
+  // 오늘의 실적: 제목 다음 첫 'n%' 가 하루 달성률
+  const iT = lineIdx(lines, l => /실시간 오늘의 실적/.test(l));
+  const iP = lineIdx(lines, l => /^피크타임별 현황/.test(l));
+  const iH = lineIdx(lines, l => /^시간대별 기록/.test(l));
+  const iW = lineIdx(lines, l => /^주간 실적/.test(l));
+  const today = iT >= 0 ? lines.slice(iT, iP > iT ? iP : iT + 30).join(' ') : all;
+  const T = v.today;
+  T.pct = grab(today, /실적\s*([\d.,]+)\s*%/);
+  const st = today.match(/(하루 목표\s*[가-힣]+|목표\s*달성)/); if (st) T.st = st[1].slice(0, 20);
+  T.asg = grab(today, /배정\s*물량\s*([\d.,]+)\s*건/);
+  T.proc = grab(today, /처리\s*물량\s*([\d.,]+)\s*건/);
+  T.left = grab(today, /잔여\s*물량\s*([\d.,]+)\s*건/);
+  T.rejN = grab(today, /총\s*거절\s*수\s*([\d.,]+)/);
+  T.rejP = grab(today, /거절률\s*([\d.,]+)\s*%/);
+  T.canB = grab(today, /수락\s*전\s*취소\s*([\d.,]+)/);
+  T.canA = grab(today, /수락\s*후\s*취소\s*([\d.,]+)/);
+
+  // 피크타임별: 이름 줄(정확히 같은 줄)로 칸을 나눔
+  if (iP >= 0) {
+    const ends = [iH, iW, lineIdx(lines, l => /오늘 누적 현황/.test(l), iP)].filter(x => x > iP);
+    const end = ends.length ? Math.min(...ends) : Math.min(lines.length, iP + 80);
+    const pos = PEAKS.map(n => lineIdx(lines, l => l === n || l.indexOf(n + ' ') === 0 && !/논피크/.test(l.slice(n.length)), iP));
+    PEAKS.forEach((n, k) => {
+      const a = pos[k]; if (a < 0 || a >= end) return;
+      const nx = pos.filter(p => p > a && p < end).sort((x, y) => x - y)[0];
+      const blk = lines.slice(a, nx != null ? nx : end).join(' ').slice(n.length);
+      const o = v.peaks[k];
+      o.pct = grab(blk, /([\d.,]+)\s*%/);
+      o.left = grab(blk, /잔여\s*([\d.,]+)/);
+      const tc = blk.match(/목표\s*\/\s*완료\s*([\d.,-]+)\s*\/\s*([\d.,-]+)/);
+      if (tc) { o.tg = num(tc[1]); o.done = num(tc[2]); }
+      const sb = blk.replace(/목표\s*\/\s*완료/g, '');
+      o.st = PEAK_ST.find(t => sb.indexOf(t) >= 0) || '';
+    });
+  }
+
+  // 주간 실적
+  const week = iW >= 0 ? lines.slice(iW, iW + 40).join(' ') : '';
+  if (week) {
+    const W = v.week;
+    const r = week.match(/주간 실적\s*\|?\s*(\d{1,2}\.\d{1,2}\s*~\s*\d{1,2}\.\d{1,2})/); if (r) W.range = r[1].replace(/\s*~\s*/, ' ~ ');
+    W.pct = grab(week, /주간\s*달성률\s*([\d.,]+)\s*%/);
+    const ab = re => { const m = week.match(re); return m ? [num(m[2]), num(m[1])] : [null, null]; };
+    [W.pkA, W.pkT] = ab(/피크존\s*달성\s*([\d,]+)\s*개\s*중\s*([\d,]+)\s*개/);
+    [W.npA, W.npT] = ab(/논피크존\s*달성\s*([\d,]+)\s*개\s*중\s*([\d,]+)\s*개/);
+    [W.allA, W.allT] = ab(/전체\s*타임존\s*달성\s*([\d,]+)\s*개\s*중\s*([\d,]+)\s*개/);
+    W.rejP = grab(week, /주간\s*거절률\s*([\d.,]+)\s*%/);
+  }
+  return v;
+}
+
+function looksValid(v) { return !!(v && v.today && (v.today.asg != null || v.today.pct != null || v.peaks.some(p => p.tg != null))); }
+
+// ── 화면 표 → {cols:[묶음 머리글 포함 글자], rows:[[셀]]} 를 받아 해석 ──
+const colIdx = (cols, re) => { for (let i = 0; i < cols.length; i++) if (re.test(cols[i])) return i; return -1; };
+// 머리글은 줄바꿈으로 '온 라 인' 처럼 쪼개질 수 있어 빈칸을 모두 빼고 비교
+const cleanCols = cols => cols.map(x => sp(x).replace(/\s+/g, ''));
+
+// 협력사별 표 (실시간 현황 아래: 오늘 누적 현황 / 현재 시간대 현황 / 현재 라이더 현황)
+function parseHubTable(tbl) {
+  if (!tbl || !Array.isArray(tbl.cols) || !Array.isArray(tbl.rows)) return [];
+  const c = cleanCols(tbl.cols);
+  const iN = colIdx(c, /협력사/);
+  if (iN < 0) return [];
+  const g = re => colIdx(c, re);
+  const iRej = g(/거절\s*율|거절률/), iOrd = g(/순서\s*미준수/), iSlot = g(/할당\s*현황/), iTg = g(/목표/), iAsg = g(/배정/), iDone = g(/완료/),
+    iTot = g(/라이더.*전체|^전체/), iOn = g(/온라인/), iType = g(/배달\s*유형/);
+  const out = [];
+  for (const r of tbl.rows) {
+    const n = sp(r[iN]);
+    if (!n || n.length > 30 || /협력사/.test(n)) continue;
+    const o = { n, rejP: iRej >= 0 ? num(r[iRej]) : null, order: iOrd >= 0 ? num(r[iOrd]) : null, tg: iTg >= 0 ? num(r[iTg]) : null,
+      asg: iAsg >= 0 ? num(r[iAsg]) : null, done: iDone >= 0 ? num(r[iDone]) : null, tot: iTot >= 0 ? num(r[iTot]) : null, online: iOn >= 0 ? num(r[iOn]) : null,
+      slot: '', slotSt: '', plus: null, normal: null };
+    if (iSlot >= 0) { const s = sp(r[iSlot]).split(/\s*\|\s*/); o.slot = (s[0] || '').slice(0, 12); o.slotSt = (s[1] || '').slice(0, 12); }
+    if (iType >= 0) { const t = sp(r[iType]); o.plus = grab(t, /플러스\s*([\d,]+)/); o.normal = grab(t, /일반\s*([\d,]+)/); }
+    out.push(o);
+  }
+  return out.slice(0, 10);
+}
+
+// '라이더 현황' 표 (협력사 · 이름/연락처 · 거절/무시 · 취소 · 완료 · 순서 미준수 · 점심피크 · 저녁피크 · 논피크)
+// 연락처는 DONWAY 기사 연결에만 쓰고 서버가 저장하지 않음
+function parseRiderTable(tbl) {
+  if (!tbl || !Array.isArray(tbl.cols) || !Array.isArray(tbl.rows)) return [];
+  const c = cleanCols(tbl.cols);
+  const iN = colIdx(c, /이름/);
+  if (iN < 0) return [];
+  const g = re => colIdx(c, re);
+  const iH = g(/협력사/), iRej = g(/거절|무시/), iCan = g(/취소/), iDone = g(/완료(?!.*건수)|종합.*완료/), iOrd = g(/순서\s*미준수/),
+    iL = g(/점심\s*피크/), iD = g(/저녁\s*피크/), iNp = g(/논피크/);
+  const out = [];
+  for (const r of tbl.rows) {
+    const cell = sp(r[iN]).replace(/[>›]\s*$/, '').trim();
+    const ph = (cell.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/) || [''])[0];
+    const n = sp(ph ? cell.replace(ph, '') : cell).replace(/[>›]/g, '').trim();
+    if (!n || n.length > 30 || /이름/.test(n)) continue;
+    const o = { h: iH >= 0 ? sp(r[iH]).slice(0, 30) : '', n, rej: iRej >= 0 ? num(r[iRej]) : null, can: iCan >= 0 ? num(r[iCan]) : null,
+      done: iDone >= 0 ? num(r[iDone]) : null, order: iOrd >= 0 ? num(r[iOrd]) : null,
+      lp: iL >= 0 ? num(r[iL]) : null, dp: iD >= 0 ? num(r[iD]) : null, np: iNp >= 0 ? num(r[iNp]) : null };
+    const p = ph.replace(/\D/g, '');
+    if (/^0\d{9,10}$/.test(p)) o.ph = p;
+    out.push(o);
+  }
+  return out.slice(0, 300);
+}
+
+// 자동 수집 시간: 배민과 같이 한국 시간 09:00~24:00 (bat 로 직접 실행하면 언제든)
+function inWindow(ms) {
+  const k = new Date((ms == null ? Date.now() : ms) + 9 * 3600e3);
+  const h = k.getUTCHours(), m = k.getUTCMinutes();
+  return h >= 9 || (h === 0 && m < 15);
+}
+
+module.exports = { PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, inWindow };

@@ -7496,6 +7496,96 @@ service cloud.firestore {
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_bsH}); }
     }
 
+    // ── 쿠팡이츠 실시간 현황 자동 수집 (2026-12-08): PC(이츠수집시험.bat, bm-live-fetch/cp-fetch.js)가 파트너 '실시간 현황'·'라이더 현황'을 읽어 보냄 ──
+    // 연결 키는 배민과 같은 키 하나(사용자 2026-12-08) → delivery_sessions/{did}_bmlive.pushKeyHash 로 확인, 값은 {did}_cplive 에 저장
+    // riders: 연락처(ph)는 DONWAY 기사 연결에만 쓰고 저장 안 함
+    if (path === '/api/cp-live-push' && method === 'POST') {
+      const _cpH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      const _cpErr = (st,m) => new Response(JSON.stringify({ok:false,error:m}),{status:st,headers:_cpH});
+      try {
+        const _cpKey = String(request.headers.get('X-Bm-Key')||'');
+        const _cpDot = _cpKey.lastIndexOf('.');
+        const _cpDid = _cpDot>0 ? _cpKey.slice(0,_cpDot) : '';
+        const _cpSec = _cpDot>0 ? _cpKey.slice(_cpDot+1) : '';
+        if (!_cpDid || /[\/?#\s]/.test(_cpDid) || _cpDid.length>80 || !/^[0-9a-f]{40,128}$/.test(_cpSec)) return _cpErr(401,'bad key');
+        const _cpTok = await getAccessToken(env);
+        const _cpBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
+        const _cpKr = await fetch(`${_cpBase}/delivery_sessions/${_cpDid}_bmlive?mask.fieldPaths=pushKeyHash`,{headers:{'Authorization':`Bearer ${_cpTok}`}});
+        const _cpWant = _cpKr.ok ? (((await _cpKr.json()).fields||{}).pushKeyHash?.stringValue||'') : '';
+        const _cpGot = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(_cpSec)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+        let _cpDiff = _cpWant.length === _cpGot.length ? 0 : 1;
+        for (let i=0;i<_cpGot.length;i++) _cpDiff |= (_cpGot.charCodeAt(i) ^ (_cpWant.charCodeAt(i)||0));
+        if (!_cpWant || _cpDiff) return _cpErr(401,'key mismatch');
+        const _cpB = await request.json().catch(()=>null);
+        if (!_cpB || typeof _cpB !== 'object') return _cpErr(400,'bad body');
+        const _cpNow = new Date().toISOString();
+        const n = x => (x===null||x===undefined||x===''||isNaN(+x)) ? null : Math.max(0, Math.min(1e6, Math.round(+x*10)/10));
+        const t = (x,l) => String(x==null?'':x).replace(/[<>]/g,'').slice(0,l).trim();
+        let _cpF = {dealerId:{stringValue:_cpDid}, type:{stringValue:'cp_live'}};
+        let _cpLinked = 0;
+        if (_cpB.needLogin) {
+          Object.assign(_cpF, {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_cpNow}, autoErr:{stringValue:t(_cpB.reason||'login',60)}});
+        } else {
+          const V = _cpB.vals || {}, T = V.today || {}, W = V.week || {};
+          const v = {range:t(V.range,40),
+            today:{pct:n(T.pct), st:t(T.st,20), asg:n(T.asg), proc:n(T.proc), left:n(T.left), rejN:n(T.rejN), rejP:n(T.rejP), canB:n(T.canB), canA:n(T.canA)},
+            peaks:(Array.isArray(V.peaks)?V.peaks:[]).slice(0,6).map(p => ({n:t((p||{}).n,12), pct:n((p||{}).pct), left:n((p||{}).left), tg:n((p||{}).tg), done:n((p||{}).done), st:t((p||{}).st,8)})),
+            week:{range:t(W.range,20), pct:n(W.pct), pkA:n(W.pkA), pkT:n(W.pkT), npA:n(W.npA), npT:n(W.npT), allA:n(W.allA), allT:n(W.allT), rejP:n(W.rejP)},
+            hubs:(Array.isArray(V.hubs)?V.hubs:[]).slice(0,10).map(h => { h=h||{}; return {n:t(h.n,30), rejP:n(h.rejP), order:n(h.order), slot:t(h.slot,12), slotSt:t(h.slotSt,12), tg:n(h.tg), asg:n(h.asg), done:n(h.done), tot:n(h.tot), online:n(h.online), plus:n(h.plus), normal:n(h.normal)}; }).filter(h => h.n)};
+          if (v.today.asg===null && v.today.pct===null && !v.peaks.some(p => p.tg!==null)) return _cpErr(400,'empty vals');
+          Object.assign(_cpF, {vals:{stringValue:JSON.stringify(v)}, autoAt:{stringValue:_cpNow}, needLogin:{booleanValue:false}, autoErr:{stringValue:''}});
+          if (Array.isArray(_cpB.riders)) {
+            const _cpDq = await fetch(`${_cpBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_cpDid}}},limit:1000}})});
+            const _cpDqJ = await _cpDq.json().catch(()=>[]);
+            const _cpDrv = (Array.isArray(_cpDqJ) ? _cpDqJ : []).map(r => r.document?.fields || null).filter(f => f && (f.platform?.stringValue||'') !== 'bm')
+              .map(f => ({u:f.uid?.stringValue||'', n:(f.name?.stringValue||'').trim(), ph:(f.phone?.stringValue||'').replace(/\D/g,'')})).filter(d => d.u);
+            const _cpList = _cpB.riders.slice(0,300).map(R => {
+              R = R || {};
+              const o = {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej), can:n(R.can), done:n(R.done), order:n(R.order), lp:n(R.lp), dp:n(R.dp), np:n(R.np)};
+              const ph = String(R.ph||'').replace(/\D/g,'').slice(0,11);
+              let m = ph.length >= 10 ? _cpDrv.filter(d => d.ph === ph) : [];
+              if (m.length !== 1 && o.n) m = _cpDrv.filter(d => d.n === o.n);
+              if (m.length === 1) { o.u = m[0].u; _cpLinked++; }
+              return o;
+            }).filter(o => o.n);
+            _cpF.riders = {stringValue:JSON.stringify({at:_cpNow, list:_cpList})};
+          }
+        }
+        const _cpMask = Object.keys(_cpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
+        const _cpW = await fetch(`${_cpBase}/delivery_sessions/${_cpDid}_cplive?${_cpMask}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_cpF})});
+        if (!_cpW.ok) return _cpErr(500,'save failed '+_cpW.status);
+        return new Response(JSON.stringify({ok:true,at:_cpNow,linked:_cpLinked}),{headers:_cpH});
+      } catch(e) { return _cpErr(500, e.message); }
+    }
+
+    // 기사 앱: 이츠 실시간 현황 (대리점 또는 소속 기사). 기사에게는 본인(drivers.uid 연결) 줄만
+    if (path === '/api/cp-live' && method === 'GET') {
+      const _clH = {'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Cache-Control':'no-store'};
+      try {
+        const _clDid = String(url.searchParams.get('dealerId')||'');
+        if (!_clDid || /[\/?#]/.test(_clDid) || _clDid.length > 80) return new Response(JSON.stringify({ok:false,error:'dealerId 필요'}),{status:400,headers:_clH});
+        const _clU = await verifyFirebaseToken(request, env);
+        if (!_clU) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_clH});
+        const _clUid = _clU.uid || _clU.localId || '';
+        const _clTok = await getAccessToken(env);
+        const _clBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
+        let _clOk = !!(await requireDealerOf(request, env, _clDid));
+        if (!_clOk && _clUid) {
+          const _clQ = await fetch(`${_clBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_clTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_clUid}}},limit:5}})});
+          const _clRows = (await _clQ.json().catch(()=>[])) || [];
+          _clOk = (Array.isArray(_clRows)?_clRows:[]).some(r => (r.document?.fields?.dealerId?.stringValue||'') === _clDid);
+        }
+        if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
+        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders`,{headers:{'Authorization':`Bearer ${_clTok}`}});
+        if (!_clRes.ok) return new Response(JSON.stringify({ok:true,data:null,mine:[]}),{headers:_clH});
+        const _clF = (await _clRes.json()).fields || {};
+        let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
+        let _clR = {}; try { _clR = JSON.parse(_clF.riders?.stringValue||'{}') || {}; } catch(e) { _clR = {}; }
+        const _clMine = _clUid ? (_clR.list||[]).filter(o => o.u === _clUid).map(o => ({h:o.h, n:o.n, rej:o.rej, can:o.can, done:o.done, order:o.order, lp:o.lp, dp:o.dp, np:o.np})) : [];
+        return new Response(JSON.stringify({ok:true,data:_clV,at:_clF.autoAt?.stringValue||'',mine:_clMine}),{headers:_clH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
+    }
+
     if (path === '/api/delivery-driver-stats') {
       const _dsH ={'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization'};
       if (method === 'OPTIONS') return new Response(null,{status:204,headers:_dsH});

@@ -13599,17 +13599,19 @@ function pageDeliverySettle(){
   window._cpMonthOpts=monthOpts;
   // 쿠팡이츠 정산 화면 = 배민 정산 화면과 같은 틀 (사용자 2026-11-26 "이츠 정산화면도 배민처럼 바꿔, 기존 거 말고")
   //  메뉴: 정산 / 정산서 / 단가·이벤트 설정. 계산·저장은 기존 쿠팡이츠 정산법(_dwEatsCalcDriver, delivery_sessions/{did}_coupang_{월}) 그대로
-  if(['settle','stmt','setup'].indexOf(window._cpSec)<0)window._cpSec='settle';
+  if(['settle','live','stmt','setup'].indexOf(window._cpSec)<0)window._cpSec='settle';
   c.innerHTML=_bsStyle()+'<div class="bs" id="bs-root" data-sec="'+window._cpSec+'">'
     +'<div class="bs-tabs"><button type="button" onclick="window._dwPlatTab=\'baemin\';pageDeliverySettle()">배민 정산</button><button class="on" type="button">쿠팡이츠 정산</button></div>'
     +_cpSecNav()
     +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 쿠팡이츠 정산 엑셀</div><div class="bs-sub">쿠팡이츠 정산 엑셀(일자별 정산내역·종합 시트)을 올리면 날짜별로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌어요. 주('+_dwEatsWeekLabel()+')는 마지막 날이 속한 달로 정산해요.</div>'
       +'<label class="bs-btn" id="dw-upload-zone">엑셀 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls" hidden onchange="_dwDeliveryFileLoad(this.files[0]);this.value=\'\'"></label></div></div>'
     +'<div id="dw-cp-preview" data-s="settle"></div>'
+    +'<div id="cl-admin" data-s="live"></div>'
     +'<div id="dw-settle-results"><div class="bs-empty">불러오는 중…</div></div>'
   +'</div>';
 
   _dwDeliveryLoad(did, ym);
+  _clAdminInit(did);
   // 거점별 정산 (2026-12-07): 거점 목록 + 가입 기사(거점=camp)를 읽어 오면 화면을 다시 그림
   window._cpDrvs=window._cpDrvs||[];
   Promise.all([_dhLoad(did),_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._cpDrvs=a;}).catch(function(){})])
@@ -13648,7 +13650,7 @@ window._cpAccSave=function(did,ym,name,val){
 };
 window._cpHubPick=function(v){window._dlvHub=_dhPickVal(v);_cpRerender();};
 
-var _CP_SECS=[['settle','정산'],['stmt','정산서'],['setup','마진·이벤트 설정']];
+var _CP_SECS=[['settle','정산'],['live','실시간 현황'],['stmt','정산서'],['setup','마진·이벤트 설정']]; // 실시간 현황 = 쿠팡이츠 파트너 자동 수집 (2026-12-08)
 function _cpSecNav(){var cur=window._cpSec||'settle';return '<nav class="bs-sec" aria-label="쿠팡이츠 정산 메뉴">'+_CP_SECS.map(function(x){return '<button type="button" data-k="'+x[0]+'" class="'+(cur===x[0]?'on':'')+'" aria-current="'+(cur===x[0]?'page':'false')+'" onclick="_cpGoSec(\''+x[0]+'\')">'+x[1]+'</button>';}).join('')+'</nav>';}
 window._cpGoSec=function(k){window._cpSec=k;var r=document.getElementById('bs-root');if(r)r.setAttribute('data-sec',k);
   document.querySelectorAll('.bs-sec button').forEach(function(b){var on=b.getAttribute('data-k')===k;b.className=on?'on':'';b.setAttribute('aria-current',on?'page':'false');});
@@ -16214,7 +16216,7 @@ function pageDeliveryInput(){
   var period=_dwPeriodStr();
   if(window._dwDashInterval){clearInterval(window._dwDashInterval);window._dwDashInterval=null;}
   function _dwFetchStats(){
-    _blDrvFetch(did);
+    _blDrvFetch(did);_clDrvFetch(did);
     _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/delivery-driver-stats?uid='+encodeURIComponent(uid)+'&dealerId='+encodeURIComponent(did)+'&period='+encodeURIComponent(period),{headers:{'Authorization':'Bearer '+tok}});})
       .then(function(r){return r.json();})
       .then(function(res){
@@ -16320,7 +16322,6 @@ function _dwRenderDriverDash(s){
   // 기사 플랫폼(가입·기사 정보의 배민/쿠팡이츠/둘 다)에 맞는 내용만 (사용자 2026-12-07 '기사가입및정보시 이츠.배민또는둘다 해당되는 내용으로')
   var PL=_dwDrvPlat(s),showBm=PL!=='cpe',showCp=PL!=='bm';
   function buildUI(tab){
-    if(tab==='live'&&!showBm)tab='main'; // 실시간 현황은 배민 운영현황이라 이츠만 하는 기사에겐 없음
     // ── 헤더 (보라색)
     var html='<div style="background:#5b4ff5;border-radius:0 0 24px 24px;padding:16px 16px 20px;color:#fff;margin:-8px -8px 16px">'
       +'<div style="font-size:17px;font-weight:900;margin-bottom:3px">'+esc(s.companyName||(_CU&&_CU.name)||'기사')+'</div>'
@@ -16329,7 +16330,7 @@ function _dwRenderDriverDash(s){
 
     // ── 탭 네비
     html+='<div style="display:flex;border-bottom:2px solid var(--border);margin-bottom:16px">';
-    [{k:'main',l:'메인'},{k:'live',l:'실시간 현황'},{k:'delivery',l:'배달정보'},{k:'settle',l:'정산내역'}].filter(function(t){return t.k!=='live'||showBm;}).forEach(function(t){
+    [{k:'main',l:'메인'},{k:'live',l:'실시간 현황'},{k:'delivery',l:'배달정보'},{k:'settle',l:'정산내역'}].forEach(function(t){
       var a=tab===t.k;
       html+='<div onclick="window._dwRenderTab(\''+t.k+'\')" style="flex:1;text-align:center;padding:8px 0;font-size:13px;font-weight:'+(a?800:500)+';color:'+(a?'#5b4ff5':'var(--text3)')+';border-bottom:'+(a?'2px solid #5b4ff5':'2px solid transparent')+';margin-bottom:-2px;cursor:pointer">'+t.l+'</div>';
     });
@@ -16338,7 +16339,10 @@ function _dwRenderDriverDash(s){
     if(tab==='live'){
       window._blDrvStats=s; // 응원 메시지(초과수당·이벤트)가 이번 주 정산 기준(bmDays.settle)을 읽음
       // 배민 실시간 운영현황 — 메뉴 따로 (사용자 2026-11-24). 대리점이 캡처를 올리고 고친 값만 보임
-      html+='<div id="dw-bl">'+_blDrvInner()+'</div>';
+      // 쿠팡이츠 실시간 현황 (2026-12-08): 이츠 기사는 이츠 화면, 둘 다 하는 기사는 배민/쿠팡이츠 버튼
+      var LP=!showBm?'cp':!showCp?'bm':(window._dwLiveP==='cp'?'cp':'bm');
+      if(showBm&&showCp)html+='<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+[['bm','배민'],['cp','쿠팡이츠']].map(function(x){var on=LP===x[0];return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._dwLiveP=\''+x[0]+'\';window._dwRenderTab(\'live\')" style="flex:1;min-height:44px;border-radius:10px;border:1px solid '+(on?'#5b4ff5':'var(--border)')+';background:'+(on?'#5b4ff5':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+x[1]+'</button>';}).join('')+'</div>';
+      html+=LP==='cp'?'<div id="dw-cl">'+_clDrvInner()+'</div>':'<div id="dw-bl">'+_blDrvInner()+'</div>';
     } else if(tab==='main'&&!showBm){
       html+=_cpDriverWeekCard(s.cpDays)||_dwPlatEmpty('쿠팡이츠'); // 쿠팡이츠만 하는 기사 (2026-12-06)
     } else if(tab==='main'){
@@ -18523,6 +18527,154 @@ function _blDrvFetch(did){
       window._blDrvSites=_blSitesOf(res.sites);window._blDrvMine=Array.isArray(res.mine)?res.mine:[];
       var el=document.getElementById('dw-bl');if(el)el.innerHTML=_blDrvInner();
     }).catch(function(){});
+}
+
+// ── 쿠팡이츠 실시간 현황 (2026-12-08, 사용자 '이츠진행하자' + 파트너 peak-dashboard 캡처) ──
+// PC 수집 도구(이츠수집시험.bat → /api/cp-live-push)가 delivery_sessions/{did}_cplive 에 vals(오늘 실적·피크타임 5칸·주간·협력사별)와 riders(라이더 현황)를 넣음
+// 연결 키는 배민과 같은 키 하나({did}_bmlive.pushKeyHash). 기사에게는 협력사 전체 수치 + 본인 줄만(서버 /api/cp-live 가 걸러 줌)
+function _clF(x,d){if(x==null||x===''||isNaN(+x))return '-';x=+x;return d||x%1?String(Math.round(x*10)/10):Math.round(x).toLocaleString();}
+function _clAcc(r){return r&&r.done!=null&&r.rej!=null&&(+r.done+(+r.rej))>0?Math.round(r.done/(+r.done+(+r.rej))*1000)/10:(r&&r.done?100:null);}
+function _clCss(){return _blBotCss()+'<style>.cl-pk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}@media(max-width:700px){.cl-pk{grid-template-columns:repeat(2,minmax(0,1fr))}}'
+  +'.cl-pc{background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:6px;min-width:0}.cl-pc.on{border-color:#08101f;box-shadow:0 0 0 1px #08101f}'
+  +'.cl-pc .t{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:13px;font-weight:700}.cl-pc .p{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}.cl-pc .r{display:flex;justify-content:space-between;font-size:12px;color:var(--text3)}.cl-pc .r b{color:var(--text);font-variant-numeric:tabular-nums}'
+  +'.cl-bar{height:6px;border-radius:999px;background:var(--bg2);overflow:hidden}.cl-bar>i{display:block;height:100%;border-radius:999px;background:#c9a84c;transform-origin:left;animation:blbGrow .9s cubic-bezier(.2,.8,.2,1) both}'
+  +'.cl-bg{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--bg2);color:var(--text3);white-space:nowrap}.cl-bg.on{background:#08101f;color:#e9cf8c}'
+  +'.cl-wk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}@media(max-width:700px){.cl-wk{grid-template-columns:repeat(2,minmax(0,1fr))}}.cl-wk>div{background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 12px;display:grid;gap:2px;min-width:0}.cl-wk span{font-size:12px;color:var(--text3)}.cl-wk b{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}'
+  +'.cl-t{width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}.cl-t th,.cl-t td{padding:8px 6px;border-bottom:1px solid var(--border);white-space:nowrap}.cl-t th{font-size:12px;color:var(--text3);font-weight:600}'
+  +'.cl-pill{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}.cl-pill.on{border-color:#08101f;background:#08101f;color:#fff}'
+  +'.cl-h{font-size:14px;font-weight:800;margin:4px 0 0}</style>';}
+// 오늘의 실적 (어두운 카드, 배민 거점 카드와 같은 모션)
+function _clTodayHtml(v,at){
+  var T=(v&&v.today)||{},cu=function(x){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>';};
+  var C=2*Math.PI*44,p=T.pct==null?0:Math.max(0,Math.min(100,+T.pct)),off=C*(1-p/100),col=(+T.pct||0)>=100?'#c9a84c':'#3ddc97';
+  var stat=function(l,x,c){return '<div style="display:grid;gap:2px"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;'+(c||'')+'">'+x+'</b></div>';};
+  var sm=function(l,x){return '<span style="white-space:nowrap">'+l+' <b style="color:#fff">'+x+'</b></span>';};
+  setTimeout(_blBotAnim,30);
+  return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;font-family:Pretendard,-apple-system,sans-serif">'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px">쿠팡이츠 오늘의 실적<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div>'
+    +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(v&&v.range?esc(v.range):'오늘')+(at?' · '+_blHm(at)+' 수집':'')+'</div></div>'
+    +(T.st?'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,.1);color:rgba(255,255,255,.8)">'+esc(T.st)+'</span>':'')+'</div>'
+    +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'
+    +'<div style="position:relative;width:104px;height:104px;flex:none"><svg viewBox="0 0 100 100" width="104" height="104" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/><circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
+    +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:22px;font-weight:800;color:'+col+'">'+(T.pct==null?'-':cu(T.pct)+'<i style="font-style:normal;font-size:13px">%</i>')+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">하루 달성</span></div></div>'
+    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+stat('배정',cu(T.asg))+stat('처리',cu(T.proc))+stat('잔여',cu(T.left),T.left?'color:#fbbf77':'')+'</div></div>'
+    +'<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:rgba(255,255,255,.65)">'+sm('거절',_clF(T.rejN)+(T.rejP!=null?' ('+_clF(T.rejP)+'%)':''))+sm('수락 전 취소',_clF(T.canB))+sm('수락 후 취소',_clF(T.canA))+'</div></div>';
+}
+// 피크타임 5칸: 목표/완료·남은 건수·달성률 막대. 진행중 칸 강조, 끝났는데 남은 건 빨강
+function _clPeaksHtml(v){
+  var P=(v&&v.peaks)||[];if(!P.length)return '';
+  return '<div class="cl-h">피크타임별 현황</div><div class="cl-pk">'+P.map(function(p){
+    var on=/진행/.test(p.st||''),left=p.left!=null?p.left:(p.tg!=null&&p.done!=null?Math.max(0,p.tg-p.done):null),bad=/종료|미달/.test(p.st||'')&&left>0;
+    var pct=p.pct!=null?+p.pct:(p.tg?Math.round((p.done||0)/p.tg*1000)/10:null),w=Math.max(0,Math.min(100,pct||0));
+    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
+      +'<div class="p" style="color:'+(pct>=100?'#a07d22':bad?'var(--red,#dc2626)':'var(--text)')+'">'+(pct==null?'-':_clF(pct)+'%')+'</div><div class="cl-bar"><i style="width:'+w+'%"></i></div>'
+      +'<div class="r"><span>목표 / 완료</span><b>'+_clF(p.tg)+' / '+_clF(p.done)+'</b></div><div class="r"><span>남은 건수</span><b style="'+(bad?'color:var(--red,#dc2626)':'')+'">'+_clF(left)+'</b></div></div>';}).join('')+'</div>';
+}
+function _clWeekHtml(v){
+  var W=(v&&v.week)||{};if(W.pct==null&&W.allT==null)return '';
+  var ab=function(a,t){return t==null?'-':_clF(t)+'개 중 <i style="font-style:normal;color:'+(a?'#15803d':'var(--red,#dc2626)')+'">'+_clF(a)+'</i>개';};
+  return '<div class="cl-h">주간 실적'+(W.range?' <span style="font-weight:400;color:var(--text3);font-size:12px">'+esc(W.range)+'</span>':'')+'</div><div class="cl-wk">'
+    +'<div><span>주간 달성률</span><b>'+(W.pct==null?'-':_clF(W.pct)+'%')+'</b></div><div><span>피크존 달성</span><b>'+ab(W.pkA,W.pkT)+'</b></div><div><span>논피크존 달성</span><b>'+ab(W.npA,W.npT)+'</b></div>'
+    +'<div><span>전체 타임존 달성</span><b>'+ab(W.allA,W.allT)+'</b></div><div><span>주간 거절률</span><b style="color:'+((+W.rejP||0)>0?'var(--red,#dc2626)':'var(--text)')+'">'+(W.rejP==null?'-':_clF(W.rejP)+'%')+'</b></div></div>';
+}
+// 협력사(거점)별 표. only = 보여 줄 협력사 이름들(기사=본인 거점)
+function _clHubsHtml(v,only){
+  var H=((v&&v.hubs)||[]).filter(function(h){return !only||!only.length||only.indexOf(h.n)>=0;});if(!H.length)return '';
+  return '<div class="cl-h">거점(협력사)별 지금</div><div style="overflow-x:auto"><table class="cl-t"><thead><tr><th style="text-align:left">거점</th><th>지금 시간대</th><th>목표</th><th>배정</th><th>완료</th><th>오늘 거절율</th><th>순서 미준수</th><th>라이더 (온라인/전체)</th></tr></thead><tbody>'
+    +H.map(function(h){return '<tr><td style="text-align:left;font-weight:700">'+esc(h.n)+'</td><td>'+(h.slot?esc(h.slot)+(h.slotSt?' <span class="cl-bg">'+esc(h.slotSt)+'</span>':''):'-')+'</td><td>'+_clF(h.tg)+'</td><td>'+_clF(h.asg)+'</td><td>'+_clF(h.done)+'</td><td>'+(h.rejP==null?'-':_clF(h.rejP)+'%')+'</td><td>'+_clF(h.order)+'</td><td>'+_clF(h.online)+' / '+_clF(h.tot)+'</td></tr>';}).join('')
+    +'</tbody></table></div>';
+}
+// 기사 본인 카드 (기사 앱 '내 현황'). 수락률 = 완료 ÷ (완료 + 거절/무시), 이츠 기준 90% (색 규칙 _accCol)
+function _clMineHtml(mine,at){
+  if(!Array.isArray(mine)||!mine.length)return '';
+  setTimeout(_blBotAnim,30);
+  var cu=function(x){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>';};
+  var stat=function(l,x,c){return '<div style="display:grid;gap:2px"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b style="font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;'+(c||'')+'">'+x+'</b></div>';};
+  return mine.map(function(r){var acc=_clAcc(r),C=2*Math.PI*44,off=C*(1-Math.max(0,Math.min(100,acc||0))/100),col=_accCol(acc,'cpe',true),nm=r.n||(window._CU&&_CU.name)||'';
+    var need=acc!=null&&acc<90&&r.rej?Math.max(0,Math.ceil(9*r.rej-r.done)):0;
+    var msg=acc==null?'오늘 첫 배달을 기다리고 있어요.':acc>=100?'거절 없이 달리는 중이에요. 오늘도 최고예요!':acc>=90?'수락률 90% 이상 유지 중이에요. 이대로만 가요!':'연속 '+need+'건 수락하면 90%로 올라가요.';
+    return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
+      +'<div><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px">'+(nm?esc(nm)+' 님':'내 현황')+'<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div>'
+      +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(r.h?esc(r.h)+' · ':'')+'쿠팡이츠 오늘 내 현황'+(at?' · '+_blHm(at):'')+'</div></div>'
+      +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'
+      +'<div style="position:relative;width:104px;height:104px;flex:none"><svg viewBox="0 0 100 100" width="104" height="104" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/><circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
+      +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:21px;font-weight:800;color:'+col+'">'+(acc==null?'-':cu(acc)+'<i style="font-style:normal;font-size:13px">%</i>')+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">수락률</span></div></div>'
+      +'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+stat('완료',cu(r.done))+stat('거절/무시',cu(r.rej),r.rej?'color:#ff6b6b':'')+stat('취소',cu(r.can))+stat('순서 미준수',cu(r.order),r.order?'color:#fbbf77':'')+'</div></div>'
+      +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-top:1px solid rgba(255,255,255,.12);padding-top:10px">'+stat('점심피크',cu(r.lp))+stat('저녁피크',cu(r.dp))+stat('논피크',cu(r.np))+'</div>'
+      +'<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:'+(acc!=null&&acc<90?'rgba(255,107,107,.15);color:#fca5a5':'rgba(61,220,151,.14);color:#86efac')+'">'+esc(msg)+'</div>'
+      +'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · 수락률 = 완료 ÷ (완료 + 거절/무시)</div></div>';}).join('');
+}
+
+// ── 대리점: 쿠팡이츠 정산 > 실시간 현황 메뉴 (#cl-admin)
+function _clAdminInit(did){
+  var el=document.getElementById('cl-admin');if(!el)return;
+  window._clA={did:did,doc:null,keyDoc:null,newKey:'',hub:'',pg:0};
+  el.innerHTML='<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-st">불러오는 중…</div></div>';
+  var q=function(type){return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==',type).get().then(function(qs){var d=null;qs.forEach(function(x){d=x.data();});return d;}).catch(function(){return null;});};
+  Promise.all([q('cp_live'),q('bm_live'),window._ddHubs?null:_dhLoad(did)]).then(function(r){window._clA.doc=r[0];window._clA.keyDoc=r[1];_clAdminRender();});
+}
+function _clAutoHtml(){
+  var A=window._clA,d=A.doc||{},k=A.keyDoc||{},h='<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:6px">'
+    +'<div style="font-weight:700;font-size:13px">자동 수집</div>'
+    +'<div class="bs-sub" style="margin:0">연결 키는 <b>배민과 같은 키 하나</b>를 써요. 한국 PC에서 <b>이츠로그인.bat</b>로 쿠팡이츠 파트너에 한 번 로그인한 뒤 <b>이츠수집시험.bat</b>를 실행하면 들어와요. 컴퓨터를 꺼 둬도 도는 30분 자동 수집은 배민과 같이 공유기 방식으로 붙일 예정이에요.</div>';
+  if(d.needLogin)h+='<div style="background:rgba(220,38,38,.1);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.5">쿠팡이츠 로그인이 풀렸어요'+(d.needLoginAt?' ('+_blHm(d.needLoginAt)+')':'')+'.<br><span style="font-weight:400">PC에서 <b>이츠로그인.bat</b>를 다시 실행해 주세요.</span></div>';
+  if(d.autoAt)h+='<div class="bs-sub" style="margin:0">마지막 수집: <b>'+_blHm(d.autoAt)+'</b></div>';
+  else h+='<div class="bs-sub" style="margin:0">'+(k.pushKeyHash?'연결 키는 배민 쪽에서 이미 만들어져 있어요. 이츠 수집을 한 번 실행하면 여기에 마지막 수집 시각이 떠요.':'아직 연결 키가 없어요. 아래 버튼으로 만들어 PC 로그인 도구에 붙여넣어 주세요 (배민 수집에도 같이 쓰여요).')+'</div>';
+  if(A.newKey)h+='<div style="display:flex;gap:6px"><input readonly value="'+esc(A.newKey)+'" onclick="this.select()" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;padding:0 8px;font-size:12px;background:var(--bg);color:var(--text)">'
+    +'<button class="bs-btn" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(window._clA.newKey).then(function(){toast(\'복사했어요\');})">복사</button></div><div class="bs-sub" style="margin:0;color:#92400e">이 키는 지금 한 번만 보여요. 남에게 보내지 마세요.</div>';
+  return h+'<div><button class="bs-btn ghost" type="button" onclick="_clMakeKey()">'+(k.pushKeyHash?'연결 키 다시 만들기':'자동 수집 연결 키 만들기')+'</button></div></div>';
+}
+window._clMakeKey=function(){
+  var A=window._clA;if(!A)return;
+  if(A.keyDoc&&A.keyDoc.pushKeyHash&&!confirm('새 키를 만들면 지금 쓰는 키(배민·쿠팡이츠 수집 모두)는 더 이상 안 돼요. PC 도구에 새 키를 다시 넣어야 해요. 계속할까요?'))return;
+  var b=new Uint8Array(24);crypto.getRandomValues(b);var sec=Array.prototype.map.call(b,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');
+  crypto.subtle.digest('SHA-256',new TextEncoder().encode(sec)).then(function(buf){
+    var hash=Array.prototype.map.call(new Uint8Array(buf),function(x){return ('0'+x.toString(16)).slice(-2);}).join(''),up={dealerId:A.did,type:'bm_live',pushKeyHash:hash,pushKeyAt:new Date().toISOString()};
+    return _db.collection('delivery_sessions').doc(A.did+'_bmlive').set(up,{merge:true}).then(function(){A.keyDoc=Object.assign({},A.keyDoc||{},up);A.newKey=A.did+'.'+sec;_clAdminRender();toast('연결 키를 만들었어요');});
+  }).catch(function(e){toast('키 만들기 실패: '+(e&&e.message||''));});
+};
+window._clHub=function(n){var A=window._clA;if(!A)return;A.hub=n;A.pg=0;_clAdminRender();};
+window._clPg=function(p){var A=window._clA;if(!A)return;A.pg=Math.max(0,p|0);_clAdminRender();};
+function _clRidersAdminHtml(R,hub){
+  var A=window._clA,L=((R&&R.list)||[]).filter(function(o){return !hub||o.h===hub;});if(!L.length)return '<div class="bs-st">'+(R?'이 거점에 읽힌 라이더가 없어요.':'아직 라이더 현황이 안 들어왔어요.')+'</div>';
+  L=L.slice().sort(function(a,b){return (+b.done||0)-(+a.done||0);});
+  var per=10,pages=Math.max(1,Math.ceil(L.length/per));if(A.pg>=pages)A.pg=pages-1;var linked=L.filter(function(o){return o.u;}).length;
+  var rows=L.slice(A.pg*per,A.pg*per+per).map(function(o){var acc=_clAcc(o);return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+'</td><td>'+esc(o.h||'-')+'</td><td>'+_clF(o.done)+'</td><td style="'+(o.rej?'color:var(--red,#dc2626);font-weight:700':'')+'">'+_clF(o.rej)+'</td><td>'+_clF(o.can)+'</td><td>'+_clF(o.order)+'</td><td style="font-weight:700;color:'+_accCol(acc,'cpe')+'">'+(acc==null?'-':_clF(acc)+'%')+'</td><td>'+_clF(o.lp)+'</td><td>'+_clF(o.dp)+'</td><td>'+_clF(o.np)+'</td><td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
+  var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(A.pg?'':'disabled')+' onclick="_clPg('+(A.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(A.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(A.pg<pages-1?'':'disabled')+' onclick="_clPg('+(A.pg+1)+')">다음</button></div>':'';
+  return '<div style="font-size:12px;color:var(--text3)">'+(R.at?_blHm(R.at)+' 기준 · ':'')+L.length+'명 · DONWAY 기사 연결 '+linked+'명'+(linked<L.length?' (미연결은 기사 정보의 휴대폰번호나 같은 이름으로 연결돼요)':'')+'</div>'
+    +'<div style="overflow-x:auto"><table class="cl-t"><thead><tr><th style="text-align:left">이름</th><th>거점</th><th>완료</th><th>거절/무시</th><th>취소</th><th>순서 미준수</th><th>수락률</th><th>점심피크</th><th>저녁피크</th><th>논피크</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
+}
+function _clAdminRender(){
+  var el=document.getElementById('cl-admin'),A=window._clA;if(!el||!A)return;var d=A.doc||{},v=null,R=null;
+  try{v=JSON.parse(d.vals||'null');}catch(e){}try{R=JSON.parse(d.riders||'null');}catch(e){}
+  var names=[];((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){if(o.h&&names.indexOf(o.h)<0)names.push(o.h);});
+  if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
+  var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>'+_clAutoHtml();
+  if(!v){el.innerHTML=h+'<div class="bs-empty">아직 들어온 쿠팡이츠 실시간 현황이 없어요.</div></div>';return;}
+  var pills=names.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+['',].concat(names).map(function(n){return '<button type="button" class="cl-pill'+(A.hub===n?' on':'')+'" onclick="_clHub(\''+esc(n).replace(/\\/g,'').replace(/'/g,'')+'\')">'+(n?esc(n):'전체')+'</button>';}).join('')+'</div>':'';
+  h+=_clTodayHtml(v,d.autoAt)+'<div class="bs-sub" style="margin-top:-4px">오늘 실적·피크타임·주간 실적은 쿠팡이츠 화면 그대로(협력사 전체)예요.</div>'+_clPeaksHtml(v)+pills+_clHubsHtml(v,A.hub?[A.hub]:null)+_clWeekHtml(v)
+    +'<div class="cl-h">라이더별 오늘 현황 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'+_clRidersAdminHtml(R,A.hub)+'</div>';
+  el.innerHTML=h;
+}
+
+// ── 기사 앱: 실시간 현황 탭의 쿠팡이츠 화면 (#dw-cl). 1분에 한 번만 새로 받음
+function _clDrvFetch(did){
+  if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._clDrvAt&&now-window._clDrvAt<60000)return;window._clDrvAt=now;
+  _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/cp-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
+    .then(function(r){return r.json();}).then(function(res){
+      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[]};
+      var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
+    }).catch(function(){});
+}
+window._clDrvTab=function(t){window._clDrvT=t;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
+function _clDrvInner(){
+  var D=window._clD||{},v=D.v,mine=D.mine||[];
+  if(!v&&!mine.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
+  var my=mine.map(function(m){return m.h;}).filter(Boolean);
+  var all=v?'<div style="display:grid;gap:12px">'+_clTodayHtml(v,D.at)+_clPeaksHtml(v)+_clHubsHtml(v,my)+_clWeekHtml(v)+'</div>':'';
+  var T=window._clDrvT==='me'&&mine.length?'me':(window._clDrvT==='all'||!mine.length?'all':'me');
+  var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_clDrvTab(\''+k+'\')" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
+  return _clCss()+(mine.length&&all?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('me','내 현황')+tb('all','전체 현황')+'</div>':'')+(T==='me'?_clMineHtml(mine,D.at):all);
 }
 
 // ── 기사 화면 카드: 본인 정산서 + 응원 메시지 (bmDays.settle)

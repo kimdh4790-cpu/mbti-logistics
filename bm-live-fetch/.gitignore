@@ -8,3 +8,8 @@ node_modules/
 bm-session.json
 last-*.json
 rider-cache.json
+# 쿠팡이츠 로그인 상태·기사 이름이 든 화면 기록 (2026-12-08)
+cp-state.json
+cp-session.json
+cp-config.json
+last-cp-*
