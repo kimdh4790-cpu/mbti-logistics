@@ -14797,7 +14797,7 @@ function _dwEvCardHtml(r,c){
   var W=function(n){return Math.round(+n||0).toLocaleString();},man=(window._dwEvManual||{})[r.name]||{};
   var h=(r.evItems||[]).map(function(x){
     var head=esc(x.name)+(x.week?' <span style="color:var(--text3);font-weight:400">'+esc(x.week.slice(5))+'~'+esc((x.weekEnd||'').slice(5))+'</span>':'');
-    var badge=x.ok?'<span style="color:#059669;font-weight:800">달성 +'+W(x.amt)+'</span>':'<span style="color:var(--text3);font-weight:700">'+(x.ex?'제외':'미달')+'</span>';
+    var badge=x.ok?'<span style="color:#059669;font-weight:800">달성 +'+W(x.amt)+'</span>':'<span style="color:var(--text3);font-weight:700">미달</span>';
     var inp=x.type==='manual'?'<div style="display:flex;align-items:center;gap:6px;margin-top:4px"><span style="font-size:11px;color:var(--text3)">달성 횟수</span><input type="number" min="0" data-evm="1" data-name="'+esc(r.name)+'" data-ev="'+esc(x.id)+'" value="'+(+man[x.id]||0)+'" style="width:64px;min-height:36px;padding:2px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:13px;text-align:center"><span style="font-size:11px;color:var(--text3)">× '+W(x.unit)+'원</span></div>':'';
     return '<div style="padding:5px 0;border-top:1px dashed var(--border)"><div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:700"><span>'+head+'</span>'+badge+'</div>'
       +'<div style="font-size:10px;color:var(--text3)">'+esc(x.note||'')+(x.hint?' · <span style="color:#1d4ed8;font-weight:700">'+esc(x.hint)+'</span>':'')+'</div>'+inp+'</div>';
@@ -16676,7 +16676,7 @@ function _dwCpeDriverCard(c){
     +(c.next?'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:8px;background:rgba(37,99,235,.1);color:#1d4ed8">마지막 주 '+W(c.next.left)+'건 더 타면 '+(c.mode==='margin'?'그 건부터 건당 '+W(c.next.rate)+'원 추가예요':(c.mode==='flat'?'그 주 전체가 건당 ':'그 뒤 배달은 건당 ')+W(c.next.rate)+'원이에요')+'</div>':'')
     +(wk?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">주별 정산 ('+(c.mode==='margin'?'주 '+W(c.overMin+1)+'건째부터 건당 '+W(c.overAmt)+'원 추가':c.mode==='flat'?'도달 단가 전체 적용':'주 단위 누진 단가')+')</div>'+wk:'')
     +((c.evs||[]).length?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">이벤트</div>'+c.evs.map(function(x){
-        return '<div style="padding:6px 0;border-bottom:1px solid var(--border)">'+R(esc(x.name)+(x.week?' <span style="color:var(--text3)">'+esc(x.week.slice(5).replace('-','.'))+'~</span>':''),x.ok?'<b style="color:#059669">+'+W(x.amt)+'원</b>':'<span style="color:var(--text3)">'+(x.ex?'제외':'미달')+'</span>')
+        return '<div style="padding:6px 0;border-bottom:1px solid var(--border)">'+R(esc(x.name)+(x.week?' <span style="color:var(--text3)">'+esc(x.week.slice(5).replace('-','.'))+'~</span>':''),x.ok?'<b style="color:#059669">+'+W(x.amt)+'원</b>':'<span style="color:var(--text3)">미달</span>')
           +'<div style="font-size:11px;color:var(--text3)">'+esc(x.note)+(x.hint?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</div></div>';
       }).join(''):'')
     +'<div style="margin-top:8px">'
@@ -17597,7 +17597,7 @@ function _bsEvCard(list,c){
     var by={};(r.evItems||[]).forEach(function(x){by[x.id]=x;});
     return '<tr><td class="nm">'+esc(r.name)+'</td>'+c.events.map(function(e,i){
       var x=by[e.id||('ev'+i)];if(!x)return '<td>'+(e.type==='ref'?'<span class="bs-sub">이번 주 적용 없음</span>'+_dwEvRefInp(e,e.id||('ev'+i),r.key,r.name):'-')+'</td>';
-      var cell=x.ok?'<b style="color:#15803d">+'+_bsW(x.amt)+'</b>':'<span class="bs-badge na">'+(x.ex?'제외':'미달')+'</span>';
+      var cell=x.ok?'<b style="color:#15803d">+'+_bsW(x.amt)+'</b>':'<span class="bs-badge na">미달</span>';
       var sub='<div style="font-size:10px;color:var(--text3);font-weight:400">'+esc(x.note||'')+(x.hint?'<br><span style="color:#1d4ed8">'+esc(x.hint)+'</span>':'')+'</div>';
       var inp=x.type==='ref'?_dwEvRefInp(e,x.id,r.key,r.name):x.type==='manual'?'<div style="margin-top:4px"><input type="number" min="0" inputmode="numeric" data-bsevm="'+esc(r.key)+'" data-ev="'+esc(x.id)+'" value="'+(+(((doc.evManual||{})[r.key]||{})[x.id])||0)+'" aria-label="'+esc(r.name)+' '+esc(x.name)+' 달성 횟수" style="width:64px"> 회</div>':'';
       return '<td>'+cell+sub+inp+'</td>';}).join('')+'<td class="gold">+'+_bsW(r.ev||0)+'</td></tr>';
@@ -17881,7 +17881,7 @@ function _bsMissionLabel(t){
 function _bsEvRows(r,R,forDriver){
   var it=r.evItems||[];if(!it.length)return '';
   return R('<b>이벤트</b>','<b style="color:#15803d">+'+_bsW(r.ev||0)+'원</b>')
-    +it.map(function(x){return R('<span class="bs-sub">'+esc(x.name)+' · '+esc(x.note||'')+(x.hint?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</span>',x.ok?'<span class="bs-sub" style="color:#15803d">+'+_bsW(x.amt)+'원</span>':'<span class="bs-sub">'+(x.ex?'제외':'미달')+'</span>','s');}).join('');
+    +it.map(function(x){return R('<span class="bs-sub">'+esc(x.name)+' · '+esc(x.note||'')+(x.hint?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</span>',x.ok?'<span class="bs-sub" style="color:#15803d">+'+_bsW(x.amt)+'원</span>':'<span class="bs-sub">미달</span>','s');}).join('');
 }
 function _bsMissionRows(r,R){
   if(!r.mission)return '';
