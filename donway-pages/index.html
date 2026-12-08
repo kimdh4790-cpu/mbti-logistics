@@ -14519,11 +14519,14 @@ function _dwEatsEvents(weeks,cfg,manual,rider){
       items.push(it);
     });
   });
-  // '건수 초과 건당 추가'가 여러 개면 합산하지 않고 주마다 금액이 가장 큰 한 가지만 적용 (사용자 2026-12-07)
+  // '건수 초과 건당 추가'가 여러 개면 그 주 건수가 도달한 가장 높은 기준(시작 건수가 가장 큰 것) 하나만 적용 (사용자 2026-12-08
+  //   '금액 큰 게 아니고 해당하는 건수에 맞게만', '301건부터 321건 1000원만 계산'). 2026-12-07 '금액 큰 한 가지만' 규칙 대체
+  var perTop={};
+  items.forEach(function(x){if(x.type==='per'&&x.cnt>0&&(!perTop[x.week]||x.from>perTop[x.week].from))perTop[x.week]=x;});
+  items.forEach(function(x){var t=perTop[x.week];if(x.type==='per'&&x.cnt>0&&t&&t!==x){x.ok=false;x.ex=true;x.amt=0;x.note+=' · '+t.from.toLocaleString()+'건 이상이라 '+t.from.toLocaleString()+'건부터 기준만 적용';x.hint='';}});
   // '요일별 건수'도 같은 주에 여러 개 달성하면 가장 큰 한 가지만 (전단 '토·일 2만 / 금·토·일 3만'은 단계로 해석, 2026-12-08)
-  [['per','더 높은 초과 수당 적용으로 제외'],['dow','더 높은 요일 보너스 적용으로 제외']].forEach(function(g){
+  [['dow','더 높은 요일 보너스 적용으로 제외']].forEach(function(g){
     var best={};
-    // 금액이 같으면 건당 단가가 높은 쪽을 남김 (사용자 2026-12-08 '같은 400건인데 누구는 500원, 누구는 1000원' — 동률일 때 설정 순서로 갈리던 것)
     items.forEach(function(x){var b=best[x.week];if(x.type===g[0]&&x.ok&&(!b||x.amt>b.amt||(x.amt===b.amt&&(+x.unit||0)>(+b.unit||0))))best[x.week]=x;});
     items.forEach(function(x){if(x.type===g[0]&&x.ok&&best[x.week]!==x){x.ok=false;x.ex=true;x.amt=0;x.note+=' · '+g[1];x.hint='';}});
   });
@@ -18458,7 +18461,7 @@ function _payCheerLines(o){
   if(eAvg&&wd0&&avg0<eAvg)eNote+=' (일평균 '+eAvg+'건 이상이어야 지급, 지금 '+avg0+'건)';
   var per=[],evOut=[];
   ev.forEach(function(x){var nm="'"+(x.name||'이벤트')+"'";
-    if(x.type==='per'&&x.from!=null){var ov=N-x.from+1;per.push(ov>0?{on:1,amt:ov*x.unit,text:nm+' 적용 중: '+W(ov)+'건 × '+W(x.unit)+'원 = +'+W(ov*x.unit)+'원'+eNote}:{on:0,need:x.from-N,text:W(x.from-N)+'건 더 타면 '+nm+' 시작! 그 뒤로 건당 '+W(x.unit)+'원 추가'+eNote});return;}
+    if(x.type==='per'&&x.from!=null){var ov=N-x.from+1;per.push(ov>0?{on:1,from:x.from,amt:ov*x.unit,text:nm+' 적용 중: '+W(ov)+'건 × '+W(x.unit)+'원 = +'+W(ov*x.unit)+'원'+eNote}:{on:0,need:x.from-N,text:W(x.from-N)+'건 더 타면 '+nm+' 시작! 그 뒤로 건당 '+W(x.unit)+'원 추가'+eNote});return;}
     if(x.type==='week'&&x.min!=null){var wd=(+x.wd||0)+(o.wdAdd!=null?o.wdAdd:(o.add?1:0)),nN=Math.max(0,x.min-N),nD=Math.max(0,(+x.days||0)-wd),amt=x.unit!=null?x.unit:x.amt;
       if(!nN&&!nD)evOut.push({tone:eNote?'warn':'top',text:nm+' 달성! +'+W(amt)+'원'+eNote});
       else evOut.push({tone:'go',text:'앞으로 '+(nD?'출근 '+nD+'일'+(nN?' · ':''):'')+(nN?W(nN)+'건':'')+' 더 하면 '+nm+' 달성이에요 (+'+W(amt)+'원)'+eNote});return;}
@@ -18475,7 +18478,7 @@ function _payCheerLines(o){
     // 예전에 보낸 정산(조건값 없음): 엑셀 기준 결과 그대로
     if(x.ok)evOut.push({tone:'top',text:nm+' 달성! +'+W(x.amt)+'원'});else if(x.hint)evOut.push({tone:'go',text:nm+': '+x.hint});
   });
-  var act=per.filter(function(p){return p.on;}).sort(function(a,c){return c.amt-a.amt;})[0],nxt=per.filter(function(p){return !p.on;}).sort(function(a,c){return a.need-c.need;})[0];
+  var act=per.filter(function(p){return p.on;}).sort(function(a,c){return c.from-a.from;})[0],nxt=per.filter(function(p){return !p.on;}).sort(function(a,c){return a.need-c.need;})[0];
   if(act)evOut.unshift({tone:eNote?'warn':'top',text:act.text});else if(nxt)evOut.unshift({tone:'go',text:nxt.text});
   return out.concat(evOut).slice(0,3);
 }

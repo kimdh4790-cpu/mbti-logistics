@@ -48,18 +48,18 @@ test('미달이면 남은 출근일·건수 안내', () => {
   assert.match(w.hint, /출근 1일 · 20건 더 하면 50,000원/);
   assert.strictEqual(E.items.find(x => x.type === 'per').hint, '1건 더 타면 그 뒤로 건당 1,700원 추가');
 });
-test('초과 수당 두 개가 같은 금액이면 단가 높은 쪽 적용, 나머지는 제외 표시 (2026-12-08)', () => {
+test('건수 초과 건당 추가가 여러 개면 도달한 가장 높은 기준 하나만 (2026-12-08)', () => {
   const cfg = { events: [ { id: 'p5', type: 'per', name: '201건부터', from: 201, amt: 500 }, { id: 'p10', type: 'per', name: '301건부터', from: 301, amt: 1000 } ], evAcc: 0 };
   const w = n => [{ week: '2026-11-25', weekEnd: '2026-12-01', count: n, rej: 0, workDays: 6, acc: null, accLenient: true }];
-  const E400 = api._dwEatsEvents(w(400), cfg, {});
-  assert.strictEqual(E400.total, 100000);
-  const k400 = E400.items.find(x => x.ok), x400 = E400.items.find(x => !x.ok);
-  assert.strictEqual(k400.unit, 1000);
-  assert.strictEqual(x400.ex, true);
-  const E409 = api._dwEatsEvents(w(409), cfg, {});
-  assert.strictEqual(E409.total, 109000);
-  assert.strictEqual(E409.items.find(x => x.ok).unit, 1000);
-  const E250 = api._dwEatsEvents(w(250), cfg, {});
-  assert.strictEqual(E250.total, 25000);
-  assert.ok(!E250.items.find(x => !x.ok).ex); // 아직 못 미친 건 '미달'
+  const E = (n, c) => api._dwEatsEvents(w(n), c || cfg, {});
+  assert.strictEqual(E(321).total, 21 * 1000);   // 121×500=60,500이 더 커도 301건 기준만
+  assert.strictEqual(E(400).total, 100 * 1000);
+  assert.strictEqual(E(409).total, 109 * 1000);
+  assert.strictEqual(E(300).total, 100 * 500);
+  assert.strictEqual(E(250).total, 50 * 500);
+  assert.strictEqual(E(200).total, 0);
+  const x = E(321).items.find(i => i.unit === 500);
+  assert.strictEqual(x.ok, false); assert.strictEqual(x.ex, true);
+  assert.ok(E(250).items.find(i => i.unit === 1000).ex !== true); // 아직 못 미친 건 '미달'
+  assert.strictEqual(E(321, { events: cfg.events.slice().reverse(), evAcc: 0 }).total, 21000); // 목록 순서 무관
 });
