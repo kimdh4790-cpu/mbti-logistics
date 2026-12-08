@@ -6020,12 +6020,16 @@ if(window.location.hash==='#join'){
               window._trialActive=true;
               window._trialExpiry=trialExp;
               var dDiff=Math.ceil((new Date(trialExp)-new Date(_today))/(1000*60*60*24));
-              if(dDiff<=3){setTimeout(function(){_showTrialBanner(dDiff);},1000);}
+              if(dDiff<=7){setTimeout(function(){_showTrialBanner(dDiff,'trial',trialExp);},1000);}
             } else if((cd.plan==='trial'||cd.status==='trial')&&trialExp&&trialExp<_today){
               window._cachedHasPaid=false;
               window._trialActive=false;
               window._trialExpired=true;
               if(!isSuperAdmin()) setTimeout(function(){_showTrialExpiredPopup();},1500);
+            } else if(cd.plan==='paid'&&cd.paidUntil&&cd.paidUntil>=_today){
+              // 2026-12-08: 유료 이용 기간(달 말일) 7일 전부터 연장 안내
+              var pDiff=Math.ceil((new Date(cd.paidUntil)-new Date(_today))/(1000*60*60*24));
+              if(pDiff<=7){setTimeout(function(){_showTrialBanner(pDiff,'paid',cd.paidUntil);},1000);}
             } else if(cd.subscriptions&&cd.subscriptions.donway&&cd.subscriptions.donway.active){
               var subExp=cd.subscriptions.donway.expiry||'';
               if(!subExp||subExp>=_today){window._cachedHasPaid=true;}
@@ -6067,26 +6071,28 @@ if(window.location.hash==='#join'){
 
 // ★ 체험 만료 결제 유도 팝업
 
-function _showTrialBanner(dLeft){
+function _showTrialBanner(dLeft,kind,endDate){
+  // 2026-12-08: 만료(달 말일) 7일 전부터 상단 연장 안내 + 계좌이체 신청 버튼
   if(document.getElementById('trial-banner')) return;
+  var isPaid=kind==='paid';
   var banner=document.createElement('div');
   banner.id='trial-banner';
-  banner.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9998;background:linear-gradient(90deg,#ff4d6d,#7b2fff);color:#fff;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700';
-  var msg=dLeft<=0?'\uC624\uB298\uC774 \uBB34\uB8CC \uCCB4\uD5D8 \uB9C8\uC9C0\uB9C9 \uB0A0\uC785\uB2C8\uB2E4!':'\uBB34\uB8CC \uCCB4\uD5D8 D-'+dLeft+' · \uACC4\uC18D \uC774\uC6A9\uD558\uC2DC\uB824\uBA74 \uAD6C\uB3C5\uC774 \uD544\uC694\uD569\uB2C8\uB2E4';
-  var closeBtn=document.createElement('button');
-  closeBtn.textContent='\u00D7';
-  closeBtn.style.cssText='background:none;border:none;color:rgba(255,255,255,.7);font-size:20px;cursor:pointer;padding:0 4px;margin-left:8px';
-  closeBtn.addEventListener('click',function(){banner.remove();});
-  var link=document.createElement('a');
-  link.href='tel:051-711-3103';
-  link.textContent='\uD83D\uDCDE \uC0C1\uB2F4';
-  link.style.cssText='background:#fff;color:#7b2fff;padding:5px 12px;border-radius:20px;font-size:11px;text-decoration:none;font-weight:900';
-  var right=document.createElement('div');
-  right.style.cssText='display:flex;gap:8px;align-items:center';
-  right.appendChild(link);right.appendChild(closeBtn);
+  banner.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9998;background:#08101f;border-bottom:2px solid #c9a84c;color:#fff;padding:8px 12px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;font-family:Pretendard,sans-serif';
+  var name=isPaid?'구독':'무료 체험';
+  var when=dLeft<=0?'오늘 끝나요':(dLeft+'일 뒤'+(endDate?' ('+endDate.slice(5).replace('-','/')+')':'')+' 끝나요');
   var left=document.createElement('span');
-  left.textContent='\u23F0 '+msg;
-  banner.appendChild(left);banner.appendChild(right);
+  left.style.cssText='flex:1;line-height:1.4';
+  left.textContent=name+'이 '+when+'. 계속 쓰시려면 연장 신청해 주세요.';
+  var go=document.createElement('button');
+  go.textContent='연장 신청';
+  go.style.cssText='min-height:40px;padding:0 14px;background:#c9a84c;color:#08101f;border:none;border-radius:10px;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap';
+  go.addEventListener('click',function(){if(typeof _showSubModal==='function')_showSubModal();});
+  var closeBtn=document.createElement('button');
+  closeBtn.textContent='×';
+  closeBtn.setAttribute('aria-label','닫기');
+  closeBtn.style.cssText='min-width:40px;min-height:40px;background:none;border:none;color:rgba(255,255,255,.7);font-size:20px;cursor:pointer';
+  closeBtn.addEventListener('click',function(){banner.remove();});
+  banner.appendChild(left);banner.appendChild(go);banner.appendChild(closeBtn);
   document.body.prepend(banner);
 }
 
@@ -6904,7 +6910,8 @@ function doRegister(){
   var isOwner=OWNER_BIZ.includes(biz)||OWNER_EMAIL.includes(email);
   var plan=isOwner?'OWNER':'trial';
   var now=new Date();
-  var trialEnd=new Date(now.getTime()+30*24*60*60*1000);
+  // 2026-12-08: 달력 월 기준 — 가입한 달 말일까지 무료 (DW_TRIAL_EXTRA_MONTHS)
+  var trialEndStr=_dwMonthEnd(_dwKstToday(),DW_TRIAL_EXTRA_MONTHS);
   var companyCode=generateCompanyCode();
 
   err.textContent='계정 생성 중...';err.style.color='var(--text3)';err.style.display='block';
@@ -6963,7 +6970,7 @@ function doRegister(){
       industryType:settleIndustry,
       invIndustryType:invIndustry,
       trialStart:now.toISOString().slice(0,10),
-      trialEnd:isOwner?'9999-12-31':trialEnd.toISOString().slice(0,10),
+      trialEnd:isOwner?'9999-12-31':trialEndStr,
       trialUsed:true,
       status:'pending',
       role:'dealer',
@@ -34927,6 +34934,19 @@ function addRpCamp(cid){
 var DW_TIER_CAPS=[100,200,300,400,500,600,700,800,900,1000];
 var DW_TIERS_IND=DW_TIER_CAPS.map(function(c){return {cap:c,amt:c/100*80000,label:'~'+c+'명'};}).concat([{cap:9999,amt:0,label:'1000명+'}]);
 var DW_TIERS_GRP=DW_TIERS_IND;
+// ── 달력 월 기준 기간 (2026-12-08 사용자: 매달 1일~말일, 중간 가입도 똑같이) ──
+// 무료 체험 = 가입일 ~ (가입한 달 + DW_TRIAL_EXTRA_MONTHS)의 말일
+var DW_TRIAL_EXTRA_MONTHS=0; // 사용자 선택(2026-12-08): 가입한 달 말일까지 무료
+function _dwKstToday(){return new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);}
+function _dwMonthEnd(ymd,addMonths){var y=+ymd.slice(0,4),m=+ymd.slice(5,7)-1+(addMonths||0);return new Date(Date.UTC(y,m+1,0)).toISOString().slice(0,10);}
+function _dwNextDay(ymd){var d=new Date(ymd+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);}
+// 이번 입금으로 쓰게 될 기간 끝(말일): 남은 이용 기간(체험·유료) 다음 날이 속한 달의 말일
+function _dwPaidPeriodEnd(cd){
+  cd=cd||{};var today=_dwKstToday();
+  var cur=[cd.paidUntil||'',(cd.plan==='trial'?cd.trialEnd||'':'')].filter(function(x){return x&&x<'9999';}).sort().pop()||'';
+  var base=(cur&&cur>=today)?_dwNextDay(cur):today;
+  return _dwMonthEnd(base,0);
+}
 function _tierCap(hc){
   var tiers=DW_TIERS_IND;
   for(var i=0;i<tiers.length;i++){if(hc<=tiers[i].cap)return tiers[i].cap;}
@@ -34979,6 +34999,7 @@ function _showTransferGuide(planKey, amt, hc){
   var planNames={settle:'AI 정산',qr_payroll:'QR+급여 통합',qr:'QR 근태',payroll:'급여 관리',delivery:'배달대행 정산',universal:'범용 정산',inventory:'재고관리',kiosk:'키오스크·POS'};
   var pname=planNames[planKey]||planKey;
   var vat=Math.round(amt*0.1), total=amt+vat;
+  var _dwPeriodLabel=function(){try{var e=_dwPaidPeriodEnd(window._cachedCompanyDoc||{});return e.slice(0,8)+'01 ~ '+e;}catch(x){return '매달 1일 ~ 말일';}};
   var _e=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
   var co=(_CU&&_CU.companyName)||'';
   var old=document.getElementById('transfer-guide-modal');if(old)old.remove();
@@ -34992,6 +35013,7 @@ function _showTransferGuide(planKey, amt, hc){
     +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">월 요금</span><span>'+amt.toLocaleString()+'원</span></div>'
     +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">부가세 10%</span><span>'+vat.toLocaleString()+'원</span></div>'
     +'<div style="display:flex;justify-content:space-between;border-top:1px solid var(--border);margin-top:4px;padding-top:4px"><b>입금하실 금액</b><b style="color:var(--acc);font-size:15px">'+total.toLocaleString()+'원</b></div>'
+    +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">이용 기간</span><span>'+_dwPeriodLabel()+'</span></div>'
     +'</div>'
     +'<div style="background:var(--bg3);border-radius:12px;padding:14px;margin-bottom:12px;font-size:13px;line-height:1.9">'
     +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">은행</span><b>하나은행</b></div>'
@@ -35070,7 +35092,7 @@ function _showSubModal(){window._subPlanType=window._subGrp?'grp':'ind';
       var active=i===0;
       var lbl=n===9999?'1000명+':'~'+n+'명';var style='padding:7px 14px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;border:2px solid '+(active?'var(--brand)':'var(--border)')+';background:'+(active?'var(--brand)':'var(--bg)')+';color:'+(active?'#fff':'var(--text)');if(n===9999)style+=';font-size:11px';return '<button id="sub-tier-'+n+'" onclick="_selectTier('+n+')" style="'+style+'">'+lbl+'</button>';
     }).join('')
-    +'<div style="font-size:11px;color:var(--text3);margin-top:6px">💡 100명당 월 80,000원(VAT별도) · 한달 무료 체험 · 결제는 계좌이체만</div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-top:6px">💡 100명당 월 80,000원(VAT별도) · 가입한 달 말일까지 무료 · 매달 1일~말일 · 결제는 계좌이체만</div>'
     +'</div>'
     
     +'</div>'
@@ -40972,26 +40994,35 @@ function _approvePayment(reqId, dealerId, type){
   var fields=TYPE_FIELD[type]||{};
   if(!Object.keys(fields).length){toast('❌ 알 수 없는 유형: '+type);return;}
   if(!dealerId){toast('❌ dealerId 없음');return;}
-
-  var batch=_db.batch();
-  // 결제 요청 상태 승인
-  batch.update(_db.collection('payment_requests').doc(reqId),{
-    status:'approved',
-    approvedAt:firebase.firestore.FieldValue.serverTimestamp(),
-    approvedBy:_CU.email
-  });
-  // 회사 기능 활성화
-  batch.set(_db.collection('companies').doc(dealerId),
-    Object.assign(fields,{plan:'paid',updatedAt:firebase.firestore.FieldValue.serverTimestamp()}),
-    {merge:true}
-  );
-  batch.commit().then(function(){
-    toast('✅ 승인 완료! 기능이 즉시 활성화됐습니다');
+  // 2026-12-08: 승인 시 이용 기간을 달력 월(1일~말일)로 — 남은 기간 다음 날이 속한 달의 말일까지
+  _db.collection('companies').doc(dealerId).get().then(function(cs){
+    var cd=cs.exists?cs.data():{};
+    var until=_dwPaidPeriodEnd(cd);
+    var p=until.split('-');
+    var expTs=new Date(Date.UTC(+p[0],+p[1]-1,+p[2],14,59,59)); // 말일 23:59:59 KST
+    var batch=_db.batch();
+    batch.update(_db.collection('payment_requests').doc(reqId),{
+      status:'approved',
+      approvedAt:firebase.firestore.FieldValue.serverTimestamp(),
+      approvedBy:_CU.email,
+      paidUntil:until
+    });
+    batch.set(_db.collection('companies').doc(dealerId),
+      Object.assign(fields,{plan:'paid',paidUntil:until,updatedAt:firebase.firestore.FieldValue.serverTimestamp()}),
+      {merge:true}
+    );
+    batch.set(_db.collection('subscriptions').doc(dealerId),{
+      status:'active',plan:type,
+      expireDate:firebase.firestore.Timestamp.fromDate(expTs),
+      paidUntil:until,activatedAt:new Date().toISOString()
+    },{merge:true});
+    return batch.commit().then(function(){return until;});
+  }).then(function(until){
+    toast('✅ 승인 완료 · '+until+'까지 이용');
     var payTab=document.getElementById('admin-tab-1');
     if(payTab) _loadPaymentRequests(payTab);
   }).catch(function(e){toast('❌ '+e.message);});
 }
-
 function _rejectPayment(reqId){
   if(!_db||!isSuperAdmin()) return;
   _db.collection('payment_requests').doc(reqId).update({
