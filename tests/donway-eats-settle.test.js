@@ -149,7 +149,7 @@ test('확정 기준 예시: 주 6일 250건, 쿠팡 실지급 1,000,000원 + 친
   const days = [];
   for (let i = 0; i < 6; i++) days.push({date:'2026-11-'+(15+i), orders:i<5?42:40, rejected:0}); // 250건, 6일
   const c1 = Object.assign({}, cfg, {events: api._DW_EATS_EVENTS.map(e => e.type === 'ref' ? Object.assign({}, e, {pairs:[{by:'A', to:'B', d:'2026-11-16'}]}) : e)});
-  const r = api._dwEatsCalcDriver(days, 0, 250, c1, 1000000, {manual:{}, rider:'A'});
+  const r = api._dwEatsCalcDriver(days, 0, 250, c1, 1000000, {manual:{}, rider:'A', wkCnt:{B:{'2026-11-11':250,'2026-11-12':250,'2026-11-13':250,'2026-11-14':250,'2026-11-15':250,'2026-11-16':250,'2026-11-17':250,'2026-11-18':250}}});
   assert.strictEqual(r.margin, 90000);
   assert.strictEqual(r.over, 100*1700);
   assert.strictEqual(r.ev, 200000);

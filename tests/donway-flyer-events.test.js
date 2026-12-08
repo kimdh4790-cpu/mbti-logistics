@@ -73,12 +73,16 @@ test('회사 수입에서 이벤트·추가지급이 빠짐', () => {
   assert.strictEqual(r.company, r.vat + r.margin - r.over - r.ev + r.df);
   assert.strictEqual(r.gross, r.base + r.over + r.ev);
 });
-test('초대 등록(pairs): 초대한 기사·초대받은 기사 모두 각자 건수로 판정', () => {
+test('초대 등록(pairs): 그 주에 둘 다 200건 이상이어야 둘 다 지급, 한 명이라도 미달이면 둘 다 0', () => {
   const c = cfg({ evAvg: 0 });
   c.events.find(e => e.id === 'evinv200').pairs = [{ by: '초대자', to: '신규', d: '2026-12-05' }];
-  assert.strictEqual(got(run(mk([40, 40, 40, 40, 40, 0, 0]), c, { rider: '초대자' }), 'evinv200'), 100000);
-  assert.strictEqual(got(run(mk([40, 40, 40, 40, 40, 0, 0]), c, { rider: '신규' }), 'evinv200'), 100000);
-  assert.strictEqual(got(run(mk([30, 30, 30, 30, 30, 0, 0]), c, { rider: '신규' }), 'evinv200'), 0); // 150건: 신규는 미달
+  const W = (a, b) => ({ '초대자': { '2026-12-02': a }, '신규': { '2026-12-02': b } });
+  const g = (rider, mine, wk) => got(run(mk(mine), c, { rider, wkCnt: wk }), 'evinv200');
+  assert.strictEqual(g('초대자', [40, 40, 40, 40, 40, 0, 0], W(200, 210)), 100000);
+  assert.strictEqual(g('신규', [42, 42, 42, 42, 42, 0, 0], W(200, 210)), 100000);
+  assert.strictEqual(g('초대자', [40, 40, 40, 40, 40, 0, 0], W(200, 150)), 0); // 신규 미달 → 초대자도 0
+  assert.strictEqual(g('신규', [30, 30, 30, 30, 30, 0, 0], W(200, 150)), 0);
+  assert.strictEqual(g('초대자', [40, 40, 40, 40, 40, 0, 0], {}), 0); // 상대 자료 없음 → 미적용
   assert.strictEqual(run(mk([40, 40, 40, 40, 40, 0, 0]), c, { rider: '무관' }).evItems.filter(x => x.id === 'evinv200').length, 0);
 });
 test('예전 저장값(친구 초대 횟수 직접 입력)은 초대 등록 방식으로 읽음', () => {
