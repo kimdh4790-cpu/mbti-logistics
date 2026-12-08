@@ -7015,6 +7015,27 @@ service cloud.firestore {
             }
           } catch(_djQe) {}
         }
+        // 대리점이 직접 등록한 기사(joinType:'admin', 로그인 계정 없음 또는 같은 로그인 계정)가 같은 연락처로 가입하면 새 문서 대신 그 문서에 합침 (2026-12-08)
+        const _djPh = (phone||'').replace(/[^0-9]/g,'');
+        if (_djPlat && _djPh.length >= 10) {
+          try {
+            const _djPQ = await fetch(`${_djFsBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_djToken}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:companyId}}},{fieldFilter:{field:{fieldPath:'phone'},op:'EQUAL',value:{stringValue:_djPh}}}]}},limit:5}})});
+            const _djPr = _djPQ.ok ? await _djPQ.json() : [];
+            const _djAd = (Array.isArray(_djPr)?_djPr:[]).find(x=>x.document && x.document.fields?.joinType?.stringValue==='admin' && (!x.document.fields?.uid?.stringValue || (uid && x.document.fields.uid.stringValue===uid)));
+            if (_djAd) {
+              const _djOldSsn = (_djAd.document.fields.ssn?.stringValue||'').replace(/[^0-9]/g,'');
+              const _djNewSsn = String(ssn||'').replace(/[^0-9]/g,'');
+              if (_djOldSsn && _djNewSsn && _djOldSsn !== _djNewSsn) return new Response(JSON.stringify({ok:false,error:'관리자가 등록한 주민번호와 달라요. 관리자에게 문의해 주세요.'}),{headers:_djH});
+              // 가입 때 넣은 값으로 채우되, 대리점이 정한 거점·이름·가입일 기록은 그대로 둠
+              const _djUpd = {};
+              Object.keys(_djFields).forEach(k=>{ if (['createdAt','name','companyName','joinType'].indexOf(k)<0) _djUpd[k]=_djFields[k]; });
+              _djUpd.joinedSelfAt = {stringValue:new Date().toISOString()};
+              const _djMask = Object.keys(_djUpd).map(k=>'updateMask.fieldPaths='+k).join('&');
+              const _djPu = await fetch(`https://firestore.googleapis.com/v1/${_djAd.document.name}?${_djMask}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_djToken}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_djUpd})});
+              if (_djPu.ok) return new Response(JSON.stringify({ok:true,existing:true}),{headers:_djH});
+            }
+          } catch(_djPe) {}
+        }
         const _djRes = await fetch(`${_djFsBase}/drivers`,{method:'POST',headers:{'Authorization':`Bearer ${_djToken}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_djFields})});
         if (!_djRes.ok) { const _djErr=await _djRes.json(); return new Response(JSON.stringify({ok:false,error:JSON.stringify(_djErr)}),{headers:_djH}); }
         return new Response(JSON.stringify({ok:true}),{headers:_djH});
