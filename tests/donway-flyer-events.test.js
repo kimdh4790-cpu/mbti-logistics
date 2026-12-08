@@ -1,0 +1,75 @@
+// DONWAY 배달정산 — 모집 전단 이벤트 조건 (사용자 2026-12-08)
+//  출근 일수 단계(높은 단계 1개) · 요일별 건수(큰 것 1개) · 친구 초대 N주 · 일평균 조건 · 기본 추가지급 조건(overGate)
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+const a = src.indexOf('var _DW_EATS_DEFAULT=');
+const b = src.indexOf('// ── 정산 방식 설정 모달 ──');
+const api = new Function(src.slice(a, b) + '\nreturn {_DW_EATS_DEFAULT,_dwEatsCalcDriver,_dwEatsEvents};')();
+const i0 = src.indexOf('var _DW_FLYER_EVENTS='), i1 = src.indexOf('window._dwFlyerFill=');
+const FLY = new Function(src.slice(i0, i1) + '\nreturn _DW_FLYER_EVENTS;')();
+
+// 수~화 한 주: 2026-12-02(수) ~ 12-08(화)
+const D = ['2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-06','2026-12-07','2026-12-08'];
+const mk = (arr) => arr.map((n, i) => ({ date: D[i], orders: n, amount: 0, rejected: 0 })).filter(d => d.orders > 0);
+const cfg = (x) => Object.assign({}, api._DW_EATS_DEFAULT, { weekStart: 3, events: FLY.map(e => Object.assign({}, e)), evAcc: 90, evAvg: 35, overGate: true, marginType: 'pct', marginVal: 9 }, x || {});
+const run = (days, c, opts) => api._dwEatsCalcDriver(days, 0, days.reduce((s, d) => s + d.orders, 0), c, 1000000, Object.assign({ manual: {}, rider: '테스트' }, opts || {}));
+const got = (r, id) => r.evItems.filter(x => x.id === id && x.ok).reduce((s, x) => s + x.amt, 0);
+
+test('출근 6일·금토일 각 30건 이상·일평균 40: 출근 10만(최고 단계만) + 요일 3만(큰 것만) + 151건부터 1,700', () => {
+  // 수 40, 목 40, 금 40, 토 40, 일 40, 월 40, 화 0 → 6일 240건
+  const r = run(mk([40, 40, 40, 40, 40, 40, 0]), cfg());
+  assert.strictEqual(got(r, 'fl-att'), 100000);
+  assert.strictEqual(got(r, 'fl-dow3'), 30000);
+  assert.strictEqual(got(r, 'fl-dow2'), 0); // 토·일 2만은 금·토·일 3만에 밀림
+  assert.strictEqual(r.over, (240 - 150) * 1700);
+  assert.strictEqual(r.ev, 130000);
+});
+test('출근 5일·금요일 20건: 출근 3만 + 토·일 2만', () => {
+  const r = run(mk([40, 40, 20, 40, 40, 0, 0]), cfg({ evAvg: 0 }));
+  assert.strictEqual(got(r, 'fl-att'), 30000);
+  assert.strictEqual(got(r, 'fl-dow2'), 20000);
+  assert.strictEqual(got(r, 'fl-dow3'), 0);
+});
+test('일평균 35 미만(출근일 기준)이면 이벤트·기본 추가지급 모두 미적용', () => {
+  // 6일 × 30 = 180건, 일평균 30
+  const r = run(mk([30, 30, 30, 30, 30, 30, 0]), cfg());
+  assert.strictEqual(r.ev, 0);
+  assert.strictEqual(r.over, 0);
+  assert.ok(r.weeks[0].overOff.includes('일평균'));
+  // overGate 끄면 기본 추가지급은 조건 없이
+  const r2 = run(mk([30, 30, 30, 30, 30, 30, 0]), cfg({ overGate: false }));
+  assert.strictEqual(r2.over, 30 * 1700);
+  assert.strictEqual(r2.ev, 0);
+});
+test('수락률 90% 미만이면 미적용', () => {
+  const days = mk([40, 40, 40, 40, 40, 40, 0]); days[0].rejected = 30; // 240/(270) = 88.9%
+  const r = run(days, cfg());
+  assert.strictEqual(r.ev, 0);
+  assert.strictEqual(r.over, 0);
+});
+test('친구 초대: 초대일이 든 주부터 4주, 주 200건 이상이면 1명당 10만', () => {
+  const c = cfg({ evAvg: 0 });
+  c.events.find(e => e.id === 'fl-ref').refs = { '테스트': '2026-11-12, 2026-12-03' }; // 11/12 주(11/11~)부터 4주 = 11/11·18·25·12/2 주 → 이번 주 포함, 12/3 초대도 포함
+  const r = run(mk([40, 40, 40, 40, 40, 0, 0]), c);
+  assert.strictEqual(got(r, 'fl-ref'), 200000);
+  c.events.find(e => e.id === 'fl-ref').refs = { '테스트': '2026-11-05,2026-12-03' }; // 11/5 주(11/4~) 4주 = 11/4~12/1 → 이번 주(12/2) 범위 밖
+  assert.strictEqual(got(run(mk([40, 40, 40, 40, 40, 0, 0]), c), 'fl-ref'), 100000);
+  const r3 = run(mk([30, 30, 30, 30, 30, 0, 0]), c); // 150건 → 미달
+  assert.strictEqual(got(r3, 'fl-ref'), 0);
+  // 초대일 없는 기사는 줄 없음
+  assert.strictEqual(run(mk([40, 40, 40, 40, 40, 0, 0]), c, { rider: '다른기사' }).evItems.filter(x => x.id === 'fl-ref').length, 0);
+});
+test('두 명 초대 기간이 겹치면 2명 × 10만', () => {
+  const c = cfg({ evAvg: 0 });
+  c.events.find(e => e.id === 'fl-ref').refs = { '테스트': '2026-11-20,2026-12-03' };
+  assert.strictEqual(got(run(mk([40, 40, 40, 40, 40, 0, 0]), c), 'fl-ref'), 200000);
+});
+test('회사 수입에서 이벤트·추가지급이 빠짐', () => {
+  const r = run(mk([40, 40, 40, 40, 40, 40, 0]), cfg());
+  assert.strictEqual(r.company, r.vat + r.margin - r.over - r.ev + r.df);
+  assert.strictEqual(r.gross, r.base + r.over + r.ev);
+});
