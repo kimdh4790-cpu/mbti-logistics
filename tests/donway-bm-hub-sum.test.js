@@ -16,3 +16,17 @@ let d2=_bmMergeWeek({},[d],[fA,fB]);assert.equal(d2.riders.k1.days[d].done,15);
 // 옛 문서(묶음 없음)는 교체
 let old={riders:{k9:{name:'Z',days:{[d]:cell(4,1)}}}};let d3=_bmMergeWeek(old,[d],[fA]);assert.ok(!d3.riders.k9);assert.equal(d3.riders.k1.days[d].done,10);
 console.log('ok');
+// 정산서 거점 표시 (2026-12-08)
+eval(['_hubList','_bmHubSplit'].map(grab).join('\n'));
+{
+  const fA_=Object.assign({hub:'서원A'},fA),fB_=Object.assign({hub:'상당A'},fB);
+  const dd=_bmMergeWeek({},[d],[fA_,fB_]);
+  const hs=_bmHubSplit(dd,['k1'],'');
+  assert.deepStrictEqual(hs,[{h:'서원A',n:10},{h:'상당A',n:5}]);
+  assert.deepStrictEqual(_bmHubSplit(dd,['k2'],''),[{h:'상당A',n:3}]);
+  // 거점 모르는 예전 날짜 → 기사 거점
+  const old2={riders:{k1:{name:'A',days:{[d]:cell(4,4000)}}}};
+  assert.deepStrictEqual(_bmHubSplit(old2,['k1'],'서원A'),[{h:'서원A',n:4}]);
+  assert.deepStrictEqual(_bmHubSplit(old2,['k1'],''),[]);
+  console.log('hub ok');
+}
