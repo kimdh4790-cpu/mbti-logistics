@@ -258,13 +258,16 @@ _checkSlugDuplicate(this.value);
         <div class="fg">
           <label>인원 구간 *</label>
           <select id="settle-tier-select" onchange="document.getElementById('r-settle-tier').value=this.value" style="width:100%;padding:10px 8px;background:var(--bg3,#111420);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;cursor:pointer">
-            <option value="50">~50명 — 12.5만원/월</option>
-            <option value="100">~100명 — 25만원/월</option>
-            <option value="200">~200명 — 50만원/월</option>
-            <option value="300">~300명 — 75만원/월</option>
-            <option value="400">~400명 — 100만원/월</option>
-            <option value="500">~500명 — 125만원/월</option>
-            <option value="1000">~1000명 — 250만원/월</option>
+            <option value="100">~100명 — 8만원/월</option>
+            <option value="200">~200명 — 16만원/월</option>
+            <option value="300">~300명 — 24만원/월</option>
+            <option value="400">~400명 — 32만원/월</option>
+            <option value="500">~500명 — 40만원/월</option>
+            <option value="600">~600명 — 48만원/월</option>
+            <option value="700">~700명 — 56만원/월</option>
+            <option value="800">~800명 — 64만원/월</option>
+            <option value="900">~900명 — 72만원/월</option>
+            <option value="1000">~1000명 — 80만원/월</option>
             <option value="9999">1000명+ — 별도 문의</option>
           </select>
         </div>
@@ -309,7 +312,7 @@ _checkSlugDuplicate(this.value);
         </div>
         <input type="hidden" id="r-service" value="settle">
         <input type="hidden" id="r-services" value="settle">
-        <input type="hidden" id="r-settle-tier" value="50">
+        <input type="hidden" id="r-settle-tier" value="100">
         <input type="hidden" id="r-settle-industry" value="coupang">
         <input type="hidden" id="r-inv-industry" value="liquor">
         <input type="hidden" id="r-plan-type" value="personal">
@@ -3343,6 +3346,8 @@ function _checkSettleLimit(){
 // 잠금 UI — 업그레이드 유도 팝업
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function _showUpgradeModal(feature, requiredPlan){
+  // 2026-12-08: 옛 STARTER/PRO(인당 요금) 안내 대신 새 구독 화면(100명당 8만원)으로
+  if(typeof _showSubModal==='function'){_showSubModal();return;}
   var planInfo={
     starter:{name:'STARTER',color:'#00d4ff',price:'9,000원/인/월'},
     pro:{name:'PRO',color:'#7b2fff',price:'8,000원/인/월'},
@@ -3399,6 +3404,8 @@ function _goUpgrade(planKey){
 // 구독 관리 페이지
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function pageSubscription(){
+  // 2026-12-08: 새 구독 화면(100명당 8만원)으로 연결
+  if(typeof _showSubModal==='function'){_showSubModal();return;}
   document.getElementById('page-title').textContent='구독 / 요금제';
   var el=document.getElementById('content');
   // 업종별 용어 적용
@@ -6687,23 +6694,13 @@ function _setPlanType(type){
     gb.style.background='#7c3aed';gb.style.color='#fff';gb.style.borderColor='#7c3aed';
     pb.style.background='transparent';pb.style.color='var(--text3)';pb.style.borderColor='var(--border)';
   }
-  var tiers=[
-    {v:'50',  p:'20만',   g:'15만'},
-    {v:'100', p:'40만',   g:'30만'},
-    {v:'200', p:'80만',   g:'60만'},
-    {v:'300', p:'120만',  g:'90만'},
-    {v:'500', p:'200만',  g:'150만'},
-    {v:'700', p:'280만',  g:'210만'},
-    {v:'1000',p:'400만',  g:'300만'},
-    {v:'1500',p:'600만',  g:'450만'},
-    {v:'2000',p:'800만',  g:'600만'},
-    {v:'9999',p:'별도문의',g:'별도문의'}
-    ];
+  // 2026-12-08: 100명당 월 8만원 (개인/단체 동일)
+  var tiers=[100,200,300,400,500,600,700,800,900,1000].map(function(c){return {v:String(c),p:(c/100*8)+'만',g:(c/100*8)+'만'};}).concat([{v:'9999',p:'별도문의',g:'별도문의'}]);
   var sel=document.getElementById('settle-tier-select');
   if(sel){
     var cur=sel.value;
     sel.innerHTML=tiers.map(function(t){
-      var label=t.v==='9999'?'2000명+ — 별도 문의':('~'+t.v+'명 — '+(type==='personal'?t.p:t.g)+'원/월');
+      var label=t.v==='9999'?'1000명+ — 별도 문의':('~'+t.v+'명 — '+(type==='personal'?t.p:t.g)+'원/월');
       return '<option value="'+t.v+'"'+(cur===t.v?' selected':'')+'>'+label+'</option>';
     }).join('');
   }
@@ -7895,9 +7892,9 @@ function _renderContractPaywall(){
     +'</div>'
     +'<div class="card" style="margin-bottom:16px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.3)">'
     +'<div style="font-size:20px;font-weight:900;color:var(--primary);margin-bottom:4px">월 9,900원</div>'
-    +'<div style="font-size:11px;color:var(--text3)">부가세 포함 · 매월 자동 결제</div>'
+    +'<div style="font-size:11px;color:var(--text3)">부가세 포함 · 매월 계좌이체</div>'
     +'</div>'
-    +'<button onclick="_tossPay(\'contract\',9900)" style="width:100%;padding:14px;background:linear-gradient(135deg,#0066ff,#00d4ff);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:10px">💳 카드·계좌이체로 결제하기</button>'
+    +'<button onclick="_tossPay(\'contract\',9900)" style="display:none;width:100%;padding:14px;background:linear-gradient(135deg,#0066ff,#00d4ff);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:10px">💳 카드·계좌이체로 결제하기</button>'
     +'<button onclick="_contractPayRequest()" style="width:100%;padding:12px;background:var(--bg2);color:var(--text2);border:1px solid var(--border);border-radius:10px;font-size:13px;cursor:pointer;margin-bottom:10px">💬 카카오톡 문의</button>'
     +'<div style="background:#f0f9ff;border-radius:10px;padding:14px;margin-top:10px;text-align:left">'
     +'<div style="font-size:11px;color:#666;margin-bottom:6px">💳 계좌이체 안내</div>'
@@ -9101,9 +9098,9 @@ function _renderRosterPaywall(){
     +'</div>'
     +'<div class="card" style="margin-bottom:16px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.3)">'
     +'<div style="font-size:20px;font-weight:900;color:#10b981;margin-bottom:4px">월 9,900원</div>'
-    +'<div style="font-size:11px;color:var(--text3)">부가세 포함 · 매월 자동 결제</div>'
+    +'<div style="font-size:11px;color:var(--text3)">부가세 포함 · 매월 계좌이체</div>'
     +'</div>'
-    +'<button onclick="_tossPay(\'roster\',9900)" style="width:100%;padding:14px;background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:10px">💳 카드·계좌이체로 결제하기</button>'
+    +'<button onclick="_tossPay(\'roster\',9900)" style="display:none;width:100%;padding:14px;background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:10px">💳 카드·계좌이체로 결제하기</button>'
     +'<button onclick="_rosterPayRequest()" style="width:100%;padding:12px;background:var(--bg2);color:var(--text2);border:1px solid var(--border);border-radius:10px;font-size:13px;cursor:pointer;margin-bottom:10px">💬 카카오톡 문의</button>'
     +'<div style="background:#f0f9ff;border-radius:10px;padding:14px;margin-top:10px;text-align:left">'
     +'<div style="font-size:11px;color:#666;margin-bottom:6px">💳 계좌이체 안내</div>'
@@ -34925,28 +34922,11 @@ function addRpCamp(cid){
 // ══ 구독 플랜 선택 모달 ══
 
 // ── 구간별 정액 요금 계산 ──
-// 인당 2,500원 통합 단일 요금 (2026-08-25 개정, VAT별도)
-// 구간: 50/100/200/300/400/500/1000명
-var DW_TIERS_IND=[
-  {cap:50,   amt:125000,  label:'~50명'},
-  {cap:100,  amt:250000,  label:'~100명'},
-  {cap:200,  amt:500000,  label:'~200명'},
-  {cap:300,  amt:750000,  label:'~300명'},
-  {cap:400,  amt:1000000, label:'~400명'},
-  {cap:500,  amt:1250000, label:'~500명'},
-  {cap:1000, amt:2500000, label:'~1000명'},
-  {cap:9999, amt:0,       label:'1000명+'},
-];
-var DW_TIERS_GRP=[
-  {cap:50,   amt:125000,  label:'~50명'},
-  {cap:100,  amt:250000,  label:'~100명'},
-  {cap:200,  amt:500000,  label:'~200명'},
-  {cap:300,  amt:750000,  label:'~300명'},
-  {cap:400,  amt:1000000, label:'~400명'},
-  {cap:500,  amt:1250000, label:'~500명'},
-  {cap:1000, amt:2500000, label:'~1000명'},
-  {cap:9999, amt:0,       label:'1000명+'},
-];
+// 100명당 월 80,000원 (2026-12-08 개정, VAT별도) — AI정산·배달대행 동일
+// 구간: 100명 단위 ~1000명, 1000명 초과는 별도 문의
+var DW_TIER_CAPS=[100,200,300,400,500,600,700,800,900,1000];
+var DW_TIERS_IND=DW_TIER_CAPS.map(function(c){return {cap:c,amt:c/100*80000,label:'~'+c+'명'};}).concat([{cap:9999,amt:0,label:'1000명+'}]);
+var DW_TIERS_GRP=DW_TIERS_IND;
 function _tierCap(hc){
   var tiers=DW_TIERS_IND;
   for(var i=0;i<tiers.length;i++){if(hc<=tiers[i].cap)return tiers[i].cap;}
@@ -34972,26 +34952,15 @@ function _tierLabel(hc){
 }
 function _subPayClick(btn){
   var key=btn.dataset.pkey||'';
-  var hc=parseInt(btn.dataset.selcap||50);
+  var hc=parseInt(btn.dataset.selcap||100);
   if(!key) return;
   var amt=_tierAmt(key,hc);
   var planNames={settle:'AI 정산',qr_payroll:'QR+급여 통합',qr:'QR 근태',payroll:'급여 관리',delivery:'배달대행 정산',universal:'범용 정산',inventory:'재고관리',kiosk:'키오스크·POS'};
   var pname=planNames[key]||key;
 
-  // 결제 수단 선택 모달
-  var old=document.getElementById('pay-method-modal');if(old)old.remove();
-  var mo=document.createElement('div');
-  mo.id='pay-method-modal';
-  mo.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px';
-  var box=document.createElement('div');box.style.cssText='background:var(--bg2);border-radius:20px;padding:24px;max-width:320px;width:100%';
-  var ttl=document.createElement('div');ttl.style.cssText='font-size:15px;font-weight:900;margin-bottom:4px';ttl.textContent='💳 결제 수단 선택';
-  var dsc=document.createElement('div');dsc.style.cssText='font-size:12px;color:var(--text3);margin-bottom:18px';dsc.innerHTML=pname+' · ~'+hc+'명 · <b style="color:var(--acc)">₩'+amt.toLocaleString()+'</b>/월 (VAT포함)';
-  var b1=document.createElement('button');b1.style.cssText='width:100%;padding:14px;background:#0066ff;color:#fff;border:none;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer;margin-bottom:8px';b1.textContent='💳 카드 결제 (토스페이먼츠)';b1.onclick=(function(k,a,h){return function(){_subTossPay(k,a,h);};})(key,amt,hc);
-  var b2=document.createElement('button');b2.style.cssText='width:100%;padding:14px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:12px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:8px';b2.textContent='🏦 계좌이체 신청';b2.onclick=(function(k,a,h){return function(){_subTransfer(k,a,h);};})(key,amt,hc);
-  var b3=document.createElement('button');b3.style.cssText='width:100%;padding:10px;background:none;border:none;color:var(--text3);font-size:13px;cursor:pointer';b3.textContent='취소';b3.onclick=function(){mo.remove();};
-  box.appendChild(ttl);box.appendChild(dsc);box.appendChild(b1);box.appendChild(b2);box.appendChild(b3);mo.appendChild(box);
-  mo.onclick=function(e){if(e.target===mo)mo.remove();};
-  document.body.appendChild(mo);
+  // 결제는 계좌이체만 (2026-12-08, 카드 결제 안내 제거)
+  if(!amt){toast('1000명이 넘으면 051-711-3103으로 문의해 주세요');return;}
+  _showTransferGuide(key,amt,hc);
 }
 
 function _subTossPay(planKey, amt, hc){
@@ -35005,28 +34974,71 @@ function _subTransfer(planKey, amt, hc){
 }
 
 function _showTransferGuide(planKey, amt, hc){
+  // 2026-12-08: 계좌이체만. 입금 계좌 = 하나은행 270-910019-24204 (유)엠비티아이
+  // '입금했어요' → payment_requests 기록 + 운영자 알림(/api/pay-request-notify)
   var planNames={settle:'AI 정산',qr_payroll:'QR+급여 통합',qr:'QR 근태',payroll:'급여 관리',delivery:'배달대행 정산',universal:'범용 정산',inventory:'재고관리',kiosk:'키오스크·POS'};
   var pname=planNames[planKey]||planKey;
-  var discAmt=amt;
+  var vat=Math.round(amt*0.1), total=amt+vat;
+  var _e=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
+  var co=(_CU&&_CU.companyName)||'';
   var old=document.getElementById('transfer-guide-modal');if(old)old.remove();
   var mo=document.createElement('div');
   mo.id='transfer-guide-modal';
   mo.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px';
-  mo.innerHTML='<div style="background:var(--bg2);border-radius:20px;padding:24px;max-width:340px;width:100%">'
-    +'<div style="font-size:15px;font-weight:900;margin-bottom:16px">🏦 계좌이체 안내</div>'
-    +'<div style="background:var(--bg3);border-radius:12px;padding:14px;margin-bottom:14px;font-size:13px;line-height:2">'
-    +'<div>상품: <b>'+pname+' (~'+hc+'명)</b></div>'
-    +'<div>금액: <b style="color:var(--acc)">₩'+discAmt.toLocaleString()+'원/월</b></div>'
-    +'<div>은행: <b>부산은행</b></div>'
-    +'<div>계좌: <b onclick="navigator.clipboard&&navigator.clipboard.writeText("30220458901");toast("계좌번호 복사됨")" style="cursor:pointer;color:var(--brand)">302-20-458901 📋</b></div>'
-    +'<div>예금주: <b>(유)엠비티아이</b></div>'
+  mo.innerHTML='<div style="background:var(--bg2);border-radius:20px;padding:24px;max-width:360px;width:100%;max-height:90vh;overflow-y:auto">'
+    +'<div style="font-size:16px;font-weight:900;margin-bottom:14px">계좌이체 신청</div>'
+    +'<div style="background:var(--bg3);border-radius:12px;padding:14px;margin-bottom:12px;font-size:13px;line-height:1.9">'
+    +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">상품</span><b>'+_e(pname)+' (~'+hc+'명)</b></div>'
+    +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">월 요금</span><span>'+amt.toLocaleString()+'원</span></div>'
+    +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">부가세 10%</span><span>'+vat.toLocaleString()+'원</span></div>'
+    +'<div style="display:flex;justify-content:space-between;border-top:1px solid var(--border);margin-top:4px;padding-top:4px"><b>입금하실 금액</b><b style="color:var(--acc);font-size:15px">'+total.toLocaleString()+'원</b></div>'
     +'</div>'
-    +'<div style="font-size:11px;color:var(--text3);margin-bottom:14px">입금 후 카카오 채널로 입금 확인을 보내주시면<br>영업일 기준 1일 이내 개통됩니다.</div>'
-    +'<button onclick="window.open("https://pf.kakao.com/_xkuxabX/chat","_blank")" style="width:100%;padding:12px;background:#FEE500;color:#000;border:none;border-radius:10px;font-size:13px;font-weight:800;cursor:pointer;margin-bottom:8px">💬 카카오 채널로 입금 확인</button>'
-    +'<button onclick="this.closest("div").parentNode.remove()" style="width:100%;padding:10px;background:none;border:none;color:var(--text3);font-size:13px;cursor:pointer">닫기</button>'
+    +'<div style="background:var(--bg3);border-radius:12px;padding:14px;margin-bottom:12px;font-size:13px;line-height:1.9">'
+    +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">은행</span><b>하나은행</b></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center"><span style="color:var(--text3)">계좌</span><b id="tg-acct" style="cursor:pointer;color:var(--brand)">270-910019-24204 <span style="font-size:11px;font-weight:700;border:1px solid var(--brand);border-radius:6px;padding:1px 6px">복사</span></b></div>'
+    +'<div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">예금주</span><b>(유)엠비티아이</b></div>'
+    +'</div>'
+    +'<label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px">입금자명</label>'
+    +'<input id="tg-payer" value="'+_e(co)+'" placeholder="입금하실 분 이름 또는 회사명" style="width:100%;min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font-size:14px;margin-bottom:12px;box-sizing:border-box">'
+    +'<button id="tg-send" style="width:100%;min-height:48px;background:var(--brand);color:#fff;border:none;border-radius:12px;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:8px">입금했어요 · 신청 보내기</button>'
+    +'<div style="font-size:11px;color:var(--text3);line-height:1.6;margin-bottom:8px">입금 확인 후 영업일 기준 1일 안에 열어 드려요. 문의 051-711-3103</div>'
+    +'<button id="tg-close" style="width:100%;min-height:44px;background:none;border:none;color:var(--text3);font-size:13px;cursor:pointer">닫기</button>'
     +'</div>';
   mo.onclick=function(e){if(e.target===mo)mo.remove();};
   document.body.appendChild(mo);
+  document.getElementById('tg-close').onclick=function(){mo.remove();};
+  document.getElementById('tg-acct').onclick=function(){
+    try{navigator.clipboard.writeText('27091001924204');toast('계좌번호를 복사했어요');}catch(e){}
+  };
+  document.getElementById('tg-send').onclick=function(){
+    var btn=this;
+    var payer=(document.getElementById('tg-payer').value||'').trim();
+    if(!payer){toast('입금자명을 적어 주세요');return;}
+    if(!_db||!_CU){toast('로그인이 필요해요');return;}
+    btn.disabled=true;btn.textContent='보내는 중…';
+    var did=_CU.dealerId||_CU.uid||'';
+    _db.collection('payment_requests').add({
+      dealerId:did, companyName:co, email:_CU.email||'',
+      plan:planKey, planName:pname, personCount:hc, headcount:hc, months:1,
+      supplyAmount:amt, vat:vat, amount:total, payer:payer,
+      status:'pending', type:planKey, payMethod:'bank_transfer',
+      bank:'하나은행', account:'270-910019-24204', accountHolder:'(유)엠비티아이',
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    }).then(function(){
+      var send=function(tk){
+        return fetch('/api/pay-request-notify',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},tk?{'Authorization':'Bearer '+tk}:{}),
+          body:JSON.stringify({companyName:co,planName:pname,headcount:hc,amount:total,payer:payer})}).catch(function(){});
+      };
+      var u=_auth&&_auth.currentUser;
+      return (u?u.getIdToken().then(send,function(){return send('');}):send(''));
+    }).then(function(){
+      mo.remove();
+      toast('신청을 보냈어요. 입금 확인 후 열어 드릴게요');
+    }).catch(function(e){
+      btn.disabled=false;btn.textContent='입금했어요 · 신청 보내기';
+      toast('신청이 안 됐어요. 051-711-3103으로 연락 주세요');
+    });
+  };
 }
 
 function _closeSubModal(){var m=document.getElementById("mo-sub");if(m)m.remove();}
@@ -35036,17 +35048,17 @@ function _showSubModal(){window._subPlanType=window._subGrp?'grp':'ind';
   var _hc=30;
   if(_db&&_CU&&_CU.dealerId){
     _db.collection('drivers').where('dealerId','==',_CU.dealerId).where('is_active','==',true)
-      .get().then(function(s){_hc=Math.max(1,s.size);_refreshSubCalc();}).catch(function(){});
+      .get().then(function(s){_hc=Math.max(1,s.size);window._subHc=_hc;_refreshSubCalc();}).catch(function(){});
   }
   // ★ QR+급여: 인당 3,500원, 배달대행: AI정산 동일 구간
   // 재고/키오스크: filo.ai.kr 연동 (90,000원/월)
   var plans=[
-    {key:'settle',   ic:'📦',nm:'AI 정산',       up:2500,g:1,color:'#0891b2',badge:'가장 인기',
+    {key:'settle',   ic:'📦',nm:'AI 정산',       up:800,g:1,color:'#0891b2',badge:'가장 인기',
      tl:'쿠팡 대리점 전용 — 엑셀 올리면 끝',
      ft:['쿠팡 정산 엑셀 자동 파싱','세금계산서·고용산재 자동 계산','주민번호·입사일 자동 등록','세무사 자동 연동','아이디 지원 자동 분배','기사 앱 명세서·푸시 발송','근무표 실시간 연동','TTS 음성·진동 알림']},
-    {key:'delivery', ic:'🛵',nm:'배달대행 정산',   up:2500,g:1,color:'#dc2626',
-     tl:'배민·쿠팡이츠 전용 차액 자동 보전',
-     ft:['배민·이츠 엑셀 자동 인식','구간 단가 소급 적용','보전·환수 자동 판정','직원 명세서','기사 앱 명세서·푸시 발송']},
+    {key:'delivery', ic:'🛵',nm:'배달대행 정산',   up:800,g:1,color:'#dc2626',
+     tl:'배민·쿠팡이츠 대행사 전용 — 엑셀 올리면 주간 정산 끝',
+     ft:['배민·이츠 엑셀 자동 인식','구간 단가·최저단가 보장','거점별 정산','수락률 반영','공제·세무사용 엑셀','이벤트·친구 초대 수당','일정산 차감','기사 앱 정산서·푸시 발송']},
   ];
   var html='<div class="md" style="max-width:660px;max-height:92vh;overflow-y:auto">'
     +'<div class="mdt" style="position:sticky;top:0;background:var(--bg2);border-radius:12px 12px 0 0;z-index:2;display:flex;align-items:center">💳 구독 플랜 선택'
@@ -35054,17 +35066,17 @@ function _showSubModal(){window._subPlanType=window._subGrp?'grp':'ind';
     +'<div style="background:var(--bg3);border-radius:10px;padding:10px 14px;margin:10px 0">'
     +'<div style="font-size:13px;font-weight:700;margin-bottom:8px">👥 기사/직원 수 구간 선택</div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap">'
-    +[50,100,200,300,400,500,1000,9999].map(function(n,i){
+    +DW_TIER_CAPS.concat([9999]).map(function(n,i){
       var active=i===0;
       var lbl=n===9999?'1000명+':'~'+n+'명';var style='padding:7px 14px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;border:2px solid '+(active?'var(--brand)':'var(--border)')+';background:'+(active?'var(--brand)':'var(--bg)')+';color:'+(active?'#fff':'var(--text)');if(n===9999)style+=';font-size:11px';return '<button id="sub-tier-'+n+'" onclick="_selectTier('+n+')" style="'+style+'">'+lbl+'</button>';
     }).join('')
-    +'<div style="font-size:11px;color:var(--text3);margin-top:6px">💡 한달 무료 체험 · 계좌이체 월 갱신</div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-top:6px">💡 100명당 월 80,000원(VAT별도) · 한달 무료 체험 · 결제는 계좌이체만</div>'
     +'</div>'
     
     +'</div>'
     +'<div style="display:flex;flex-direction:column;gap:10px;padding:0 2px 12px">';
   plans.forEach(function(p){
-    var cap=50;
+    var cap=100;
     var amt=_tierAmt(p.key||'settle',cap);
     var badge=p.badge?'<span style="background:#00e87a;color:#000;font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;margin-left:6px">'+p.badge+'</span>':'';
     var grp=p.g===1?'<span style="font-size:9px;background:rgba(0,200,248,.15);color:#00c8f8;padding:1px 6px;border-radius:4px;margin-left:4px">그룹1</span>':'<span style="font-size:9px;background:rgba(0,232,122,.12);color:#00e87a;padding:1px 6px;border-radius:4px;margin-left:4px">그룹2</span>';
@@ -35088,9 +35100,9 @@ function _showSubModal(){window._subPlanType=window._subGrp?'grp':'ind';
   moEl.onclick=function(e){if(e.target===moEl)moEl.remove();};
 }
 function _selectTier(cap){
-  // 2000명+ 별도문의
+  // 1000명+ 별도문의
   if(cap===9999){
-    [50,100,200,300,400,500,1000,9999].forEach(function(n){
+    DW_TIER_CAPS.concat([9999]).forEach(function(n){
       var btn=document.getElementById('sub-tier-'+n);
       if(!btn) return;
       if(n===cap){btn.style.background='var(--brand)';btn.style.color='#fff';btn.style.borderColor='var(--brand)';}
@@ -35099,11 +35111,11 @@ function _selectTier(cap){
     document.querySelectorAll('.sub-amt-settle,.sub-amt-delivery').forEach(function(el){
       el.innerHTML='<span style="font-size:12px">별도 문의</span>';
     });
-    toast('💬 1000명 이상은 카카오톡으로 문의해주세요');
+    toast('1000명이 넘으면 051-711-3103으로 문의해 주세요');
     return;
   }
   // 버튼 스타일 갱신
-  [50,100,200,300,400,500,1000,9999].forEach(function(n){
+  DW_TIER_CAPS.concat([9999]).forEach(function(n){
     var btn=document.getElementById('sub-tier-'+n);
     if(!btn) return;
     if(n===cap){btn.style.background='var(--brand)';btn.style.color='#fff';btn.style.borderColor='var(--brand)';}
@@ -35122,6 +35134,9 @@ function _selectTier(cap){
     document.querySelectorAll('.sub-amt-'+k).forEach(function(el){
       el.innerHTML=amtLabel;
     });
+    document.querySelectorAll('.sub-btn-amt-'+k).forEach(function(el){
+      el.textContent=amt?amt.toLocaleString()+'원':'별도 문의';
+    });
     document.querySelectorAll('[data-pkey="'+k+'"]').forEach(function(el){
       el.dataset.selcap=cap;
     });
@@ -35130,7 +35145,7 @@ function _selectTier(cap){
   });
 }
 
-function _refreshSubCalc(){_selectTier(50);}
+function _refreshSubCalc(){var c=_tierCap(window._subHc||1);_selectTier(c);}
 function confirmSubPay(planKey){
   var plan=PLAN_INFO&&PLAN_INFO[planKey];
   if(!plan){toast('❌ 플랜 없음: '+planKey);return;}
@@ -40921,7 +40936,7 @@ function _loadPaymentRequests(container){
         +'</div>'
         +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
         +'<span style="font-size:12px;font-weight:600;color:var(--primary)">'+(TYPE_LABEL[item.type]||item.type)+'</span>'
-        +'<span style="font-size:11px;color:var(--text3)">월 '+(TYPE_PRICE[item.type]||0).toLocaleString()+'원</span>'
+        +'<span style="font-size:11px;color:var(--text3)">'+(item.amount?('~'+(item.headcount||item.personCount||'')+'명 · 입금 '+Number(item.amount).toLocaleString()+'원'+(item.payer?' · 입금자 '+esc(item.payer):'')):('월 '+(TYPE_PRICE[item.type]||0).toLocaleString()+'원'))+'</span>'
         +(item.status==='pending'
           ?'<button class="ap-btn" data-rid="'+item.id+'" data-did="'+item.dealerId+'" data-type="'+item.type+'" style="margin-left:auto;padding:6px 16px;background:linear-gradient(135deg,#0066ff,#00d4ff);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">✅ 승인</button>'
           +'<button class="rj-btn" data-rid="'+item.id+'" style="padding:6px 12px;background:rgba(239,68,68,.15);color:#ef4444;border:1px solid rgba(239,68,68,.3);border-radius:8px;font-size:11px;font-weight:700;cursor:pointer">거절</button>'
