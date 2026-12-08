@@ -16564,7 +16564,7 @@ function _dwCpeDriverCard(c){
       +(c.bk?R('세무 기장비 ('+esc(c.bkLabel||'')+')','−'+W(c.bk)+'원','color:var(--text3)'):'')
       +(c.df?R('대리점 수수료'+(c.dfLabel?' ('+esc(c.dfLabel)+')':''),'−'+W(c.df)+'원','color:var(--text3)'):'')
       +R('<b>실지급액</b>','<b style="font-size:17px">'+W(c.net)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:8px')
-      +(c.dpSum?R('일정산 선지급 ('+esc(_dpDates(c.dp))+')','−'+W(c.dpSum)+'원','color:var(--text3)')+R('<b>남은 지급액</b>','<b style="font-size:17px">'+W(c.pay)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:8px'):'')
+      +(c.dpSum?R('일정산 선지급 ('+_dpByDay(c.dp).length+'일)','−'+W(c.dpSum)+'원','color:var(--text3)')+_dpByDay(c.dp).map(function(d){return R(_DP_CHK+esc(d.lbl)+' 일정산'+(d.n>1?' '+d.n+'회':''),'−'+W(d.amt)+'원','font-size:12px;color:var(--text3);padding:2px 0 2px 8px');}).join('')+R('<b>남은 지급액</b>','<b style="font-size:17px">'+W(c.pay)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:8px'):'')
     +'</div>'
   +'</div>';
 }
@@ -17116,12 +17116,20 @@ function _dpApply(r,from,to,plat,drv){
 }
 function _dpDates(dp){var seen={},o=[];(dp||[]).forEach(function(x){var k=String(x.date||'').slice(5).replace('-','.');if(k&&!seen[k]){seen[k]=1;o.push(k);}});return o.join(', ');}
 // 정산서 줄 (bs-row 형식): 일정산 선지급 −합계 → 남은 지급액
+// 일정산 날짜별 (같은 날 여러 번이면 합침) — 몇 일에 일정산했는지 정산서에 체크 표시 (사용자 2026-12-08)
+function _dpByDay(dp){var m={},o=[];(dp||[]).forEach(function(x){var d=String(x.date||'');if(!d)return;if(!m[d]){m[d]={date:d,amt:0,n:0};o.push(m[d]);}m[d].amt+=+x.amt||0;m[d].n++;});
+  o.sort(function(a,b){return a.date<b.date?-1:1;});return o.map(function(x){var w='';try{w=['일','월','화','수','목','금','토'][new Date(x.date+'T00:00:00Z').getUTCDay()];}catch(e){}return {date:x.date,lbl:x.date.slice(5).replace('-','.')+(w?' ('+w+')':''),amt:x.amt,n:x.n};});}
+var _DP_CHK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><path d="M20 6 9 17l-5-5"/></svg>';
+// 정산서 줄 (bs-row 형식): 일정산 선지급 −합계, 날짜별 체크 줄, 남은 지급액
 function _dpRows(r,R){
   if(!r||!r.dpSum)return '';
-  return R('일정산 선지급 ('+esc(_dpDates(r.dp))+(r.dp&&r.dp.length>1?' · '+r.dp.length+'회':'')+')','−'+_bsW(r.dpSum)+'원','m')
+  var days=_dpByDay(r.dp);
+  return R('일정산 선지급 ('+days.length+'일)','−'+_bsW(r.dpSum)+'원','m')
+    +days.map(function(d){return R(_DP_CHK+esc(d.lbl)+' 일정산'+(d.n>1?' '+d.n+'회':''),'−'+_bsW(d.amt)+'원','s');}).join('')
     +R('<b>남은 지급액</b>','<b>'+_bsW(r.pay)+'원</b>','t');
 }
-function _dpCell(r){return r&&r.dpSum?'<div style="font-size:10px;color:var(--text3);font-weight:400;white-space:nowrap">일정산 −'+_bsW(r.dpSum)+'<br>남은 <b style="color:var(--text)">'+_bsW(r.pay)+'</b></div>':'';}
+function _dpCell(r){if(!r||!r.dpSum)return '';var days=_dpByDay(r.dp);
+  return '<div style="font-size:10px;color:var(--text3);font-weight:400;white-space:nowrap">일정산 −'+_bsW(r.dpSum)+'<br>'+days.map(function(d){return _DP_CHK+esc(d.lbl.replace(/ \(.\)$/,''))+' '+_bsW(d.amt);}).join('<br>')+'<br>남은 <b style="color:var(--text)">'+_bsW(r.pay)+'</b></div>';}
 var _BS_DEF={mode:'tier',ovMin:200,ovAmt:0,tiers:[{min:1,rate:3200},{min:200,rate:4000},{min:300,rate:4500},{min:400,rate:5000}],acc:80,wh:3.3,emp:0.8,ind:0.88,bkT:'won',bkV:0,dfT:'won',dfV:0};
 // 대리점 수수료 (사용자 2026-12-07): 기본 0(안 뗌), 금액(건당 원) 또는 퍼센트(세전 %). 실지급에서 빼고 회사마진에 더함
 // 공제: 원천징수 3.3% · 고용보험 0.8% · 산재보험 0.88% 세 항목 (사용자 2026-11-23, 예전 통합 5.8% 대체)
