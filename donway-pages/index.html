@@ -24600,7 +24600,7 @@ function _renderCalendar(){
       snap.forEach(function(doc){
         var d2=doc.data();
         var dotEl=document.getElementById('cal-dots-'+d2.day);
-        if(dotEl) dotEl.innerHTML+='<div style="background:var(--primary);border-radius:3px;padding:1px 3px;font-size:9px;color:#fff;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+esc(d2.text.substring(0,8))+'</div>';
+        if(dotEl) dotEl.innerHTML+=_calDotHtml(d2);
       });
     }).catch(function(){});
   }
@@ -24670,7 +24670,7 @@ function _renderCalendar(){
       snap.forEach(function(doc){
         var d2=doc.data();
         var dotEl=document.getElementById('cal-dots-'+d2.day);
-        if(dotEl) dotEl.innerHTML+='<div style="background:var(--primary);border-radius:3px;padding:1px 3px;font-size:9px;color:#fff;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+esc(d2.text.substring(0,8))+'</div>';
+        if(dotEl) dotEl.innerHTML+=_calDotHtml(d2);
       });
     }).catch(function(){});
   }
@@ -25146,6 +25146,12 @@ function _saveAdvance(dateStr){
 }
 
 // ── 일정산 등록 (배달대행, 사용자 2026-12-08): 그날 일정산으로 먼저 준 기사·금액 → 배민/쿠팡이츠 정산 때 '일정산 선지급'으로 차감
+// 달력 칸 표시: 일정산은 '이름 금액' (금색), 그 외 메모는 글 앞부분
+function _calDotHtml(d){
+  if(d&&d.type==='daypay'){var a=+d.amount||0,k=a>=10000?(Math.round(a/1000)/10)+'만':a.toLocaleString();
+    return '<div title="'+esc((d.name||'')+' '+a.toLocaleString()+'원')+'" style="background:#c9a84c;border-radius:3px;padding:1px 3px;font-size:9px;color:#08101f;font-weight:700;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+esc(d.name||'')+' '+k+'</div>';}
+  return '<div style="background:var(--primary);border-radius:3px;padding:1px 3px;font-size:9px;color:#fff;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+esc(String((d&&d.text)||'').substring(0,8))+'</div>';
+}
 function _calIsDlv(){var d=_cachedCompanyDoc||{};return (d.services||[]).indexOf('delivery')>=0||_getIndustryMode(d)==='delivery'||window._CU_INDUSTRY==='delivery';}
 function _dpPlatOf(d){var x=String((d&&(d.platform||d.deliveryPlatform))||'').toLowerCase();if(/both|모두|둘/.test(x))return 'both';if(/cpe|coupang|쿠팡|이츠/.test(x))return 'cpe';if(/bm|baemin|배민/.test(x))return 'bm';return '';}
 function _openDayPayModal(dateStr){
@@ -25201,7 +25207,7 @@ function _saveDayPay(dateStr){
     if(st)st.innerHTML=(st.innerHTML?st.innerHTML+'<br>':'')+'등록됨: '+esc(d.name)+' '+amt.toLocaleString()+'원';
     _calSelectDay(parseInt(dateStr.slice(8),10));
     var dot=document.getElementById('cal-dots-'+(parseInt(dateStr.slice(8),10)));
-    if(dot)dot.innerHTML+='<div style="background:#c9a84c;border-radius:3px;padding:1px 3px;font-size:9px;color:#08101f;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+esc(('일정산 '+d.name).substring(0,8))+'</div>';
+    if(dot)dot.innerHTML+=_calDotHtml({type:'daypay',name:d.name,amount:amt});
   }).catch(function(e){if(bt)bt.disabled=false;toast('등록 실패: '+e.message);});
 }
 window._openDayPayModal=_openDayPayModal;window._saveDayPay=_saveDayPay;
@@ -25229,19 +25235,32 @@ function _calLoadMemos(day){
   var y=window._calYear,m=window._calMonth;
   var ym=y+'-'+(m+1<10?'0'+(m+1):(m+1));
   if(!_db||!_CU)return;
-  _db.collection('cal_memos').where('dealerId','==',_CU.dealerId||_CU.uid).where('ym','==',ym).where('day','==',day).orderBy('createdAt','asc').get()
+  var el0=document.getElementById('cal-memo-list');if(el0)el0.innerHTML='<div style="font-size:12px;color:var(--text3);margin-bottom:6px">불러오는 중…</div>';
+  // orderBy('createdAt')를 함께 쓰면 복합 색인이 없어 조회가 늘 실패해 목록이 비어 보였음 (2026-12-08) → 받아서 화면에서 정렬
+  _db.collection('cal_memos').where('dealerId','==',_CU.dealerId||_CU.uid).where('ym','==',ym).where('day','==',day).get()
   .then(function(snap){
+    var rows=[];snap.forEach(function(doc){rows.push({id:doc.id,d:doc.data()});});
+    var ts=function(x){var c=x.d.createdAt;return c&&c.toMillis?c.toMillis():(c&&c.seconds?c.seconds*1000:0);};
+    rows.sort(function(a,b){return ts(a)-ts(b);});
+    var dp=rows.filter(function(x){return x.d.type==='daypay';}),etc=rows.filter(function(x){return x.d.type!=='daypay';});
+    var del=function(x){return '<button onclick="_calDeleteMemo(this)" data-id="'+x.id+'" data-day="'+day+'" aria-label="삭제" style="min-width:44px;min-height:44px;background:none;border:none;color:var(--text3);cursor:pointer;font-size:18px;padding:0">×</button>';};
     var html='';
-    snap.forEach(function(doc){
-      var d=doc.data();
-      html+='<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;background:var(--bg2);border-radius:6px;margin-bottom:4px">'
-        +'<div style="font-size:12px">'+esc(d.text)+'</div>'
-        +'<button onclick="_calDeleteMemo(this)" data-id="'+doc.id+'" data-day="'+day+'" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px;padding:0 4px">×</button>'
-        +'</div>';
-    });
+    if(dp.length){
+      var sum=dp.reduce(function(a,x){return a+(+x.d.amount||0);},0);
+      html+='<div style="font-size:12px;font-weight:800;margin:2px 0 6px;display:flex;justify-content:space-between"><span>일정산 '+dp.length+'명</span><span>합계 '+sum.toLocaleString()+'원</span></div>';
+      html+=dp.map(function(x){var d=x.d;return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px 6px 10px;background:var(--bg2);border-left:3px solid #c9a84c;border-radius:6px;margin-bottom:4px">'
+        +'<div style="min-width:0"><div style="font-size:14px;font-weight:700">'+esc(d.name||'')+' <span style="font-size:11px;font-weight:700;color:'+(d.plat==='cpe'?'#1d4ed8':'#0f766e')+'">'+(d.plat==='cpe'?'쿠팡이츠':d.plat==='bm'?'배민':'')+'</span></div>'
+        +(d.note?'<div style="font-size:12px;color:var(--text3);overflow-wrap:anywhere">'+esc(d.note)+'</div>':'')+'</div>'
+        +'<div style="display:flex;align-items:center;gap:2px;flex-shrink:0"><b style="font-size:14px;font-variant-numeric:tabular-nums">'+(+d.amount||0).toLocaleString()+'원</b>'+del(x)+'</div></div>';}).join('');
+    }
+    if(etc.length){
+      if(dp.length)html+='<div style="font-size:12px;font-weight:800;margin:10px 0 6px">메모</div>';
+      html+=etc.map(function(x){return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px 4px 10px;background:var(--bg2);border-radius:6px;margin-bottom:4px">'
+        +'<div style="font-size:13px;overflow-wrap:anywhere;min-width:0">'+esc(x.d.text||'')+'</div>'+del(x)+'</div>';}).join('');
+    }
     var el=document.getElementById('cal-memo-list');
-    if(el) el.innerHTML=html||'<div style="font-size:11px;color:var(--text3);margin-bottom:6px">등록된 메모가 없습니다</div>';
-  }).catch(function(){});
+    if(el) el.innerHTML=html||'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">등록된 메모가 없습니다</div>';
+  }).catch(function(e){var el=document.getElementById('cal-memo-list');if(el)el.innerHTML='<div style="font-size:12px;color:var(--red);margin-bottom:6px">메모를 불러오지 못했어요: '+esc(e.message||'')+'</div>';});
 }
 function _calAddMemo(day){
   var inp=document.getElementById('cal-memo-input');
@@ -25263,7 +25282,8 @@ function _calAddMemo(day){
 function _calDeleteMemo(btn){
   var id=btn.getAttribute('data-id'),day=parseInt(btn.getAttribute('data-day'));
   if(!_db||!id)return;
-  _db.collection('cal_memos').doc(id).delete().then(function(){_calLoadMemos(day);toast('🗑 삭제됐습니다');}).catch(function(){});
+  if(!confirm('이 항목을 지울까요?'))return;
+  _db.collection('cal_memos').doc(id).delete().then(function(){_renderCalendar();_calSelectDay(day);toast('삭제했어요');}).catch(function(e){toast('삭제 실패: '+e.message);}); // 달력 칸 표시도 다시 그림
 }
 
 // ══ 출퇴근 (QR 전용) ══
