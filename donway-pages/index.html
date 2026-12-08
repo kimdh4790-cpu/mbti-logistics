@@ -18702,14 +18702,16 @@ function _clRidersAdminHtml(R,hub){
     +'<div style="overflow-x:auto"><table class="cl-t"><thead><tr><th style="text-align:left">이름</th><th>거점</th><th>완료</th><th>거절/무시</th><th>취소</th><th>순서 미준수</th><th>수락률</th><th>점심피크</th><th>저녁피크</th><th>논피크</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
 }
 function _clAdminRender(){
-  var el=document.getElementById('cl-admin'),A=window._clA;if(!el||!A)return;var d=A.doc||{},v=null,R=null;
-  try{v=JSON.parse(d.vals||'null');}catch(e){}try{R=JSON.parse(d.riders||'null');}catch(e){}
-  var names=[];((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){if(o.h&&names.indexOf(o.h)<0)names.push(o.h);});
+  var el=document.getElementById('cl-admin'),A=window._clA;if(!el||!A)return;var d=A.doc||{},v=null,R=null,S={};
+  try{v=JSON.parse(d.vals||'null');}catch(e){}try{R=JSON.parse(d.riders||'null');}catch(e){}try{S=JSON.parse(d.siteVals||'{}')||{};}catch(e){S={};}
+  var names=Object.keys(S);((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){if(o.h&&names.indexOf(o.h)<0)names.push(o.h);});
   if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
   var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>'+_clAutoHtml();
   if(!v){el.innerHTML=h+'<div class="bs-empty">아직 들어온 쿠팡이츠 실시간 현황이 없어요.</div></div>';return;}
   var pills=names.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+['',].concat(names).map(function(n){return '<button type="button" class="cl-pill'+(A.hub===n?' on':'')+'" onclick="_clHub(\''+esc(n).replace(/\\/g,'').replace(/'/g,'')+'\')">'+(n?esc(n):'전체')+'</button>';}).join('')+'</div>':'';
-  h+=_clTodayHtml(v,d.autoAt)+'<div class="bs-sub" style="margin-top:-4px">오늘 실적·피크타임·주간 실적은 쿠팡이츠 화면 그대로(협력사 전체)예요.</div>'+_clPeaksHtml(v)+pills+_clHubsHtml(v,A.hub?[A.hub]:null)+_clWeekHtml(v)
+  // 거점(협력사)별 (2026-12-08 '배민처럼 거점 분리'): 거점 버튼을 누르면 오늘 실적·피크타임·주간도 그 거점 값(siteVals)으로
+  var sv=A.hub&&S[A.hub]?Object.assign({},S[A.hub],{hubs:v.hubs}):v;
+  h+=pills+_clTodayHtml(sv,d.autoAt)+'<div class="bs-sub" style="margin-top:-4px">'+(A.hub?(S[A.hub]?esc(A.hub)+' 거점 값이에요.':esc(A.hub)+' 거점 값이 아직 따로 안 들어와서 협력사 전체 값을 보여 줘요.'):'협력사 전체 값이에요. 거점 버튼을 누르면 거점별로 나눠 봐요.')+'</div>'+_clPeaksHtml(sv)+_clHubsHtml(v,A.hub?[A.hub]:null)+_clWeekHtml(sv)
     +'<div class="cl-h">라이더별 오늘 현황 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'+_clRidersAdminHtml(R,A.hub)+'</div>';
   el.innerHTML=h;
 }
@@ -18719,7 +18721,7 @@ function _clDrvFetch(did){
   if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._clDrvAt&&now-window._clDrvAt<60000)return;window._clDrvAt=now;
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/cp-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
-      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[]};
+      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{}};
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
     }).catch(function(){});
 }
@@ -18728,7 +18730,9 @@ function _clDrvInner(){
   var D=window._clD||{},v=D.v,mine=D.mine||[];
   if(!v&&!mine.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
   var my=mine.map(function(m){return m.h;}).filter(Boolean);
-  var all=v?'<div style="display:grid;gap:12px">'+_clTodayHtml(v,D.at)+_clPeaksHtml(v)+_clHubsHtml(v,my)+_clWeekHtml(v)+'</div>':'';
+  // 본인 거점 값이 있으면 그 거점 기준 (서버가 기사에게는 본인 거점만 보냄)
+  var sk=Object.keys(D.sites||{}),sv=v&&sk.length?Object.assign({},D.sites[sk[0]],{hubs:v.hubs}):v;
+  var all=v?'<div style="display:grid;gap:12px">'+(sk.length?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(sk[0])+' 거점</div>':'')+_clTodayHtml(sv,D.at)+_clPeaksHtml(sv)+_clHubsHtml(v,my)+_clWeekHtml(sv)+'</div>':'';
   var T=window._clDrvT==='me'&&mine.length?'me':(window._clDrvT==='all'||!mine.length?'all':'me');
   var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_clDrvTab(\''+k+'\')" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
   return _clCss()+(mine.length&&all?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('me','내 현황')+tb('all','전체 현황')+'</div>':'')+(T==='me'?_clMineHtml(mine,D.at):all);

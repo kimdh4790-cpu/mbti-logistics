@@ -166,6 +166,39 @@ async function main() {
     log('실시간 현황: 달성 ' + vals.today.pct + '% · 배정 ' + vals.today.asg + ' · 처리 ' + vals.today.proc + ' · 잔여 ' + vals.today.left +
       ' · 피크 ' + vals.peaks.filter(p => p.tg != null).length + '칸 · 협력사 ' + vals.hubs.length + '곳 · 주간 ' + vals.week.pct + '%');
 
+    // 거점(협력사)별 (사용자 2026-12-08 '배민처럼 거점 분리'): 화면 위쪽의 협력사 이름을 눌러 바꿔 가며 다시 읽음
+    // 눌러도 화면이 안 바뀌는 구조면(전체 합계 화면) 거점별 값은 보내지 않음 — 로그로 확인
+    const sites = {};
+    // 거점 목록은 고정하지 않고 매번 쿠팡이츠 화면의 협력사 표에서 읽음 (사용자 2026-12-08 '거점이 늘어나면 맞춰서 자동으로')
+    const names = vals.hubs.map(h => h.n).filter(Boolean).slice(0, 10);
+    if (names.length > 1) {
+      const seen = [];
+      for (const nm of names) {
+        try {
+          const els = page.getByText(nm, { exact: true });
+          let clicked = false;
+          for (let i = 0; i < await els.count() && !clicked; i++) {
+            const el = els.nth(i);
+            const box = await el.boundingBox().catch(() => null);
+            if (box && box.y < 200 && await el.isVisible().catch(() => false)) { await el.click({ timeout: 4000 }).then(() => { clicked = true; }).catch(() => {}); }
+          }
+          if (!clicked) { log('[' + nm + '] 위쪽 협력사 버튼을 못 찾음'); continue; }
+          await page.waitForTimeout(3000);
+          const tx = await page.evaluate(() => document.body.innerText);
+          fs.writeFileSync(path.join(DIR, 'last-cp-dash-' + names.indexOf(nm) + '.txt'), page.url() + '\n\n' + tx);
+          const sv = parseDash(tx);
+          if (!looksValid(sv)) { log('[' + nm + '] 숫자를 찾지 못함'); continue; }
+          sites[nm] = sv;
+          seen.push(JSON.stringify([sv.today, sv.peaks]));
+          log('[' + nm + '] 달성 ' + sv.today.pct + '% · 배정 ' + sv.today.asg + ' · 처리 ' + sv.today.proc + ' · 피크 목표 ' + sv.peaks.map(p => p.tg).join('/'));
+        } catch (e) { log('[' + nm + '] 거점 전환 실패', e.message); }
+      }
+      if (Object.keys(sites).length > 1 && new Set(seen).size === 1 && seen[0] === JSON.stringify([vals.today, vals.peaks])) {
+        log('거점을 눌러도 숫자가 같음 — 이 화면은 거점 전환이 아닌 것 같아 거점별 값은 빼고 보냄');
+        for (const k of Object.keys(sites)) delete sites[k];
+      }
+    }
+
     // 라이더 현황
     let riders = [];
     if (await gotoRiders(page)) {
@@ -176,6 +209,28 @@ async function main() {
       fs.writeFileSync(path.join(DIR, 'last-cp-riders.txt'), page.url() + '\n\n' + t2);
       const tb = findTable(await page.evaluate(readTablesInPage).catch(() => []), /이름/);
       riders = parseRiderTable(tb);
+      // 위쪽 협력사 버튼이 표를 거점별로 거르는 구조일 수 있어, 거점마다 눌러 읽고 합침(같은 거점·이름은 한 번만)
+      if (names.length > 1) {
+        const key = o => o.h + '|' + o.n + '|' + (o.ph || '');
+        const have = new Set(riders.map(key));
+        for (const nm of names) {
+          try {
+            const els = page.getByText(nm, { exact: true });
+            let clicked = false;
+            for (let i = 0; i < await els.count() && !clicked; i++) {
+              const el = els.nth(i), box = await el.boundingBox().catch(() => null);
+              if (box && box.y < 200 && await el.isVisible().catch(() => false)) await el.click({ timeout: 4000 }).then(() => { clicked = true; }).catch(() => {});
+            }
+            if (!clicked) continue;
+            await page.waitForTimeout(2500);
+            await pickMaxRows(page);
+            const more = parseRiderTable(findTable(await page.evaluate(readTablesInPage).catch(() => []), /이름/));
+            let add = 0;
+            for (const o of more) { if (!o.h) o.h = nm; if (!have.has(key(o))) { have.add(key(o)); riders.push(o); add++; } }
+            log('[' + nm + '] 라이더 표 ' + more.length + '명 (새로 ' + add + '명)');
+          } catch (e) {}
+        }
+      }
       const tot = (t2.match(/이름\s*\/\s*연락처\s*(\d+)\s*명/) || [])[1];
       log('라이더 ' + riders.length + '명 읽음' + (tot ? ' / 화면 합계 ' + tot + '명' : '') + (tb ? '' : ' (표를 못 찾음)') + ' · 연락처 ' + riders.filter(r => r.ph).length + '명');
       if (tb && !riders.length) log('라이더 표 머리글: ' + JSON.stringify(tb.cols));
@@ -186,7 +241,7 @@ async function main() {
     try { fs.writeFileSync(path.join(DIR, 'last-cp-api.json'), JSON.stringify(api, null, 2)); } catch (e) {}
     log('쿠팡이츠 데이터 주소 ' + Object.keys(api).length + '개 (last-cp-api.json):\n  ' + Object.keys(api).slice(0, 30).join('\n  '));
 
-    const r = await post({ vals, riders }, cfg.key);
+    const r = await post({ vals, riders, sites }, cfg.key);
     let pushed = ''; try { const j = JSON.parse(r.text); pushed = j.linked != null ? ' · 기사 연결 ' + j.linked + '명' : ''; } catch (e) {}
     log('DONWAY 로 보냄', r.status + pushed + (r.status >= 300 ? ' | 응답 ' + r.text.slice(0, 160) : ''));
     if (r.status < 300) {
