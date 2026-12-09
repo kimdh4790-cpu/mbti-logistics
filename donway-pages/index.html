@@ -15206,8 +15206,9 @@ function _cpDayLbl(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('
 // 대리점 익일 정산서: 날짜별(최근 날부터) 죽 내려 보기 (사용자 2026-12-09 "대리점은 날짜별, 스크롤해서")
 function _cpDayStmtList(results,c){
   var W=_bsW,by={};
-  var pc={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){if(x.d)pc[x.r.name]=x.d.dlvPayCycle==='day'?'day':'week';});
-  (results||[]).forEach(function(r){(r.days||[]).forEach(function(d){if(d.rp==null||!(d.orders||d.rp))return;var x=_cpDayCalc(r,d,c);x.name=r.name;x.cy=pc[r.name]||'';(by[d.date]=by[d.date]||[]).push(x);});});
+  var pc={},dd={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){if(x.d){pc[x.r.name]=x.d.dlvPayCycle==='day'?'day':'week';dd[x.r.name]=x.d;}});
+  window._cpPayQ={};
+  (results||[]).forEach(function(r){(r.days||[]).forEach(function(d){if(d.rp==null||!(d.orders||d.rp))return;var x=_cpDayCalc(r,d,c);x.name=r.name;x.cy=pc[r.name]||'';x.k=d.date+'|'+r.name;window._cpPayQ[x.k]={wd:d.date,name:r.name,amt:x.pay,drv:dd[r.name]||null};(by[d.date]=by[d.date]||[]).push(x);});});
   var dl=Object.keys(by).sort().reverse();
   if(!dl.length)return '<div class="bs-empty" data-s="stmt">하루치 리포트를 올리면 날짜별 익일 정산서가 여기 쌓여요.</div>';
   return '<div data-s="stmt" style="display:grid;gap:10px">'+dl.map(function(D){
@@ -15215,7 +15216,7 @@ function _cpDayStmtList(results,c){
     return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
       +'<table><thead><tr><th>기사</th><th>건수</th><th>실지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th></tr></thead><tbody>'
       +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
-        +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<span style="color:#b45309">아직</span>':'-'))+'</td></tr>';}).join('')
+        +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<button type="button" class="bs-btn" style="min-height:36px;padding:0 10px;font-size:12px;white-space:nowrap" data-k="'+esc(x.k)+'" onclick="_cpDayPaid(this.getAttribute(\'data-k\'))">이체 완료</button>':'-'))+'</td></tr>';}).join('')
       +'</tbody></table></div>';}).join('')+'</div>';
 }
 // 기사 앱 익일 정산서: 그날그날 (최근 날부터, 합산 없음). c = _dwCpeStmt 결과(daily 있을 때만)
@@ -15230,6 +15231,23 @@ function _dwCpeDailyHtml(c){
       +(x.bk?R('세무 기장비','−'+W(x.bk)+'원','color:var(--text3)'):'')+(x.df?R('대리점 수수료','−'+W(x.df)+'원','color:var(--text3)'):'')
       +R('<b>받을 금액</b>','<b>'+W(x.paid||x.pay)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:6px')
     +'</div>';}).join('')+'</div>';
+}
+// 익일 정산서에서 바로 '이체 완료' → 달력 일정산 등록(준 날 = 오늘, 일한 날 = 그 카드 날짜, 금액 = 보낼 금액). 달력에 직접 넣지 않아도 됨 (사용자 2026-12-09 "깔끔하게 정리")
+window._cpDayPaid=function(k){
+  var q=(window._cpPayQ||{})[k];if(!q||!_db||!_CU)return;
+  if(!confirm(q.name+' '+_cpDayLbl(q.wd)+' 근무분 '+_bsW(q.amt)+'원을 이체했다고 기록할까요?\n(달력에 오늘 날짜로 들어가고, 주 정산에서 빠져요)'))return;
+  var t=new Date(Date.now()+9*3600e3).toISOString().slice(0,10),d=q.drv||{};
+  _db.collection('cal_memos').add({type:'daypay',dealerId:_CU.dealerId||_CU.uid,date:t,ym:t.slice(0,7),day:parseInt(t.slice(8),10)||1,
+    plat:'cpe',drvId:d._id||'',uid:d.uid||d.userId||'',name:q.name,amount:q.amt,note:'',workDate:q.wd,
+    text:'일정산 '+q.name+' '+q.amt.toLocaleString()+'원 (쿠팡이츠, '+q.wd.slice(5).replace('-','.')+' 근무)',createdAt:firebase.firestore.FieldValue.serverTimestamp()})
+  .then(function(){toast(q.name+' '+_bsW(q.amt)+'원 이체 기록');window._cpStmtKind='day';_dwDeliveryLoad(_CU.dealerId||_CU.uid,window._dwSettleYm);})
+  .catch(function(e){toast('기록 실패: '+e.message);});
+};
+// 정산 화면 맨 위 일정산 순서 안내 (익일 표는 정산서 › 익일 정산서 한 곳에서만)
+function _cpDayGuide(){
+  return '<div class="bs-box" data-s="settle" style="padding:12px"><div class="bs-h" style="margin:0 0 6px">일정산 순서</div>'
+    +'<div class="bs-sub" style="line-height:1.7">① 위 <b>하루치</b> 칸에 그날 리포트 올리기<br>② <b>정산서 › 익일 정산서</b>에서 금액 확인 후 이체하고 <b>이체 완료</b> 누르기 (금·토·일 근무분은 월요일)<br>③ 주 정산서에는 이체한 날은 빠지고 <b>추가분만</b> 나와요 (②에서 못 누른 건 달력에서 직접 등록해도 돼요)</div>'
+    +'<button type="button" class="bs-btn" style="min-height:44px;margin-top:8px" onclick="window._cpStmtKind=\'day\';_cpGoSec(\'stmt\');_cpRerender()">익일 정산서 열기</button></div>';
 }
 function _cpDayHtml(results,c){
   var W=_bsW,dates={};(results||[]).forEach(function(r){(r.days||[]).forEach(function(d){if(d.rp!=null&&(d.orders||d.rp))dates[d.date]=1;});});
@@ -15270,7 +15288,7 @@ function _cpHtml(results,ym,did,c,T){
       +'<div class="bs-tile"><span>실지급 합계</span><b>'+W(T.net)+'원</b></div>'
       +'<div class="bs-tile key"><span>회사 수입 (부가세 + 마진 − 추가지급'+(_dwEvAll(c).length?' − 이벤트':'')+(c.dfVal?' + 대리점 수수료':'')+')</span><b class="'+(T.cp>=0?'pos':'neg')+'">'+(T.cp>=0?'+':'−')+W(Math.abs(T.cp))+'원</b></div>'
     +'</div>'
-    +_cpDayHtml(results,c)
+    +_cpDayGuide()
     +'<div class="bs-sub" data-s="settle">마진 '+esc(_dwMarginLabel(c))+' · '+esc(_dwOverLabel(c))+' 추가 · 부가세 수입 10% · 공제 '+(c.taxRate>0?'원천징수 '+_dwPct(c.taxRate)+' · ':'')+'고용 '+_dwPct(c.empRate)+' · 산재 '+_dwPct(c.indRate)+(c.bkVal?' · 세무 기장비 '+_dwBkLabel(c):'')+(c.dfVal?' · 대리점 수수료 '+_dwDfLabel(c):'')+' · <a href="#" onclick="_cpGoSec(\'setup\');return false">마진·이벤트 바꾸기</a></div>';
   h+='<div class="bs-box" data-s="settle"><table><thead><tr><th>기사</th><th>건수</th><th>거절</th><th>수락률</th><th>쿠팡 지급</th><th>추가지급</th><th>세전</th>'+(_dwEvAll(c).length?'<th>이벤트</th>':'')+'<th>실지급</th><th>회사 수입</th></tr></thead><tbody>'
     +results.map(function(r){return '<tr><td class="nm">'+esc(r.name)+'<div style="font-size:10px;color:var(--text3);font-weight:400">'+(r.weeks||[]).length+'주 · '+r.days.length+'일</div></td><td>'+_cpNCell(r,did,ym)+'</td><td>'+W(r.totalRej)+'</td><td>'+_cpAccCell(r,did,ym)+'</td><td>'+W(r.coupang)+'</td><td>'+(r.over?'+'+W(r.over):'-')+'</td><td>'+W(r.preTax)+'</td>'
