@@ -13607,8 +13607,8 @@ function pageDeliverySettle(){
   c.innerHTML=_bsStyle()+'<div class="bs" id="bs-root" data-sec="'+window._cpSec+'">'
     +'<div class="bs-tabs"><button type="button" onclick="window._dwPlatTab=\'baemin\';pageDeliverySettle()">배민 정산</button><button class="on" type="button">쿠팡이츠 정산</button></div>'
     +_cpSecNav()
-    +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 쿠팡이츠 정산 엑셀</div><div class="bs-sub">쿠팡이츠 정산 엑셀(일자별 정산내역·종합 시트)을 올리면 날짜별로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌어요. 주('+_dwEatsWeekLabel()+')는 마지막 날이 속한 달로 정산해요.</div>'
-      +'<label class="bs-btn" id="dw-upload-zone">엑셀 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls" hidden onchange="_dwDeliveryFileLoad(this.files[0]);this.value=\'\'"></label></div></div>'
+    +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 쿠팡이츠 정산 엑셀</div><div class="bs-sub">쿠팡이츠 정산 엑셀(일자별 정산내역·종합 시트)을 올리면 날짜별로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌어요. 거점(수영·동래 등) 파일은 따로 올려도 서로 지우지 않고 거점별로 쌓여요(여러 개 한꺼번에 골라도 돼요). 주('+_dwEatsWeekLabel()+')는 마지막 날이 속한 달로 정산해요.</div>'
+      +'<label class="bs-btn" id="dw-upload-zone">엑셀 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls" multiple hidden onchange="_dwDeliveryFilesLoad(this.files);this.value=\'\'"></label></div></div>'
     +'<div id="dw-cp-preview" data-s="settle"></div>'
     +'<div id="cl-admin" data-s="live"></div>'
     +'<div id="dw-settle-results"><div class="bs-empty">불러오는 중…</div></div>'
@@ -13661,8 +13661,8 @@ window._cpGoSec=function(k){window._cpSec=k;var r=document.getElementById('bs-ro
   try{window.scrollTo(0,0);}catch(e){}};
 window._dwDeliveryDrop=function(e){
   e.preventDefault();
-  var f=e.dataTransfer&&e.dataTransfer.files[0];
-  if(f) _dwDeliveryFileLoad(f);
+  var fs=e.dataTransfer&&e.dataTransfer.files;
+  if(fs&&fs.length) _dwDeliveryFilesLoad(fs);
 };
 
 window._dwDeliveryImgDrop=function(e){
@@ -13900,13 +13900,32 @@ function _dwDeliveryFileLoad(file){
   };
   reader.readAsArrayBuffer(file);
 }
+// 거점별 엑셀 여러 개 한꺼번에 (사용자 2026-12-09 "수영·동래 각각 올릴 수 있게"): 파일마다 비밀번호 풀고 읽어 한 미리보기로 합침.
+//  각 파일의 거점은 엑셀 협력사명에서 자동(_dwCpXlHub). 못 찾으면 미리보기에서 거점을 고르게 함 → 저장 때 거점별로 따로 쌓임(_dwCpSaveParsed)
+window._dwDeliveryFilesLoad=function(files){
+  var list=Array.prototype.slice.call(files||[]);if(!list.length)return;
+  if(list.length===1)return _dwDeliveryFileLoad(list[0]);
+  toast('⏳ 파일 '+list.length+'개 읽는 중...');
+  var out=[],fail=[];
+  list.reduce(function(pr,file){return pr.then(function(){
+    return new Promise(function(ok){var rd=new FileReader();rd.onload=function(ev){ok(new Uint8Array(ev.target.result));};rd.onerror=function(){ok(null);};rd.readAsArrayBuffer(file);})
+    .then(function(u8){return u8?_dwUnlockXlsx(u8,file.name):null;})
+    .then(function(data){if(!data){fail.push(file.name);return;}
+      var wb=XLSX.read(data,{type:'array',cellDates:false,raw:true});out.push({name:file.name,parsed:_dwCpParseWb(wb).parsed});})
+    .catch(function(err){fail.push(file.name+(err&&err.dwMsg?' ('+err.message+')':''));});
+  });},Promise.resolve()).then(function(){
+    if(fail.length)toast('❌ 못 읽은 파일: '+fail.join(', '));
+    if(!out.length)return;
+    _dwDeliveryShowPreview(out,out.map(function(x){return x.name;}).join(', '));
+  });
+};
 function _dwDeliveryParseBytes(data,file){
     try{
       // cellDates:false → 날짜를 항상 Excel 시리얼 숫자로 반환
       var wb=XLSX.read(data,{type:'array',cellDates:false,raw:true});
       var R=_dwCpParseWb(wb);
       toast('✅ 기사 '+R.parsed.length+'명 읽었어요. 확인하고 저장을 눌러 주세요');
-      _dwDeliveryShowPreview(R.parsed, file.name);
+      _dwDeliveryShowPreview([{name:file.name,parsed:R.parsed}], file.name);
     }catch(err){toast('❌ '+(err.dwMsg?err.message:'파싱 오류: '+err.message));}
 }
 // 쿠팡이츠 정산 엑셀(주간 '일자별 정산내역' 또는 하루치 '일별 정산 리포트') → 기사별 {name,orders,amount,days,weekPay?,weekDetail?}
@@ -14078,8 +14097,10 @@ function _dwCpOrderDetail(wb,parsed,repDate){
   }
 }
 
-function _dwDeliveryShowPreview(parsed, fileName){
-  window._dwParsedDelivery=parsed;
+function _dwDeliveryShowPreview(files, fileName){
+  var parsed=[];files.forEach(function(f){parsed=parsed.concat(f.parsed);});
+  window._dwParsedDelivery=parsed;window._dwParsedFiles=files;
+  var multi=files.length>1;
   var zone=document.getElementById('dw-upload-zone');
   if(zone){zone.style.borderColor='#10b981';zone.style.background='rgba(16,185,129,.06)';}
   var res=document.getElementById('dw-settle-results');
@@ -14097,6 +14118,7 @@ function _dwDeliveryShowPreview(parsed, fileName){
       +'<div style="font-size:11px;font-weight:700;color:#10b981;margin-bottom:6px">✅ 파싱 완료: '+esc(fileName)+'</div>'
       +'<div style="font-size:12px;margin-bottom:4px">기사 '+parsed.length+'명 · 총 '+Math.round(totalOrders)+'건 · ₩'+Math.round(totalAmt).toLocaleString()+'</div>'
       +'<div style="font-size:11px;color:var(--text3)">📅 날짜 범위: <strong>'+esc(dateRangeStr)+'</strong> ('+dateList.length+'일)</div>'
+      +_dwPvHubHtml(files)
       +'<div style="font-size:10px;color:var(--text3);margin-top:4px">💡 저장 시 해당 날짜의 건수·금액만 갱신됩니다. 다른 날짜 데이터와 거절·취소 입력값은 유지됩니다.</div>'
     +'</div>'
     +'<div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">'
@@ -14114,7 +14136,7 @@ function _dwDeliveryShowPreview(parsed, fileName){
   html+='<th style="padding:7px 10px;text-align:right">합계</th></tr></thead><tbody>';
   parsed.slice().sort(function(a,b){return b.orders-a.orders;}).forEach(function(r){
     html+='<tr style="border-bottom:1px solid var(--border)">'
-      +'<td style="padding:7px 10px;font-weight:700">'+esc(r.name)+'</td>';
+      +'<td style="padding:7px 10px;font-weight:700">'+esc(r.name)+(multi&&r.hub?' <span style="font-size:10px;color:var(--text3);font-weight:600">'+esc(_cpHubName(r.hub))+'</span>':'')+'</td>';
     dateList.forEach(function(dt){
       var d=r.days[dt];
       if(d){
@@ -14154,6 +14176,18 @@ function _dwDeliveryShowPreview(parsed, fileName){
   else res.innerHTML=html;
 }
 
+// 미리보기: 파일마다 어느 거점으로 쌓이는지. 엑셀에서 거점을 못 찾으면 고르게 함(안 고르면 '거점 없음'으로 저장 → 같은 날 다른 거점 없는 파일과 겹침)
+function _dwPvHubHtml(files){
+  var hubs=(window._ddHubs||[]).slice();files.forEach(function(f){var h=f.parsed[0]&&f.parsed[0].hub;if(h&&!f.pick){var n=_cpHubName(h);if(hubs.indexOf(n)<0)hubs.push(n);}});
+  return '<div style="display:grid;gap:4px;margin-top:6px">'+files.map(function(f,i){
+    var h=(f.parsed[0]&&f.parsed[0].hub)||'',auto=h&&!f.pick;
+    if(auto)return '<div style="font-size:12px">📍 '+(files.length>1?esc(f.name)+' → ':'')+'거점 <b>'+esc(_cpHubName(h))+'</b> <span style="font-size:10px;color:var(--text3)">(엑셀에서 자동)</span></div>';
+    return '<label style="font-size:12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">📍 '+(files.length>1?esc(f.name)+' → ':'')+'거점 <select aria-label="거점 고르기" onchange="_dwPvHubPick('+i+',this.value)" style="min-height:36px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:14px"><option value="">거점 없음</option>'
+      +hubs.map(function(x){return '<option'+(x===h?' selected':'')+'>'+esc(x)+'</option>';}).join('')+'</select>'
+      +(h?'':'<span style="font-size:10px;color:#f59e0b">엑셀에서 거점을 못 찾았어요. 다른 거점 파일과 섞이지 않게 골라 주세요</span>')+'</label>';
+  }).join('')+'</div>';
+}
+window._dwPvHubPick=function(i,v){var f=(window._dwParsedFiles||[])[i];if(!f)return;f.pick=true;f.parsed.forEach(function(p){p.hub=v||'';});};
 window._dwDeliverySave=function(){
   var parsed=window._dwParsedDelivery;
   if(!parsed||!parsed.length){toast('먼저 파일을 업로드하세요');return;}
