@@ -14418,7 +14418,7 @@ function _dwEatsCfg(){
   o.bkType=o.bkType==='pct'?'pct':'won';o.bkVal=Math.max(0,+o.bkVal||0);
   o.dfType=o.dfType==='pct'?'pct':'won';o.dfVal=Math.max(0,+o.dfVal||0);
   o.marginType=o.marginType==='won'?'won':'pct';o.marginVal=Math.max(0,+o.marginVal||0);
-  if(c.noFeeFrom===undefined&&_dwIsMoidam())o.noFeeFrom='2026-12-09'; // 모이담: 12/9 근무분부터 수수료 안 뗌 (설정에서 바꾸거나 비울 수 있음)
+  o.noFeeFrom=c.noFeeFrom!==undefined?c.noFeeFrom:(_dwIsMoidam()?'2026-12-09':''); // 설정에서 바꾼 날짜도 반영 (_DW_EATS_DEFAULT에 키가 없어 저장값이 무시되던 것 수정, 2026-12-10) // 모이담: 12/9 근무분부터 수수료 안 뗌 (설정에서 바꾸거나 비울 수 있음)
   o.noFeeFrom=/^\d{4}-\d{2}-\d{2}$/.test(String(o.noFeeFrom||''))?o.noFeeFrom:'';o.nfPct=Math.max(0,+c.nfPct||0);
   o.overMin=Math.max(0,Math.floor(+o.overMin||0));o.overAmt=Math.max(0,Math.round(+o.overAmt||0));
   // 한 번도 저장 안 한 회사: 기존 회사는 확정 이벤트로, 2026-12-09 이후 가입한 대리점은 이벤트 없이 시작 (사용자 2026-12-09 '다른 대리점은 방식을 초반에 잡아주고 이후엔 수동')
@@ -15189,12 +15189,15 @@ function _dpEatsSplit(r,c){
   var pg=days.reduce(function(s2,b){return s2+b.g;},0),pn=days.reduce(function(s2,b){return s2+b.n;},0);
   var base=Math.max(0,(r.base!=null?r.base:r.preTax)-pg),g=r.base!=null?base+(+r.over||0)+(+r.ev||0):base,n=Math.max(0,(r.orders||0)-pn);
   var tax=Math.round(g*(+c.taxRate||0)),emp=Math.round(g*(+c.empRate||0)),ind=Math.round(g*(+c.indRate||0)),bk=_dwBk(c,g,n),df=_dwDf(c,g,n);
-  r.ds={diff:Math.max(0,pg-(r.base!=null?r.base:r.preTax||0)),days:days,paidSum:days.reduce(function(s2,b){return s2+b.amt;},0),base:base,over:r.over||0,ev:r.ev||0,g:g,n:n,tax:tax,emp:emp,ind:ind,bk:bk,df:df,net:g-tax-emp-ind-bk-df};
+  // 보낸 돈과 계산의 차이 (실지급 기준): 끝난 날 몫(주 기본 지급을 넘지 않게)에서 공제를 뺀 금액 vs 실제 보낸 합. +면 더 나감, −면 덜 나감
+  var pb=Math.min(pg,(r.base!=null?r.base:r.preTax)||0),pnet=pb-Math.round(pb*(+c.taxRate||0))-Math.round(pb*(+c.empRate||0))-Math.round(pb*(+c.indRate||0))-_dwBk(c,pb,pn)-_dwDf(c,pb,pn);
+  var paidSum=days.reduce(function(s2,b){return s2+b.amt;},0);
+  r.ds={diff:paidSum-pnet,days:days,paidSum:days.reduce(function(s2,b){return s2+b.amt;},0),base:base,over:r.over||0,ev:r.ev||0,g:g,n:n,tax:tax,emp:emp,ind:ind,bk:bk,df:df,net:g-tax-emp-ind-bk-df};
   r.pay=r.ds.net;
   return r;
 }
 // 대리점만: 익일로 보낸 날의 세전 합이 주 기본 지급보다 많으면 그 차이 (사용자 2026-12-10 "기본지급과 익일 합친 금액이 맞어?")
-function _dsDiffRow(r,R){var d=r&&r.ds;if(!d||!(d.diff>0))return '';return R('익일로 더 나간 금액 (세전) <span class="bs-badge na">대리점만</span>','<span class="neg">'+_bsW(d.diff)+'원</span>','s');}
+function _dsDiffRow(r,R){var d=r&&r.ds;if(!d||Math.abs(d.diff||0)<10)return '';return R((d.diff>0?'익일로 더 나간 금액':'익일로 덜 나간 금액')+' <span class="bs-badge na">대리점만</span>','<span class="'+(d.diff>0?'neg':'pos')+'">'+_bsW(Math.abs(d.diff))+'원</span>','s');}
 // 정산서 줄: 익일 정산 끝난 날(합산 안 함) → 주 정산 추가분 → 공제 → 주 정산 지급액. R(라벨,금액,종류) 종류: ''·'s'(작게)·'m'(공제)·'t'(합계)·'g'(초록)
 function _dsRowsCore(d,R,q,all,bkL,dfL){
   var W=function(n){return Math.round(+n||0).toLocaleString();},lb=function(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';};
@@ -15382,7 +15385,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
       var wkRp={},wkRpBad={};
       // 일주일치 파일(weekPay)이 있어도 그 주 모든 날에 하루치 rp가 있으면 rp 합이 기본 지급 (익일 정산과 같은 기준, 2026-12-10)
       mdays.forEach(function(x){var wk=_dwEatsWeekKey(x.date,ECFG.weekStart);if(!wk)return;if(x.rp==null){wkRpBad[wk]=1;return;}wkRp[wk]=(wkRp[wk]||0)+(+x.rp||0)-_cpCi(x,ECFG);}); // 하루치는 쿠팡 기사 산재(보수액 기준)를 미리 뺀 값
-      Object.keys(wkRpBad).forEach(function(k){delete wkRp[k];});Object.keys(wp).forEach(function(k){if(wp[k]!=null&&(wkRp[k]!=null||wkCp[k]!=null)&&!(wkRp[k]!=null&&_cpNoFee(ECFG,k)))wkRp[k]=Math.round(+wp[k]||0);}); // 일주일치 라이더별 실지급액이 오면 그 값 우선(쿠팡 실제 산재·고용 반영, 9% 안 뗌) // 하루치가 빠진 주는 일주일치 라이더별 실지급액 그대로 (9% 안 뗌)
+      Object.keys(wkRpBad).forEach(function(k){delete wkRp[k];});Object.keys(wp).forEach(function(k){if(wp[k]!=null&&(wkRp[k]!=null||wkCp[k]!=null)&&!(wkRp[k]!=null&&_cpNoFee(ECFG,k))){var fb=0;if(_cpNoFee(ECFG,k))mdays.forEach(function(x){if(_dwEatsWeekKey(x.date,ECFG.weekStart)===k)fb+=_cpFeeOf(ECFG,x.amount,x.orders);});wkRp[k]=Math.round(+wp[k]||0)+fb;}}); // 9% 안 떼는 주(nofee)는 일주일치 값에 수수료 되돌림 // 일주일치 라이더별 실지급액이 오면 그 값 우선(쿠팡 실제 산재·고용 반영, 9% 안 뗌) // 하루치가 빠진 주는 일주일치 라이더별 실지급액 그대로 (9% 안 뗌)
       cpEx=Object.keys(wkCp).reduce(function(s2,k){return s2+wkCp[k];},0); // 주별 합 = 쿠팡 지급 (반올림 맞춤)
       var accM=(window._dwAccManual||{})[d.name];accM=accM!=null&&accM!==''&&isFinite(+accM)?Math.min(100,Math.max(0,+accM)):null;
       var nM=(window._dwOrdManual||{})[d.name];nM=nM!=null&&nM!==''&&isFinite(+nM)?Math.max(0,Math.round(+nM)):null;
