@@ -15212,7 +15212,7 @@ function _cpDayStmtList(results,c){
   if(!dl.length)return '<div class="bs-empty" data-s="stmt">하루치 리포트를 올리면 날짜별 익일 정산서가 여기 쌓여요.</div>';
   return '<div data-s="stmt" style="display:grid;gap:10px">'+dl.map(function(D){
     var rows=by[D].sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;}),sum=rows.reduce(function(s2,x){return s2+x.pay;},0);
-    return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_bmAddDays(D,1))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
+    return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
       +'<table><thead><tr><th>기사</th><th>건수</th><th>실지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th></tr></thead><tbody>'
       +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
         +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<span style="color:#b45309">아직</span>':'-'))+'</td></tr>';}).join('')
@@ -15242,7 +15242,7 @@ function _cpDayHtml(results,c){
   rows.sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;});
   var dayN=rows.filter(function(x){return x.cy==='day';}),sumDay=dayN.reduce(function(s2,x){return s2+x.pay;},0);
   var lbl=function(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';};
-  var nx=_bmAddDays(D,1);
+  var nx=_dpPayDay(D);
   return '<div class="bs-box" data-s="settle" style="padding:12px">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><div class="bs-h" style="margin:0">익일 정산 · '+lbl(D)+' 근무분</div>'
     +'<select aria-label="근무한 날" onchange="window._cpDay=this.value;_cpRerender()" style="min-height:40px;border:1px solid var(--border);border-radius:8px;padding:0 8px;background:var(--bg);color:var(--text)">'+dl.slice().reverse().map(function(x){return '<option value="'+x+'"'+(x===D?' selected':'')+'>'+lbl(x)+'</option>';}).join('')+'</select></div>'
@@ -25997,8 +25997,11 @@ function _openDayPayModal(dateStr){
       +'<div style="display:grid;gap:4px;font-size:12px;color:var(--text3)">플랫폼<div id="dp-plat" style="display:flex;gap:6px">'
         +[['bm','배민'],['cpe','쿠팡이츠']].map(function(p){return '<button type="button" data-p="'+p[0]+'" onclick="_dpPlatSet(\''+p[0]+'\')" style="flex:1;min-height:44px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-weight:700;cursor:pointer">'+p[1]+'</button>';}).join('')
       +'</div></div>'
-      +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">일한 날 (이 날이 들어간 주·달 정산에서 빠져요)<input id="dp-wd" type="date" value="'+esc(_dpPrevDay(dateStr))+'" max="'+esc(dateStr)+'" style="'+inp+'"></label>'
-      +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">지급한 금액 (원)<input id="dp-amt" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 85000" style="'+inp+'"></label>'
+      // 월요일 = 금·토·일 근무분을 한꺼번에 줌 (사용자 2026-12-09 "금·토·일 근무 건은 월요일에 정산"): 날마다 금액 칸, 넣은 날만 따로 저장
+      +(_dpIsMon(dateStr)?'<div style="display:grid;gap:6px;font-size:12px;color:var(--text3)">월요일 지급 · 금·토·일 근무분 (날마다 금액, 안 준 날은 비워 두세요)'
+        +[3,2,1].map(function(k,i){var w=_bmAddDays(dateStr,-k);return '<label style="display:grid;grid-template-columns:96px 1fr;gap:8px;align-items:center"><span style="font-weight:700;color:var(--text)">'+_cpDayLbl(w)+'</span><input id="dp-amt-'+i+'" data-wd="'+w+'" type="number" min="0" step="1" inputmode="numeric" placeholder="금액 (원)" style="'+inp+'"></label>';}).join('')+'</div>'
+      :'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">일한 날 (이 날이 들어간 주·달 정산에서 빠져요)<input id="dp-wd" type="date" value="'+esc(_dpPrevDay(dateStr))+'" max="'+esc(dateStr)+'" style="'+inp+'"></label>'
+      +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">지급한 금액 (원)<input id="dp-amt" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 85000" style="'+inp+'"></label>')
       +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">메모 (선택)<input id="dp-note" type="text" maxlength="40" placeholder="예: 계좌 이체" style="'+inp+'"></label>'
       +'<div style="display:flex;gap:8px"><button type="button" onclick="document.getElementById(\'mo-daypay\').remove()" style="flex:1;min-height:44px;border-radius:8px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-weight:700;cursor:pointer">닫기</button>'
       +'<button type="button" id="dp-save" onclick="_saveDayPay(\''+esc(dateStr)+'\')" style="flex:2;min-height:44px;border-radius:8px;border:none;background:#08101f;color:#e9cf8c;font-weight:800;cursor:pointer">등록</button></div>'
@@ -26017,28 +26020,37 @@ function _openDayPayModal(dateStr){
 }
 window._dpPlatSet=function(p){window._dpPlat=p;document.querySelectorAll('#dp-plat button').forEach(function(b){var on=b.getAttribute('data-p')===p;b.style.background=on?'#08101f':'var(--bg)';b.style.color=on?'#e9cf8c':'var(--text)';});};
 window._dpDrvPick=function(){var i=(document.getElementById('dp-drv')||{}).value,d=(window._dpDrvs||[])[+i];if(i===''||!d)return;if(d.plat==='bm'||d.plat==='cpe')_dpPlatSet(d.plat);};
+function _dpIsMon(d){return new Date(String(d)+'T00:00:00Z').getUTCDay()===1;}
+// 근무일 → 지급일: 금·토·일 근무분은 다음 월요일, 나머지는 다음 날 (사용자 2026-12-09)
+function _dpPayDay(w){var g=new Date(String(w)+'T00:00:00Z').getUTCDay();return _bmAddDays(w,g===5?3:g===6?2:1);}
 function _saveDayPay(dateStr){
   var i=(document.getElementById('dp-drv')||{}).value,d=(window._dpDrvs||[])[+i];
-  var amt=Math.round(parseFloat((document.getElementById('dp-amt')||{}).value)||0),note=String((document.getElementById('dp-note')||{}).value||'').trim(),p=window._dpPlat;
+  var note=String((document.getElementById('dp-note')||{}).value||'').trim(),p=window._dpPlat;
   if(i===''||!d){toast('기사를 골라 주세요');return;}
   if(!p){toast('배민인지 쿠팡이츠인지 골라 주세요');return;}
-  if(amt<=0){toast('지급한 금액을 넣어 주세요');return;}
-  var wd=String((document.getElementById('dp-wd')||{}).value||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(wd)){toast('일한 날을 골라 주세요');return;}
+  var items=[];
+  if(document.getElementById('dp-amt-0')){[0,1,2].forEach(function(k){var el=document.getElementById('dp-amt-'+k);var a=Math.round(parseFloat(el&&el.value)||0);if(a>0)items.push({wd:el.getAttribute('data-wd'),amt:a});});
+    if(!items.length){toast('준 날의 금액을 넣어 주세요');return;}}
+  else{var amt=Math.round(parseFloat((document.getElementById('dp-amt')||{}).value)||0);if(amt<=0){toast('지급한 금액을 넣어 주세요');return;}
+    var wd=String((document.getElementById('dp-wd')||{}).value||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(wd)){toast('일한 날을 골라 주세요');return;}
+    items.push({wd:wd,amt:amt});}
   var bt=document.getElementById('dp-save');if(bt)bt.disabled=true;
-  _db.collection('cal_memos').add({
-    type:'daypay',dealerId:_CU.dealerId||_CU.uid,date:dateStr,ym:dateStr.slice(0,7),day:parseInt(dateStr.slice(8),10)||1,
-    plat:p,drvId:d.docId,uid:d.uid,name:d.name,amount:amt,note:note,workDate:wd,
-    text:'일정산 '+d.name+' '+amt.toLocaleString()+'원 ('+(p==='bm'?'배민':'쿠팡이츠')+')'+(note?' · '+note:''),
-    createdAt:firebase.firestore.FieldValue.serverTimestamp()
-  }).then(function(){
-    toast(d.name+' 일정산 '+amt.toLocaleString()+'원 등록');
+  var did=_CU.dealerId||_CU.uid,day=parseInt(dateStr.slice(8),10)||1;
+  Promise.all(items.map(function(x){return _db.collection('cal_memos').add({
+    type:'daypay',dealerId:did,date:dateStr,ym:dateStr.slice(0,7),day:day,
+    plat:p,drvId:d.docId,uid:d.uid,name:d.name,amount:x.amt,note:note,workDate:x.wd,
+    text:'일정산 '+d.name+' '+x.amt.toLocaleString()+'원 ('+(p==='bm'?'배민':'쿠팡이츠')+', '+x.wd.slice(5).replace('-','.')+' 근무)'+(note?' · '+note:''),
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()});})).then(function(){
+    var tot=items.reduce(function(s2,x){return s2+x.amt;},0);
+    toast(d.name+' 일정산 '+tot.toLocaleString()+'원 등록'+(items.length>1?' ('+items.length+'일)':''));
     // 여러 명을 이어서 넣을 수 있게 창은 열어 두고 칸만 비움
-    var a=document.getElementById('dp-amt'),n=document.getElementById('dp-note'),s=document.getElementById('dp-drv'),st=document.getElementById('dp-st');
-    if(a)a.value='';if(n)n.value='';if(s)s.value='';if(bt)bt.disabled=false;
-    if(st)st.innerHTML=(st.innerHTML?st.innerHTML+'<br>':'')+'등록됨: '+esc(d.name)+' '+amt.toLocaleString()+'원';
-    _calSelectDay(parseInt(dateStr.slice(8),10));
-    var dot=document.getElementById('cal-dots-'+(parseInt(dateStr.slice(8),10)));
-    if(dot)dot.innerHTML+=_calDotHtml({type:'daypay',name:d.name,amount:amt});
+    document.querySelectorAll('#mo-daypay input[type=number]').forEach(function(el){el.value='';});
+    var n=document.getElementById('dp-note'),sl=document.getElementById('dp-drv'),st=document.getElementById('dp-st');
+    if(n)n.value='';if(sl)sl.value='';if(bt)bt.disabled=false;
+    if(st)st.innerHTML=(st.innerHTML?st.innerHTML+'<br>':'')+'등록됨: '+esc(d.name)+' '+tot.toLocaleString()+'원'+(items.length>1?' ('+items.map(function(x){return x.wd.slice(5).replace('-','.');}).join(', ')+')':'');
+    _calSelectDay(day);
+    var dot=document.getElementById('cal-dots-'+day);
+    if(dot)dot.innerHTML+=_calDotHtml({type:'daypay',name:d.name,amount:tot});
   }).catch(function(e){if(bt)bt.disabled=false;toast('등록 실패: '+e.message);});
 }
 window._openDayPayModal=_openDayPayModal;window._saveDayPay=_saveDayPay;
