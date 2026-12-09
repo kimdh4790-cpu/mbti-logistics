@@ -15030,7 +15030,9 @@ function _cpTopRow(ym,has,did){
   +'</div>'
   +(has?'<div class="bs-st" id="dw-cpe-st" data-s="stmt">'+(sent?'기사 앱 발송 '+_bsWhen(window._dwCpeSent.at)+' · 확인 중...':'아직 기사에게 보내지 않았어요. 확인이 끝나면 \'기사에게 정산서 보내기\'를 눌러 주세요.')+'</div>':'');
 }
-function _cpEvItemsLbl(r){return (r.evItems||[]).map(function(x){return Object.assign({},x,{name:x.name+(x.week?' ('+x.week.slice(5).replace('-','.')+'~)':'')});});}
+// 끝난 주(weekEnd < 오늘 KST)엔 'n건 더 하면' 안내를 숨김 (사용자 2026-12-10)
+function _cpWkOver(x){return !!(x&&x.weekEnd&&x.weekEnd<new Date(Date.now()+9*3600e3).toISOString().slice(0,10));}
+function _cpEvItemsLbl(r){return (r.evItems||[]).map(function(x){return Object.assign({},x,{name:x.name+(x.week?' ('+x.week.slice(5).replace('-','.')+'~)':''),hint:_cpWkOver(x)?'':x.hint});});}
 function _cpEvCard(results,c,did,ym){
   if(!_dwEvAll(c).length)return '';
   var hasMan=_dwEvAll(c).some(function(e){return e.type==='manual';}),man=window._dwEvManual||{};
@@ -15190,7 +15192,7 @@ function _dsRowsCore(d,R,q,all,bkL,dfL){
   var W=function(n){return Math.round(+n||0).toLocaleString();},lb=function(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';};
   var h=R('<b>익일 정산 끝난 날 ('+d.days.length+'일)</b>','<span style="font-size:11px">합산 안 함</span>','')
     +d.days.map(function(b){return R(_DP_CHK+lb(b.date)+' 근무 '+W(b.n)+'건'+(b.paid.length?' · '+b.paid.map(function(p){return p.slice(5).replace('-','.');}).join(', ')+' 지급':''),W(b.amt)+'원 지급','s');}).join('');
-  h+=R('<b>주 정산 추가분</b>','','');
+  if(d.base>0||d.over>0||d.ev>0)h+=R('<b>주 정산 추가분</b>','','');
   if(d.base>0)h+=R('익일 정산 안 한 날 기본 지급','+'+W(d.base)+'원','g');
   if(d.over>0)h+=R('추가지급','+'+W(d.over)+'원','g');
   if(d.ev>0)h+=R('이벤트','+'+W(d.ev)+'원','g');
@@ -15790,7 +15792,7 @@ function _dwCpeStmt(r,ym,DC,au,tiers){
   var lw=weeks[weeks.length-1],nx=null;
   if(lw&&MG){if(+DC.overAmt>0&&lw.count<=+DC.overMin)nx={min:R(+DC.overMin+1),rate:R(DC.overAmt),left:R(+DC.overMin+1-lw.count)};}
   else if(lw)ts.some(function(t){if(+t.min>lw.count){nx={min:R(t.min),rate:R(t.rate),left:R(t.min-lw.count)};return true;}return false;});
-  var evs=(r.evItems||[]).map(function(x){return {name:String(x.name||''),week:x.week||'',weekEnd:x.weekEnd||'',ok:!!x.ok,ex:!!x.ex,amt:R(x.amt),note:String(x.note||''),hint:String(x.hint||'')};});
+  var evs=(r.evItems||[]).map(function(x){return {name:String(x.name||''),week:x.week||'',weekEnd:x.weekEnd||'',ok:!!x.ok,ex:!!x.ex,amt:R(x.amt),note:String(x.note||''),hint:_cpWkOver(x)?'':String(x.hint||'')};});
   return {ym:ym,name:r.name,hubs:(r.hubs||[]).map(function(x){return {h:String(x.h),n:R(x.n)};}),acc:r.accM!=null?r.accM:null,n:R(r.orders),rej:R(r.totalRej),can:R(r.totalCan),topRate:R(r.topRate),weeks:weeks,next:nx,mode:MG?'margin':(DC.tierMode==='flat'?'flat':'prog'),base:R(r.base!=null?r.base:r.preTax),over:R(r.over),overMin:MG?R(DC.overMin):0,overAmt:MG?R(DC.overAmt):0,ev:R(r.ev),evs:evs,
     gross:R(r.preTax),tax:R(r.tax33),emp:R(r.taxEmp),ind:R(r.taxWork),bk:R(r.bk),df:R(r.df),net:R(r.net),
     all:!!DC.all,rates:{wh:P(DC.taxRate),emp:P(DC.empRate),ind:P(DC.indRate)},bkLabel:r.bk?_dwBkLabel(DC):'',dfLabel:r.df?_dwDfTxt(DC,r.orders):'',forAu:au,dp:(r.dp||[]).map(function(x){return {date:x.date,paid:x.paid||'',amt:R(x.amt),dn:x.dn!=null?R(x.dn):null,dv:x.dv!=null?R(x.dv):null};}),dpSum:R(r.dpSum),pay:R(r.dpSum?r.pay:r.net),ds:r.ds?JSON.parse(JSON.stringify(r.ds)):null,bkL:_dwBkLabel(DC),dfL:r.ds&&r.ds.df?_dwDfTxt(DC,r.ds.n):''};
