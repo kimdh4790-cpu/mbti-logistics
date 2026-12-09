@@ -17047,6 +17047,8 @@ function _dwCpeDriverCard(c){
   var W=function(n){return Math.round(+n||0).toLocaleString();};
   var R=function(a,v,st){return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;'+(st||'')+'"><span>'+a+'</span><span style="white-space:nowrap;font-variant-numeric:tabular-nums">'+v+'</span></div>';};
   var q=c.rates||{},ym=String(c.ym||'');
+  // 응원 문구: 아직 안 끝난 주에만 '이번 주 n건 더 타면' (끝난 주엔 숨김, 사용자 2026-12-10 "마지막 주 119건 더 타면은 뭐야")
+  var _lw=(c.weeks||[])[(c.weeks||[]).length-1],_td=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
   // 수락률 = 건수 ÷ (건수 + 거절) — 이벤트 수락률과 같은 기준 (기사에게 보이는 항목, 사용자 2026-12-05)
   var _n=+c.n||0,_rj=+c.rej||0,_acc=c.acc!=null&&c.acc!==''?(+c.acc).toFixed(1)+'%':(_n+_rj)>0?(Math.round(_n/(_n+_rj)*1000)/10).toFixed(1)+'%':'-'; // 대리점이 직접 넣은 수락률 우선 (2026-12-07)
   var wk=(c.weeks||[]).map(function(w){
@@ -17068,7 +17070,7 @@ function _dwCpeDriverCard(c){
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">취소</div><div style="font-size:20px;font-weight:900;color:#b45309">'+W(c.can)+'</div></div>'
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">수락률</div><div style="font-size:20px;font-weight:900;color:'+_accCol(_acc==='-'?null:parseFloat(_acc),'cpe')+'">'+_acc+'</div></div>'
     +'</div>'
-    +(c.next?'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:8px;background:rgba(37,99,235,.1);color:#1d4ed8">마지막 주 '+W(c.next.left)+'건 더 타면 '+(c.mode==='margin'?'그 건부터 건당 '+W(c.next.rate)+'원 추가예요':(c.mode==='flat'?'그 주 전체가 건당 ':'그 뒤 배달은 건당 ')+W(c.next.rate)+'원이에요')+'</div>':'')
+    +(c.next&&_lw&&(!_lw.weekEnd||_lw.weekEnd>=_td)?'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:8px;background:rgba(37,99,235,.1);color:#1d4ed8">이번 주 '+W(c.next.left)+'건 더 타면 '+(c.mode==='margin'?'그 건부터 건당 '+W(c.next.rate)+'원 추가예요':(c.mode==='flat'?'그 주 전체가 건당 ':'그 뒤 배달은 건당 ')+W(c.next.rate)+'원이에요')+'</div>':'')
     +(wk?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">주별 정산 ('+(c.mode==='margin'?'주 '+W(c.overMin+1)+'건째부터 건당 '+W(c.overAmt)+'원 추가':c.mode==='flat'?'도달 단가 전체 적용':'주 단위 누진 단가')+')</div>'+wk:'')
     +((c.evs||[]).length?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">이벤트</div>'+c.evs.map(function(x){
         return '<div style="padding:6px 0;border-bottom:1px solid var(--border)">'+R(esc(x.name)+(x.week?' <span style="color:var(--text3)">'+esc(x.week.slice(5).replace('-','.'))+'~</span>':''),x.ok?'<b style="color:#059669">+'+W(x.amt)+'원</b>':'<span style="color:var(--text3)">미달</span>')
