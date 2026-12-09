@@ -6401,6 +6401,19 @@ function showApp(){
           return keep.length?keep[0]:null;
         }).filter(Boolean);
       }
+      // ★ AI 정산을 안 쓰는 회사(배달대행만): AI 정산 묶음에 무료 메뉴(전자계약서·달력)만 남아 '사용 가능'처럼 보이던 것 →
+      //   묶음 전체를 잠금으로, 전자계약서는 배달대행 묶음으로 옮김 (사용자 2026-12-10 "잠금이 아닌 사용 가능하게 되어 있는데?")
+      //   메뉴 표시만 바꿈. AI 정산 기능 코드는 그대로
+      (function(){
+        var ai=MENUS.filter(function(g){return g&&String(g.s||'').indexOf('AI 정산')>=0;})[0];
+        if(!ai||ai.items.some(function(m){return m&&m._svcLocked;}))return;
+        var hasSettleItem=ai.items.some(function(m){return m&&(m.plan_key==='settle'||m.plan_key==='payout');});
+        if(hasSettleItem)return;
+        var src=MENUS_SETTLE.filter(function(g){return String(g.s||'').indexOf('AI 정산')>=0;})[0]||ai;
+        var dlv=MENUS.filter(function(g){return g&&String(g.s||'').indexOf('배달대행')>=0&&!g.items.some(function(m){return m&&m._svcLocked;});})[0];
+        if(dlv){ai.items.forEach(function(m){if(m&&m.plan_key==='free'&&!dlv.items.some(function(x){return x&&x.p===m.p;}))dlv.items=dlv.items.concat([m]);});}
+        MENUS=MENUS.map(function(g){return g===ai?{s:src.s,items:src.items.map(function(m){return Object.assign({},m,{_svcLocked:'settle'});})}:g;});
+      })();
     }
   }
   buildNav();
