@@ -26,7 +26,8 @@ function post(body, key) {
 }
 
 function chromiumPath() {
-  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  // 서버 crontab 등에 남은 옛 CHROMIUM_PATH(/usr/bin/chromium, 지금은 없음) 때문에 30분 자동 수집이 멈춘 적 있음(2026-12-09) → 실제로 있을 때만 씀
+  if (process.env.CHROMIUM_PATH && fs.existsSync(process.env.CHROMIUM_PATH)) return process.env.CHROMIUM_PATH;
   for (const p of ['/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) return p;
   return undefined; // Playwright 기본 브라우저
 }
