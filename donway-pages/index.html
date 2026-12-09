@@ -15211,13 +15211,20 @@ function _cpDayStmtList(results,c){
   (results||[]).forEach(function(r){(r.days||[]).forEach(function(d){if(d.rp==null||!(d.orders||d.rp))return;var x=_cpDayCalc(r,d,c);x.name=r.name;x.cy=pc[r.name]||'';x.k=d.date+'|'+r.name;window._cpPayQ[x.k]={wd:d.date,name:r.name,amt:x.pay,drv:dd[r.name]||null};(by[d.date]=by[d.date]||[]).push(x);});});
   var dl=Object.keys(by).sort().reverse();
   if(!dl.length)return '<div class="bs-empty" data-s="stmt">하루치 리포트를 올리면 날짜별 익일 정산서가 여기 쌓여요.</div>';
-  return '<div data-s="stmt" style="display:grid;gap:10px">'+dl.map(function(D){
+  var card=function(D){
     var rows=by[D].sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;}),sum=rows.reduce(function(s2,x){return s2+x.pay;},0);
     return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
       +'<table><thead><tr><th>기사</th><th>건수</th><th>실지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th></tr></thead><tbody>'
       +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
         +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<button type="button" class="bs-btn" style="min-height:36px;padding:0 10px;font-size:12px;white-space:nowrap" data-k="'+esc(x.k)+'" onclick="_cpDayPaid(this.getAttribute(\'data-k\'))">이체 완료</button>':'-'))+'</td></tr>';}).join('')
-      +'</tbody></table></div>';}).join('')+'</div>';
+      +'</tbody></table></div>';};
+  // 금·토·일 근무분(월요일 지급)은 '주말 정산' 한 묶음 + 월요일 이체 합계 (사용자 2026-12-09 "일정산·주말정산·주정산 나눠서 봐도")
+  var grp={},go=[];dl.forEach(function(D){var pd=_dpPayDay(D);if(!grp[pd]){grp[pd]=[];go.push(pd);}grp[pd].push(D);});
+  return '<div data-s="stmt" style="display:grid;gap:10px">'+go.map(function(pd){var ds=grp[pd];
+    if(ds.length<2)return card(ds[0]);
+    var tot=0,mine=0;ds.forEach(function(D){by[D].forEach(function(x){tot+=x.pay;if(x.cy==='day')mine+=x.pay;});});
+    return '<div style="border:2px solid #c9a84c;border-radius:14px;padding:6px 4px;display:grid;gap:8px;overflow-x:auto"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><div class="bs-h" style="margin:0">주말 정산 · '+_cpDayLbl(pd)+' 지급</div><div class="bs-sub">'+ds.slice().reverse().map(function(D){return _cpDayLbl(D).replace(/ \(.\)/,'');}).join('·')+' 근무 · 일정산 합계 <b>'+W(mine)+'원</b></div></div>'+ds.map(card).join('')+'</div>';
+  }).join('')+'</div>';
 }
 // 기사 앱 익일 정산서: 그날그날 (최근 날부터, 합산 없음). c = _dwCpeStmt 결과(daily 있을 때만)
 function _dwCpeDailyHtml(c){
