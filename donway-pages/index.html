@@ -5885,6 +5885,8 @@ if(window.location.hash==='#join'){
             return fetch('/api/my-driver-profile',{headers:{'Authorization':'Bearer '+tok}});
           }).then(function(r){return r.json();}).then(function(j){
             if(j.ok&&j.dealerId)return{dealerId:j.dealerId,role:'driver',name:j.name||'',phone:j.phone||'',companyName:j.companyName||'',platform:j.platform||'',dlvDriver:!!j.delivery,termsVersion:j.termsVersion||''};
+            // 대리점이 삭제한(퇴사) 배달 기사 (2026-12-10): 로그아웃
+            if(j.error==='driver_deleted'){try{alert('소속 대리점에서 삭제된 계정이에요. 대리점에 문의해 주세요.');}catch(e){}_auth.signOut();return{_dlvDeleted:true};}
             // API 실패시에도 role:driver 강제 (companies 체크 우회를 위해)
             return{dealerId:user.uid,role:'driver'};
           }).catch(function(){return{dealerId:user.uid,role:'driver'};})
@@ -5908,6 +5910,7 @@ if(window.location.hash==='#join'){
             return d;
           })
       ).then(function(d){
+        if(d&&d._dlvDeleted)return; // 삭제된 기사: 로그아웃 중
         var _dealerId=d.dealerId||user.uid;
         _CU=Object.assign({},d,{uid:user.uid,email:user.email,name:d.name||'',
           companyName:d.companyName||d.name||'',
@@ -19829,8 +19832,9 @@ function pageDeliveryDrivers(){
   }).then(function(){
     if(window._ddUnsub)window._ddUnsub();
     window._ddUnsub=_db.collection('drivers').where('dealerId','==',did).onSnapshot(function(snap){
-      var seen={};window._ddAll=[];
-      snap.forEach(function(doc){var d=Object.assign({},doc.data());d._id=doc.id;d._uid=d.userId||d.uid||doc.id;if(seen[d._uid])return;seen[d._uid]=1;window._ddAll.push(d);});
+      var seen={};window._ddAll=[];window._ddDel=[];
+      // 삭제한 기사(dlvDeleted)는 목록에서 빼고 따로 둠 — 같은 연락처로 다시 등록할 때 되살리기용
+      snap.forEach(function(doc){var d=Object.assign({},doc.data());d._id=doc.id;d._uid=d.userId||d.uid||doc.id;if(d.dlvDeleted){window._ddDel.push(d);return;}if(seen[d._uid])return;seen[d._uid]=1;window._ddAll.push(d);});
       if(document.getElementById('dd-root')&&!window._ddEditing)_ddRender();
       _ddPurgeSafetyEdu(snap,did);
     },function(e){var r=document.getElementById('dd-root');if(r)r.innerHTML='<div class="bs-empty" style="color:var(--red)">불러오기 실패: '+esc(e.message)+'</div>';});
@@ -19982,7 +19986,7 @@ window._ddHubAdd=function(){
 };
 window._ddHubDel=function(i){
   var list=(window._ddHubs||[]).slice(),h=list[i];if(h==null)return;
-  var n=(window._ddAll||[]).filter(function(d){return d.camp===h;}).length;
+  var n=(window._ddAll||[]).filter(function(d){return d.camp===h&&_ddActive(d);}).length;
   if(n&&!confirm(h+' 거점에 기사 '+n+'명이 있어요. 목록에서만 지우고 기사 정보는 그대로 둘까요?'))return;
   list.splice(i,1);_ddHubSave(list).then(function(){toast(h+' 거점을 지웠어요');}).catch(function(e){toast('저장 실패: '+e.message);});
 };
@@ -20023,6 +20027,8 @@ window._ddCreate=function(){
   if(!plat)return say('소속 플랫폼(배민·쿠팡이츠·둘 다)을 골라 주세요');
   var all=window._ddAll||[];
   var dupP=all.filter(function(x){return String(x.phone||'').replace(/[^0-9]/g,'')===phone;})[0];
+  var delP=!dupP&&(window._ddDel||[]).filter(function(x){return String(x.phone||'').replace(/[^0-9]/g,'')===phone;})[0];
+  if(delP){if(confirm('예전에 삭제한 기사('+(delP.name||'이름 없음')+')와 연락처가 같아요. 그 기사를 되살릴까요?\n(지난 정보 그대로 다시 목록에 나와요)'))_ddRestore(delP._id);return;}
   if(dupP)return say('같은 연락처로 등록된 기사('+(dupP.name||'이름 없음')+')가 이미 있어요. 목록에서 그 기사를 눌러 고쳐 주세요');
   var sc=_ddSsnCheck(v('dd-n-ssn'),'',all.map(function(x){return x.ssn;}));
   if(sc&&sc.err)return say(sc.err);
@@ -20079,12 +20085,33 @@ window._ddEdit=function(id){
     +'<div class="bs-sub">로그인: 전화번호 '+esc(d.phone||'미입력')+(d.driverId&&d.driverId.indexOf('drv_')!==0?' · 아이디 '+esc(d.driverId):'')+'</div>'
     +'<div class="bs-sub">기사가 로그인하지 못할 때 새 비밀번호를 정해 알려 주세요. 로그인 계정이 없으면 새로 만들어요.</div>'
     +'<label class="bs-sub" style="display:grid;gap:4px">새 비밀번호 (6자 이상)<input id="dd-newpw" type="password" autocomplete="new-password" style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"></label>'
-    +'<div><button type="button" class="bs-btn" onclick="_ddResetPw(\''+esc(id)+'\')">비밀번호 재설정</button></div></div>';
+    +'<div><button type="button" class="bs-btn" onclick="_ddResetPw(\''+esc(id)+'\')">비밀번호 재설정</button></div></div>'
+    // ★ 퇴사 기사 삭제 (사용자 2026-12-10)
+    +'<div class="bs-card" style="margin-top:12px;border-color:#fca5a5"><div class="bs-h">기사 삭제 (퇴사)</div>'
+    +'<div class="bs-sub">퇴사한 기사를 기사 관리 목록에서 지워요. 지난 정산·정산서·세무 자료는 그대로 남고, 이 기사는 더 이상 로그인할 수 없어요.</div>'
+    +'<div><button type="button" class="bs-btn" style="background:#dc2626;color:#fff;border-color:#dc2626" onclick="_ddDelete(\''+esc(id)+'\')">이 기사 삭제</button></div></div>';
   r.scrollIntoView({block:'start'});
   // 자동 저장 (사용자 2026-12-06 "저장버튼 없이 실시간 자동"): 칸을 다 쓰고 나가거나(change) 고르면 바로 저장
   ['dd-name','dd-phone','dd-bmid','dd-hub','dd-bank','dd-acc','dd-holder','dd-status','dd-ssn-in'].forEach(function(k){var el=document.getElementById(k);if(el)el.addEventListener('change',function(){_ddSave(id,true);});});
   ['bm','cpe','both'].forEach(function(k){var b=document.getElementById('dd-p-'+k);if(b)b.addEventListener('click',function(){setTimeout(function(){_ddSave(id,true);},0);});});
   ['week','day'].forEach(function(k){var b=document.getElementById('dd-pc-'+k);if(b)b.addEventListener('click',function(){setTimeout(function(){_ddSave(id,true);},0);});});
+};
+// ── 퇴사 기사 삭제 (사용자 2026-12-10 "기사관리에서 퇴사인원 삭제하게") ──
+//  문서를 지우지 않고 dlvDeleted 표시만 함: 배민·이츠 정산은 이 문서로 기사 이름·거점·주민번호·계좌를 찾기 때문에
+//  지우면 지난 주 정산서·세무사 엑셀·거점별 정산이 깨짐. 앱 알림(fcmToken)은 지움. 로그인은 /api/my-driver-profile·/api/login-lookup이 막음.
+//  같은 연락처로 다시 등록하거나 기사가 같은 주민번호로 다시 가입하면 되살아남
+window._ddDelete=function(id){
+  if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
+  var d=(window._ddAll||[]).filter(function(x){return x._id===id;})[0];if(!d)return;
+  if(!confirm((d.name||'이 기사')+' 기사를 삭제할까요?\n\n기사 관리 목록에서 사라지고 이 기사는 로그인할 수 없어요.\n지난 정산 기록은 그대로 남아요.'))return;
+  _db.collection('drivers').doc(id).update({dlvDeleted:true,deletedAt:new Date().toISOString(),deletedBy:(_CU&&_CU.uid)||'',status:'퇴직',is_active:false,fcmToken:firebase.firestore.FieldValue.delete(),fcmTokens:firebase.firestore.FieldValue.delete(),updatedAt:new Date().toISOString()})
+    .then(function(){window._ddEditing=null;toast((d.name||'기사')+' 기사를 삭제했어요');_ddRender();})
+    .catch(function(e){toast('삭제 실패: '+e.message);});
+};
+window._ddRestore=function(id){
+  _db.collection('drivers').doc(id).update({dlvDeleted:false,deletedAt:firebase.firestore.FieldValue.delete(),status:'재직',is_active:true,updatedAt:new Date().toISOString()})
+    .then(function(){window._ddEditing=null;toast('기사를 되살렸어요. 목록에서 눌러 정보를 확인해 주세요');_ddRender();})
+    .catch(function(e){toast('되살리기 실패: '+e.message);});
 };
 window._ddResetPw=function(id){
   var el=document.getElementById('dd-newpw');var pw=el?el.value:'';
