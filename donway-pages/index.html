@@ -25426,11 +25426,7 @@ function _renderCalendar(){
     var ym=y+'-'+(m+1<10?'0'+(m+1):(m+1));
     _db.collection('cal_memos').where('dealerId','==',_CU.dealerId||_CU.uid).where('ym','==',ym).get()
     .then(function(snap){
-      snap.forEach(function(doc){
-        var d2=doc.data();
-        var dotEl=document.getElementById('cal-dots-'+d2.day);
-        if(dotEl) dotEl.innerHTML+=_calDotHtml(d2);
-      });
+      _calDrawDots(snap);
     }).catch(function(){});
   }
 }
@@ -25496,11 +25492,7 @@ function _renderCalendar(){
     var ym=y+'-'+(m+1<10?'0'+(m+1):(m+1));
     _db.collection('cal_memos').where('dealerId','==',_CU.dealerId||_CU.uid).where('ym','==',ym).get()
     .then(function(snap){
-      snap.forEach(function(doc){
-        var d2=doc.data();
-        var dotEl=document.getElementById('cal-dots-'+d2.day);
-        if(dotEl) dotEl.innerHTML+=_calDotHtml(d2);
-      });
+      _calDrawDots(snap);
     }).catch(function(){});
   }
 }
@@ -25976,6 +25968,14 @@ function _saveAdvance(dateStr){
 
 // ── 일정산 등록 (배달대행, 사용자 2026-12-08): 그날 일정산으로 먼저 준 기사·금액 → 배민/쿠팡이츠 정산 때 '일정산 선지급'으로 차감
 // 달력 칸 표시: 일정산은 '이름 금액' (금색), 그 외 메모는 글 앞부분
+// 달력 칸 표시: 일정산은 같은 날·같은 기사를 합쳐 한 줄 = 그날 이체한 총액 (월요일 금·토·일 3일치도 합계, 사용자 2026-12-09)
+function _calDrawDots(snap){
+  var dp={},o=[];
+  snap.forEach(function(doc){var d2=doc.data();
+    if(d2&&d2.type==='daypay'){var k=d2.day+'|'+(d2.drvId||d2.name||'');if(!dp[k]){dp[k]={type:'daypay',day:d2.day,name:d2.name,amount:0,n:0};o.push(dp[k]);}dp[k].amount+=+d2.amount||0;dp[k].n++;return;}
+    var el=document.getElementById('cal-dots-'+d2.day);if(el)el.innerHTML+=_calDotHtml(d2);});
+  o.forEach(function(x){var el=document.getElementById('cal-dots-'+x.day);if(el)el.innerHTML+=_calDotHtml(x);});
+}
 function _calDotHtml(d){
   if(d&&d.type==='daypay'){var a=+d.amount||0,k=a>=10000?(Math.round(a/1000)/10)+'만':a.toLocaleString();
     return '<div title="'+esc((d.name||'')+' '+a.toLocaleString()+'원')+'" style="background:#c9a84c;border-radius:3px;padding:1px 3px;font-size:9px;color:#08101f;font-weight:700;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+esc(d.name||'')+' '+k+'</div>';}
@@ -26089,8 +26089,9 @@ function _calLoadMemos(day){
     var del=function(x){return '<button onclick="_calDeleteMemo(this)" data-id="'+x.id+'" data-day="'+day+'" aria-label="삭제" style="min-width:44px;min-height:44px;background:none;border:none;color:var(--text3);cursor:pointer;font-size:18px;padding:0">×</button>';};
     var html='';
     if(dp.length){
-      var sum=dp.reduce(function(a,x){return a+(+x.d.amount||0);},0);
-      html+='<div style="font-size:12px;font-weight:800;margin:2px 0 6px;display:flex;justify-content:space-between"><span>일정산 '+dp.length+'명</span><span>합계 '+sum.toLocaleString()+'원</span></div>';
+      var sum=dp.reduce(function(a,x){return a+(+x.d.amount||0);},0),ppl={};dp.forEach(function(x){ppl[x.d.drvId||x.d.name||'']=1;});
+      dp.sort(function(a,b){return String(a.d.name||'').localeCompare(String(b.d.name||''),'ko')||(_dpWork(a.d)<_dpWork(b.d)?-1:1);}); // 같은 기사 금·토·일 붙여서
+      html+='<div style="font-size:12px;font-weight:800;margin:2px 0 6px;display:flex;justify-content:space-between"><span>일정산 '+Object.keys(ppl).length+'명</span><span>이체 합계 '+sum.toLocaleString()+'원</span></div>';
       html+=dp.map(function(x){var d=x.d;return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px 6px 10px;background:var(--bg2);border-left:3px solid #c9a84c;border-radius:6px;margin-bottom:4px">'
         +'<div style="min-width:0"><div style="font-size:14px;font-weight:700">'+esc(d.name||'')+' <span style="font-size:11px;font-weight:700;color:'+(d.plat==='cpe'?'#1d4ed8':'#0f766e')+'">'+(d.plat==='cpe'?'쿠팡이츠':d.plat==='bm'?'배민':'')+'</span></div>'
         +'<div style="font-size:12px;color:var(--text3);overflow-wrap:anywhere">'+esc(_dpWork(d).slice(5).replace('-','.'))+' 근무분'+(d.note?' · '+esc(d.note):'')+'</div></div>'
