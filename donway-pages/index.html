@@ -13610,17 +13610,35 @@ function pageDeliverySettle(){
     +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 쿠팡이츠 정산 엑셀</div><div class="bs-sub">쿠팡이츠 정산 엑셀(일자별 정산내역·종합 시트)을 올리면 날짜별로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌어요. 주('+_dwEatsWeekLabel()+')는 마지막 날이 속한 달로 정산해요.</div>'
       +'<label class="bs-btn" id="dw-upload-zone">엑셀 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls" hidden onchange="_dwDeliveryFileLoad(this.files[0]);this.value=\'\'"></label></div></div>'
     +'<div id="dw-cp-preview" data-s="settle"></div>'
+    +_cpWeekBlock()
     +'<div id="cl-admin" data-s="live"></div>'
     +'<div id="dw-settle-results"><div class="bs-empty">불러오는 중…</div></div>'
   +'</div>';
 
   _dwDeliveryLoad(did, ym);
   _clAdminInit(did);
+  window._cpaDid=did;
   // 거점별 정산 (2026-12-07): 거점 목록 + 가입 기사(거점=camp)를 읽어 오면 화면을 다시 그림
   window._cpDrvs=window._cpDrvs||[];
-  Promise.all([_dhLoad(did),_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._cpDrvs=a;}).catch(function(){})])
-    .then(function(){if(window._cpLast&&document.getElementById('dw-settle-results'))_cpRerender();});
+  Promise.all([_dhLoad(did),_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._cpDrvs=a;window._daDrivers=_cpDaDrivers(a);}).catch(function(){})])
+    .then(function(){if(window._cpLast&&document.getElementById('dw-settle-results'))_cpRerender();return _daCpLoad(did);});
 }
+// 쿠팡이츠 주간 현황 (2026-12-09 '기사 현황 입력' 메뉴 삭제로 옮겨 옴): 실시간 현황 탭 위쪽. 이츠는 실시간 자동 수집이 안 돼 엑셀 기준
+//  기사별 주간 표·기사 앱 반영·기사별 알림·월 누적. 엑셀 올리기는 정산 탭 하나만 (저장하면 기사 앱에 자동 반영)
+function _cpWeekBlock(){
+  return '<div data-s="live">'
+    +'<div class="bs-card"><div class="bs-h">기사별 이번 주 현황 <span style="font-size:11px;font-weight:400;color:var(--text3)">주 '+_dwEatsWeekLabel()+' 기준 · 정산 탭에 올린 엑셀</span></div>'
+      +'<div class="bs-sub">정산 탭에서 엑셀을 저장하면 같은 이름의 기사 앱에 이번 주 건수가 자동으로 떠요.</div>'
+      +'<div id="cpa-status" style="font-size:12px;margin-top:8px"></div>'
+      +'<div id="cpa-hub" style="margin-top:10px"></div>'
+      +'<div id="cpa-table" style="margin-top:10px"><div style="font-size:12px;color:var(--text3)">불러오는 중...</div></div>'
+    +'</div>'
+    +'<div id="cpa-detail"></div>'
+    +'<div class="bs-card"><div class="bs-h">월 누적 <span style="font-size:11px;font-weight:400;color:var(--text3)">매달 1일~말일 · 대리점만 보여요</span></div><div id="cpa-month"><div style="font-size:12px;color:var(--text3)">불러오는 중...</div></div></div>'
+  +'</div>';
+}
+// drivers 문서 → 기사 현황 입력과 같은 모양({uid,name,camp}, uid 중복 제거)
+function _cpDaDrivers(docs){var seen={},out=[];(docs||[]).forEach(function(d){var u=d.uid||d.userId||d._id;if(!u||seen[u])return;seen[u]=1;out.push({uid:u,name:(d.name||d.driverName||''),camp:d.camp||''});});return out;}
 // 쿠팡이츠 라이더(엑셀 이름) → 연결된 가입 기사의 거점. 이름 매칭은 세무사 엑셀·정산서 보내기와 같은 _dwTaxMatch
 function _cpHubAssign(){
   var isCpe=function(d){var x=String(d.platform||d.deliveryPlatform||'').toLowerCase();return /both|모두|둘|cpe|coupang|쿠팡|이츠/.test(x);};
@@ -14163,12 +14181,20 @@ window._dwDeliverySave=function(){
   toast('⏳ 저장 중...');
   var p=_dwCpSaveParsed(parsed,did,viewYm);
   if(!p){toast('❌ 날짜 정보가 없습니다');return;}
+  var lastDate='';parsed.forEach(function(m){Object.keys(m.days||{}).forEach(function(dt){if(dt>lastDate)lastDate=dt;});});
   p.then(function(targets){
     var last=targets[targets.length-1];
     toast('✅ 저장 완료 — '+targets.join(', ')+' 정산'+(last!==viewYm?'으로 이동':''));
     window._dwParsedDelivery=null;
     window._dwSettleYm=last;
+    // 기사 앱 주간 현황 자동 반영 (2026-12-09 '기사 현황 입력' 메뉴 삭제 → 여기서 함께)
+    var push=function(){
+      if(lastDate)window._cpaWeek=_dwEatsWeekKey(lastDate,_dwEatsCfg().weekStart);window._cpaDid=did;
+      var drv=(window._daDrivers&&window._daDrivers.length)?Promise.resolve():_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._daDrivers=_cpDaDrivers(a);});
+      return drv.then(function(){return _daCpLoad(did);}).then(function(){return window._daCpPushWeek(null,window._cpaWeek);}).catch(function(e){toast('기사 앱 반영 실패: '+(e&&e.message||''));});
+    };
     pageDeliverySettle();
+    push();
   }).catch(function(e){toast('❌ 저장 실패: '+e.message);});
 };
 // 쿠팡이츠 엑셀 읽은 결과를 delivery_sessions/{did}_coupang_{YYYY-MM}에 날짜별로 누적 저장 → Promise(저장한 달 목록). 날짜가 없으면 null
@@ -27299,6 +27325,8 @@ function _filterMenusByServices(menus, svcOverride){
 // premium  : ALL-IN-ONE (차량·배차·GPS 등 고급 기능)
 // any_paid : 위 중 하나라도 결제하면 허용 (세무사 연동 등)
 
+// 배달대행 메뉴 정리 (사용자 2026-12-09 배민 대리점 대표 통화: '통계'·'기사 현황 입력' 삭제 — 버튼 줄이기).
+//  페이지 코드(delivery_stats·delivery_admin)는 남겨 둠. 기사 현황 입력의 쿠팡이츠 주간 현황·알림·월 누적은 쿠팡이츠 정산 > 실시간 현황 탭으로 옮김
 var MENUS_DELIVERY = [
   {s:'🏠 홈', items:[
     {ic:'🏠',l:'대시보드',         p:'home',             plan_key:'free'}
@@ -27307,7 +27335,6 @@ var MENUS_DELIVERY = [
     {ic:'📊',l:'정산 현황',        p:'delivery_settle',  plan_key:'delivery'},
     {ic:'🛵',l:'배달대행 정산',    p:'delivery_input',   plan_key:'delivery'},
     {ic:'👤',l:'배달 기사 관리',  p:'delivery_drivers', plan_key:'delivery'},
-    {ic:'📈',l:'통계',             p:'delivery_stats',   plan_key:'delivery'},
     {ic:'📅',l:'달력',             p:'schedule',         plan_key:'free'},
   ]},
   {s:'💸 경비 관리', items:[
@@ -27333,9 +27360,7 @@ var MENUS_SETTLE = [
   {s:'🛵 배달대행 정산', items:[
     {ic:'📊',l:'정산 현황',        p:'delivery_settle',  plan_key:'delivery'},
     {ic:'🛵',l:'배달대행 정산',    p:'delivery_input',   plan_key:'delivery'},
-    {ic:'📋',l:'기사현황 입력',    p:'delivery_admin',   plan_key:'delivery'},
     {ic:'👤',l:'배달 기사 관리',  p:'delivery_drivers', plan_key:'delivery'},
-    {ic:'📈',l:'통계',             p:'delivery_stats',   plan_key:'delivery'},
     {ic:'📅',l:'달력',             p:'schedule',         plan_key:'free'},
   ]},
 ];
