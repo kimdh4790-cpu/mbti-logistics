@@ -17748,14 +17748,14 @@ function pageBaeminSettle(){
   var c=document.getElementById('content');
   if(!_db||!_CU){c.innerHTML='<div class="empty">로그인 후 이용하세요</div>';return;}
   var did=_CU.dealerId||_CU.uid||'';window._bsDid=did;
-  if(!window._bsSec||!_BS_SECS.some(function(x){return x[0]===window._bsSec;}))window._bsSec='settle'; // 수락률(SLA) 탭 삭제(사용자 2026-12-10 "Sla칸도 삭제"), 수락률은 정산 표 직접 입력
+  if(!window._bsSec||!_BS_SECS.some(function(x){return x[0]===window._bsSec;}))window._bsSec='settle'; // SLA 캡처 칸 삭제(사용자 2026-12-10 "Sla칸도 삭제"), 수락률은 30분 수집 자동 + 직접 수정
   c.innerHTML=_bsStyle()+'<div class="bs" id="bs-root" data-sec="'+window._bsSec+'">'
     +'<div class="bs-tabs"><button class="on" type="button">배민 정산</button><button type="button" onclick="window._dwPlatTab=\'coupang\';pageDeliverySettle()">쿠팡이츠 정산</button></div>'
     +_bsSecNav()
     +'<div class="bs-up">'
       +'<div class="bs-card" data-s="settle"><div class="bs-h">① 배민 배달처리비 엑셀</div><div class="bs-sub">하루치 파일을 매일 올리면 주간(수~화)으로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌고, 같은 배달번호는 한 번만 셉니다.</div>'
         +'<label class="bs-btn">엑셀 올리기<input id="bs-xl" type="file" accept=".xlsx,.xls" multiple hidden onchange="_bsUpload(this.files);this.value=\'\'"></label><div id="bs-xl-st" class="bs-st"></div></div>'
-      +'<div class="bs-card" data-s="sla"><div class="bs-h">② SLA 수락률</div><div class="bs-sub">배민 SLA 화면 캡처를 올리면 기사별 완료·거절 건수와 수락률이 아래 칸에 채워져요. 표를 복사해 붙여넣어도 돼요.</div>'
+      +'<div class="bs-card" data-s="off" hidden><div class="bs-h">② SLA 수락률</div><div class="bs-sub">배민 SLA 화면 캡처를 올리면 기사별 완료·거절 건수와 수락률이 아래 칸에 채워져요. 표를 복사해 붙여넣어도 돼요.</div>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="bs-btn">SLA 캡처 올리기<input id="bs-img" type="file" accept="image/*" hidden onchange="_bsOcr(this.files[0]);this.value=\'\'"></label>'
         +'<button class="bs-btn ghost" type="button" onclick="var t=document.getElementById(\'bs-paste-box\');t.hidden=!t.hidden">표 붙여넣기</button></div>'
         +'<div id="bs-paste-box" hidden><textarea id="bs-paste" rows="5" placeholder="SLA 표를 붙여넣으세요 (이름 · 아이디 · 휴대폰 · 총 배달완료 · SLA 배달완료 푸드/비마트/배민스토어/합계 · SLA 거절 … · SLA 배차취소 …)"></textarea><button class="bs-btn" type="button" onclick="_bsPasteApply()">적용</button></div>'
@@ -17776,11 +17776,13 @@ function pageBaeminSettle(){
   ]).then(function(){
     var ws=Object.keys(window._bmDocs||{}).sort();
     if(!window._bmWeekSel||!window._bmDocs[window._bmWeekSel])window._bmWeekSel=ws[ws.length-1]||'';
+    return _bsMonLoad(did,ws);
+  }).then(function(){
     _bsRender();
   }).catch(function(e){var b=document.getElementById('bs-body');if(b)b.innerHTML='<div class="bs-empty" style="color:var(--red)">불러오기 실패: '+esc(e.message)+'</div>';});
 }
 // 메뉴별 페이지 (사용자 2026-11-24: 한곳에서 다 보면 복잡 → 정산 / 수락률 / 실시간 현황 / 정산서 / 기사 연결·설정 분리)
-var _BS_SECS=[['settle','정산'],['live','실시간 현황'],['stmt','정산서'],['setup','기사 연결·설정']];
+var _BS_SECS=[['settle','정산'],['sla','수락률'],['live','실시간 현황'],['stmt','정산서'],['setup','기사 연결·설정']];
 function _bsSecNav(){var cur=window._bsSec||'settle';return '<nav class="bs-sec" aria-label="배민 정산 메뉴">'+_BS_SECS.map(function(x){return '<button type="button" data-k="'+x[0]+'" class="'+(cur===x[0]?'on':'')+'" aria-current="'+(cur===x[0]?'page':'false')+'" onclick="_bsGoSec(\''+x[0]+'\')">'+x[1]+'</button>';}).join('')+'</nav>';}
 window._bsGoSec=function(k){window._bsSec=k;var r=document.getElementById('bs-root');if(r)r.setAttribute('data-sec',k);
   document.querySelectorAll('.bs-sec button').forEach(function(b){var on=b.getAttribute('data-k')===k;b.className=on?'on':'';b.setAttribute('aria-current',on?'page':'false');});
@@ -17840,6 +17842,27 @@ function _bsMergeRd(list){
       else if(typeof x[f]==='number')o[f]=(o[f]||0)+x[f];});});});
   return out;
 }
+// 수락률 자동 (사용자 2026-12-10 "30분 데이터를 가지고 자동 계산하게 해"): 배민 실시간 30분 수집이 날짜별로 남기는
+// delivery_sessions/{did}_bmmonth_{YYYY-MM}.days {날짜:{거점:[[키,이름,완료,거절,취소]]}} 를 그 주(수~화) 날짜만 더해 기사별 완료·거절 → 수락률
+// 우선순위: 직접 입력(pct) > SLA 캡처 > 자동. 배민 엑셀엔 거절이 없어 엑셀만으로는 못 구함
+function _bsMonLoad(did,ws){
+  var ms={};(ws||[]).forEach(function(w){var d=window._bmDocs[w]||{};[w,d.weekEnd||w].forEach(function(x){if(x)ms[String(x).slice(0,7)]=1;});});
+  window._bmMonDays=window._bmMonDays&&window._bmMonDays._did===did?window._bmMonDays:{_did:did};
+  return Promise.all(Object.keys(ms).map(function(m){return _db.collection('delivery_sessions').doc(did+'_bmmonth_'+m).get().then(function(x){
+    var days=x.exists&&x.data().days;if(typeof days==='string'){try{days=JSON.parse(days);}catch(e){days=null;}}
+    if(days&&typeof days==='object')Object.keys(days).forEach(function(d){window._bmMonDays[d]=days[d];});
+  }).catch(function(){});}));
+}
+function _bsAutoSla(doc,ks,drv){
+  var MD=window._bmMonDays;if(!MD||!doc||!doc.week)return null;
+  var ids={},names={};ks.forEach(function(k){ids[k]=1;var rd=(doc.riders||{})[k]||{};if(rd.userId)ids[rd.userId]=1;if(rd.name)names[rd.name]=1;});
+  if(drv){[drv.au,drv.uid,drv.bmId].forEach(function(x){if(x)ids[x]=1;});if(drv.name)names[drv.name]=1;}
+  var end=doc.weekEnd||doc.week,o={done:0,rej:0,can:0,days:0,auto:true};
+  Object.keys(MD).forEach(function(d){if(d==='_did'||d<doc.week||d>end)return;var any=false;var D=MD[d]||{};
+    Object.keys(D).forEach(function(st){(D[st]||[]).forEach(function(r){if(!Array.isArray(r))return;if(!(ids[r[0]]||names[r[1]]))return;any=true;o.done+=+r[2]||0;o.rej+=+r[3]||0;o.can+=+r[4]||0;});});
+    if(any)o.days++;});
+  return (o.done+o.rej)>0?o:null;
+}
 function _bsWeekCalc(){
   var doc=(window._bmDocs||{})[window._bmWeekSel];if(!doc)return [];
   var c0=_bsC(),sla=doc.sla||{},M=_bsMergeParse(doc,c0.merge),grp={};
@@ -17853,6 +17876,7 @@ function _bsWeekCalc(){
     if(ks.length===1){rd=doc.riders[t];sl=sla[t];}
     else{rd=_bsMergeRd(ks.map(function(k){return doc.riders[k];}));sl=null;ks.forEach(function(k){var s=sla[k];if(s&&((+s.done||0)+(+s.rej||0))>0){sl=sl||{done:0,rej:0,flag:false};sl.done+=+s.done||0;sl.rej+=+s.rej||0;if(s.can!=null&&s.can!=='')sl.can=(sl.can||0)+(+s.can||0);if(s.flag)sl.flag=true;}});var sT=sla[t];if(sT&&sT.pct!=null&&sT.pct!==''){sl=sl||{done:0,rej:0};sl.pct=sT.pct;}}
     var drv=_bsMatch(t,doc.riders[t],c0),hb=_bmHubSplit(doc,ks,drv&&drv.camp);
+    if(!(sl&&((+sl.done||0)+(+sl.rej||0))>0)){var au=_bsAutoSla(doc,ks,drv);if(au){var pc=sl&&sl.pct;sl=au;if(pc!=null&&pc!=='')sl.pct=pc;}} // 수락률 자동(30분 수집)
     // 거점: 기사 관리에서 정한 거점 → 없으면 배민 엑셀(거점별 파일)에서 건수가 많은 거점 (2026-12-09 "상당A가 안 맞아": 거점 미지정 기사가 공통 설정으로 계산되던 문제)
     var camp=(drv&&drv.camp)||((hb[0]&&hb[0].h!=='거점 미지정')?hb[0].h:'');
     var c=_bsC(camp); // 거점 설정으로 계산 (없으면 공통)
