@@ -15167,14 +15167,16 @@ function _cpStmtAdmin(r,c){
 function _dpEatsSplit(r,c){
   r.ds=null;if(!r||!r.dp||!r.dp.length)return r;
   var dm={};(r.days||[]).forEach(function(D){dm[D.date]=D;});
-  var wkRp={};(r.weeks||[]).forEach(function(w){if(w.week)wkRp[w.week]=w.rp!=null;});
-  var by={},ok=true;r.dp.forEach(function(x){var D=dm[x.date];if(!D||D.rp==null){ok=false;return;}
-    var wk='';(r.weeks||[]).forEach(function(w){if(w.week&&x.date>=w.week&&x.date<=w.weekEnd)wk=w.week;});if(!wk||!wkRp[wk]){ok=false;return;}
-    var b=by[x.date]||(by[x.date]={date:x.date,paid:{},amt:0,g:Math.round(+D.rp||0),n:+D.orders||0});b.amt+=+x.amt||0;if(x.paid)b.paid[x.paid]=1;});
-  if(!ok)return r;
+  // 익일 정산한 날은 끝난 날 (사용자 2026-12-10 "왜 다시 넣냐"): 그날 쿠팡 실지급액(rp)이 있으면 그 값,
+  //  없으면(일주일치 업로드 등) 보낸 금액에서 공제를 되돌려 세전을 구함 → 파일 다시 안 올려도 됨
+  var by={};r.dp.forEach(function(x){var D=dm[x.date]||{};
+    var b=by[x.date]||(by[x.date]={date:x.date,paid:{},amt:0,rp:D.rp!=null?Math.round(+D.rp||0):null,n:+D.orders||0});b.amt+=+x.amt||0;if(x.paid)b.paid[x.paid]=1;});
+  var rs=(+c.taxRate||0)+(+c.empRate||0)+(+c.indRate||0);
+  var back=function(amt,n){var g=Math.round(amt/Math.max(0.5,1-rs));for(var k=0;k<4;k++){var p2=g-Math.round(g*(+c.taxRate||0))-Math.round(g*(+c.empRate||0))-Math.round(g*(+c.indRate||0))-_dwBk(c,g,n)-_dwDf(c,g,n);g+=Math.round((amt-p2)/Math.max(0.5,1-rs));}return Math.max(0,g);};
+  Object.keys(by).forEach(function(k){var b=by[k];b.g=b.rp!=null?b.rp:back(b.amt,b.n);delete b.rp;});
   var days=Object.keys(by).sort().map(function(k){var b=by[k];b.paid=Object.keys(b.paid).sort();return b;});
   var pg=days.reduce(function(s2,b){return s2+b.g;},0),pn=days.reduce(function(s2,b){return s2+b.n;},0);
-  var base=Math.max(0,(r.base!=null?r.base:r.preTax)-pg),g=Math.max(0,(r.preTax||0)-pg),n=Math.max(0,(r.orders||0)-pn);
+  var base=Math.max(0,(r.base!=null?r.base:r.preTax)-pg),g=r.base!=null?base+(+r.over||0)+(+r.ev||0):base,n=Math.max(0,(r.orders||0)-pn);
   var tax=Math.round(g*(+c.taxRate||0)),emp=Math.round(g*(+c.empRate||0)),ind=Math.round(g*(+c.indRate||0)),bk=_dwBk(c,g,n),df=_dwDf(c,g,n);
   r.ds={days:days,paidSum:days.reduce(function(s2,b){return s2+b.amt;},0),base:base,over:r.over||0,ev:r.ev||0,g:g,n:n,tax:tax,emp:emp,ind:ind,bk:bk,df:df,net:g-tax-emp-ind-bk-df};
   r.pay=r.ds.net;
