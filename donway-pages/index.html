@@ -14907,7 +14907,7 @@ var _DW_FLYER_EVENTS=[
 ];
 window._dwFlyerFill=function(k){
   var $=function(i){return document.getElementById(i);},S=window._dwPD&&window._dwPD[k];if(!S||!$(k==='bs'?'bs-evs':'dw-in-evs'))return;
-  var U=_dwRefUnion(k==='bs'?_bsC():_dwEatsCfg());
+  var U=_dwRefUnion(k==='bs'?_bsC(window._bsCfgHub||''):_dwEatsCfg());
   var mk=function(L){var o=L.map(function(e){return Object.assign({},e,U[e.id]||{});});if(k==='bs')o.unshift({id:'fl-per',type:'per',name:'151건부터 추가지급',from:151,amt:1700});return o;};
   S.P=[{from:'',events:mk(_DW_FLYER_OLD),evAcc:0,evAvg:0,overGate:false},{from:_DW_FLYER_START,events:mk(_DW_FLYER_EVENTS),evAcc:90,evAvg:35,overGate:true}];
   S.i=0;_dwPerShow(k);
@@ -15011,7 +15011,9 @@ function _dwRefSaveEvs(k,fn,msg){
   var put0=function(evs,U){return (evs||[]).map(function(e){if(e.type!=='ref')return e;var b=U&&U[e.id]?Object.assign({},e,U[e.id]):e;return fn(b)||b;});};
   var putAll=function(c0){var U=_dwRefUnion(c0);return {events:put0(c0.events,U),evSets:(Array.isArray(c0.evSets)?c0.evSets:[]).map(function(x){return Object.assign({},x,{events:put0(x.events,U)});})};};
   var put=function(evs){return put0(evs,null);};
-  if(k==='bs'){return _bsSaveCfgObj(putAll(_bsC())).then(function(){toast(msg);_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});}
+  if(k==='bs'){var pb=putAll(_bsC()),HB=(window._bsCfg||{}).hubs;
+    if(HB){var nh={};Object.keys(HB).forEach(function(h){nh[h]=HB[h]&&(HB[h].events||HB[h].evSets)?Object.assign({},HB[h],putAll(_bsC(h))):HB[h];});pb.hubs=nh;} // 거점별 이벤트에도 같은 초대 등록
+    return _bsSaveCfgObj(pb).then(function(){toast(msg);_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});}
   var nc=Object.assign({},_dwEatsCfg(),{dedV:2});nc=Object.assign(nc,putAll(nc));var did=_CU.dealerId||_CU.uid||'';
   return _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});}).then(function(){
     if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
@@ -17521,14 +17523,26 @@ var _BS_DEF={mode:'tier',ovMin:200,ovAmt:0,tiers:[{min:1,rate:3200},{min:200,rat
 // 세무 기장비: 기본 0원(안 뗌), 설정에서 건당 금액(예: 200원) 또는 %로. 수수료 명목 아님 (사용자 2026-11-23)
 function _bsW(n){return Math.round(n||0).toLocaleString('ko-KR');}
 function _bsPct(v){return v==null?'-':(Math.round(v*1000)/10).toFixed(1)+'%';}
-function _bsC(){
-  var c=window._bsCfg||{};
+// 거점별 정산 방식 (사용자 2026-12-09 "서원A·상당A 단가가 달라 따로 설정"): bm_cfg.hubs[거점명]에 단가·방식·수락률·이벤트만 따로 저장.
+//   거점 설정이 없으면 공통(기본) 설정 그대로. 공제율·기장비·수수료·기사 연결은 모든 거점 공통
+var _BS_HUB_KEYS=['mode','ovMin','ovAmt','tiers','acc','events','evAcc','evAvg','evSets','overGate'];
+function _bsHubOwn(h){var H=(window._bsCfg||{}).hubs;return !!(h&&H&&H[h]);}
+function _bsC(hub){
+  var c0=window._bsCfg||{},c=c0,ho=hub&&c0.hubs&&c0.hubs[hub];
+  if(ho){c=Object.assign({},c0);_BS_HUB_KEYS.forEach(function(k){if(ho[k]!==undefined)c[k]=ho[k];});}
   var t=(c.tiers&&c.tiers.length?c.tiers:_BS_DEF.tiers).map(function(x){return {min:+x.min||1,rate:+x.rate||0};}).sort(function(a,b){return a.min-b.min;});
   var nv=function(k){return c[k]!=null&&c[k]!==''&&!isNaN(+c[k])?+c[k]:_BS_DEF[k];};
   // 정산 방식 (사용자 2026-12-07 "1~200건 주는 방식과 201건부터 추가지급하는 방식 2가지"): tier=도달 구간 보장 단가 × 전체 건수 / over=배달처리비 + ovMin건 넘는 건마다 ovAmt원
   return {mode:c.mode==='over'?'over':'tier',ovMin:Math.max(0,Math.round(nv('ovMin'))),ovAmt:Math.max(0,Math.round(nv('ovAmt'))),tiers:t,acc:c.acc!=null?+c.acc:_BS_DEF.acc,wh:nv('wh'),emp:nv('emp'),ind:nv('ind'),bkT:c.bkT==='pct'?'pct':'won',bkV:nv('bkV'),dfT:c.dfT==='pct'?'pct':'won',dfV:Math.max(0,nv('dfV')),map:c.map||{},plat:c.plat||{},merge:typeof c.merge==='string'?c.merge:'',
     // 이벤트 (사용자 2026-11-26 "배민에도 이벤트"): 이츠와 같은 3종, 설정은 배민 따로 (bm_cfg.events·evAcc)
-    events:(Array.isArray(c.events)?c.events:[]).filter(function(e){return e&&_DW_EV_TYPES[e.type];}),evAcc:Math.max(0,Math.min(100,+c.evAcc||0)),evAvg:Math.max(0,+c.evAvg||0),evSets:Array.isArray(c.evSets)?c.evSets:[]};
+    events:(Array.isArray(c.events)?c.events:[]).filter(function(e){return e&&_DW_EV_TYPES[e.type];}),evAcc:Math.max(0,Math.min(100,+c.evAcc||0)),evAvg:Math.max(0,+c.evAvg||0),evSets:Array.isArray(c.evSets)?c.evSets:[],hub:ho?hub:''};
+}
+// 화면 표시용: 거점 버튼에서 고른 거점 설정, '전체'면 공통 + 모든 거점 이벤트를 합쳐 칸을 만듦
+function _bsCView(){
+  var h=window._dlvHub;if(h&&h!==_DH_NONE)return _bsC(h);
+  var c=_bsC(),H=(window._bsCfg||{}).hubs||{};
+  Object.keys(H).forEach(function(k){var x=_bsC(k);c.events=c.events.concat(x.events);c.evSets=c.evSets.concat(x.evSets);if(x.mode!==c.mode)c.mixed=true;});
+  return c;
 }
 // 공제 계산: 세전(미션 포함) 기준 원천징수·고용·산재 각각 + 세무 기장비 → 실지급
 function _bsDed(r,c){
@@ -17709,7 +17723,7 @@ function _bsMergeRd(list){
 }
 function _bsWeekCalc(){
   var doc=(window._bmDocs||{})[window._bmWeekSel];if(!doc)return [];
-  var c=_bsC(),sla=doc.sla||{},M=_bsMergeParse(doc,c.merge),grp={};
+  var c0=_bsC(),sla=doc.sla||{},M=_bsMergeParse(doc,c0.merge),grp={};
   window._bsMergeLines=M.lines;
   Object.keys(doc.riders||{}).forEach(function(k){var t=_bsMergeTo(M.mg,k);(grp[t]=grp[t]||[]).push(k);});
   // 친구 초대 '둘 다 성공' 판정용: 라이더 이름·키별 이번 주 건수 (2026-12-08)
@@ -17719,7 +17733,8 @@ function _bsWeekCalc(){
     var ks=grp[t].sort(function(a,b){return a===t?-1:b===t?1:0;}),rd,sl;
     if(ks.length===1){rd=doc.riders[t];sl=sla[t];}
     else{rd=_bsMergeRd(ks.map(function(k){return doc.riders[k];}));sl=null;ks.forEach(function(k){var s=sla[k];if(s&&((+s.done||0)+(+s.rej||0))>0){sl=sl||{done:0,rej:0,flag:false};sl.done+=+s.done||0;sl.rej+=+s.rej||0;if(s.can!=null&&s.can!=='')sl.can=(sl.can||0)+(+s.can||0);if(s.flag)sl.flag=true;}});var sT=sla[t];if(sT&&sT.pct!=null&&sT.pct!==''){sl=sl||{done:0,rej:0};sl.pct=sT.pct;}}
-    var r=_bsCalc(rd,sl,c,(doc.nMan||{})[t]);r.key=t;r.drv=_bsMatch(t,doc.riders[t],c);
+    var drv=_bsMatch(t,doc.riders[t],c0),c=_bsC(drv&&drv.camp); // 기사 거점 설정으로 계산 (없으면 공통)
+    var r=_bsCalc(rd,sl,c,(doc.nMan||{})[t]);r.key=t;r.drv=drv;
     var _mi=_bsMissionOf(doc,ks);r.mission=_mi.sum;r.missions=_mi.list;
     // 본사 미션 금액: 세전에 더한 뒤 같은 공제(원천징수·고용·산재) 후 실지급에 합산 (사용자 2026-11-21). 회사마진·추가 지급은 그대로
     // 이벤트: 그 주 건수·출근일·SLA 수락률로 판정, 직접 입력은 주 문서 evManual[라이더키]. 세전에 더해 공제, 회사가 주는 돈이라 회사마진에서 뺌
@@ -17808,7 +17823,7 @@ function _bsRender(){
   var b=document.getElementById('bs-body');if(!b)return;
   var docs=window._bmDocs||{},ws=Object.keys(docs).sort(),w=window._bmWeekSel;
   if(!ws.length){b.innerHTML='<div class="bs-empty" data-s="settle sla stmt setup">아직 등록된 배민 엑셀이 없어요. <b>정산</b> 메뉴의 ①에서 배달처리비 엑셀을 올려 주세요.</div><div data-s="setup">'+_bsSettingsHtml()+'</div>';return;}
-  var doc=docs[w],full=_bsWeekCalc(),c=_bsC();window._bsList=full;
+  var doc=docs[w],full=_bsWeekCalc();window._bsList=full;var c=_bsCView();
   var list=_dhFilter(full,_bsCampOf); // 거점별 정산 (2026-12-07)
   var S={n:0,fee:0,gross:0,extra:0,net:0,margin:0,off:0,na:0,mis:0,ev:0,dp:0,pay:0};list.forEach(function(r){S.dp+=r.dpSum||0;S.pay+=r.pay||0;S.mis+=r.mission||0;S.ev+=r.ev||0;S.n+=r.n;S.fee+=r.fee;S.gross+=r.gross;S.extra+=r.extra;S.net+=r.net;S.margin+=r.margin;if(r.off)S.off++;if(r.acc==null||r.flag)S.na++;});
   var dates={};list.forEach(function(r){r.days.forEach(function(d){dates[d.date]=1;});});var dl=Object.keys(dates).sort();
@@ -17831,7 +17846,7 @@ function _bsRender(){
     +'<div data-s="setup">'+_bsLinkHtml(full)+_bsHubAssign()+_bsMergeHtml()+'</div>'
     +(S.na?'<div class="bs-st" data-s="settle sla" style="color:#92400e">수락률이 비었거나 확인이 필요한 기사 '+S.na+'명은 보장을 일단 적용했어요. 아래 표 수락률 칸에 직접 넣거나 <b>수락률</b> 메뉴에서 SLA를 넣어 주세요.</div>':'');
   // 기사별 표
-  h+='<div class="bs-box" data-s="settle"><table><thead><tr><th>기사</th><th>연결 계정</th><th>건수</th><th>수락률</th><th>'+(c.mode==='over'?'초과 추가':'보장 단가')+'</th><th>배달처리비</th><th>추가 지급</th><th>세전</th><th>실지급</th><th>회사마진</th></tr></thead><tbody>'
+  h+='<div class="bs-box" data-s="settle"><table><thead><tr><th>기사</th><th>연결 계정</th><th>건수</th><th>수락률</th><th>'+(c.mixed?'보장 단가·초과':c.mode==='over'?'초과 추가':'보장 단가')+'</th><th>배달처리비</th><th>추가 지급</th><th>세전</th><th>실지급</th><th>회사마진</th></tr></thead><tbody>'
     +list.map(function(r){return '<tr><td class="nm">'+esc(r.name)+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div style="font-size:10px;color:var(--text3);font-weight:400">'+(r.mems?r.mems.map(function(m){return esc(m.userId||m.name);}).join(' + '):esc(r.userId))+'</div></td>'
       +'<td>'+_bsDrvSelect(r)+'</td><td>'+_bsNCell(r)+'</td><td>'+_bsAccCell(r,doc)+'</td>'
       +'<td>'+(r.off?'<span class="bs-badge off">미적용</span>':r.mode==='over'?(r.ovN?'+'+_bsW(r.ovAmt)+' × '+_bsW(r.ovN)+'건':'-'):r.on?_bsW(r.rate):'-')+'</td><td>'+_bsW(r.fee)+'</td>'
@@ -18034,9 +18049,16 @@ function _bsLinkHtml(list){
   return h+'<div class="bs-code" id="bs-join-code">'+_bsJoinInner()+'</div></div>';
 }
 function _bsSettingsHtml(){
-  var c=_bsC();
-  return _bsPlatHtml()+'<details class="st" style="margin-top:4px"><summary><b>정산 방식·단가·수락률 기준·공제율 설정</b><span class="bs-sub">'+(c.mode==='over'?'초과 추가지급: 배달처리비 + '+_bsW(c.ovMin+1)+'건째부터 건당 '+_bsW(c.ovAmt)+'원':'구간 보장 단가 '+c.tiers.map(function(t){return t.min+'건+ '+_bsW(t.rate);}).join(' / '))+' · 수락률 '+c.acc+'% · 원천징수 '+c.wh+'% · 고용 '+c.emp+'% · 산재 '+c.ind+'% · 세무 기장비 '+(c.bkT==='pct'?c.bkV+'%':'건당 '+_bsW(c.bkV)+'원')+(c.dfV?' · 대리점 수수료 '+(c.dfT==='pct'?c.dfV+'%':'건당 '+_bsW(c.dfV)+'원'):'')+'</span></summary><div class="bs-sb">'
-    +'<div><b style="font-size:13px">정산 방식</b></div><div class="bs-seg" role="radiogroup" aria-label="정산 방식">'
+  var hubs=_dhList(window._bsList||[],_bsCampOf),ch=window._bsCfgHub||'';if(hubs.indexOf(ch)<0)ch=window._bsCfgHub='';
+  var c=_bsC(ch),own=_bsHubOwn(ch);
+  var hsel=hubs.length?'<div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px">'
+    +'<label style="font-size:13px;font-weight:700">설정할 거점<select id="bs-cfghub" style="max-width:none;width:100%;min-height:44px;font-size:14px;margin-top:4px" onchange="window._bsCfgHub=this.value;window._bsStOpen=1;_bsRender()"><option value="">공통 (따로 정하지 않은 거점)</option>'
+    +hubs.map(function(h){return '<option value="'+esc(h)+'"'+(h===ch?' selected':'')+'>'+esc(h)+(_bsHubOwn(h)?' · 따로 설정됨':'')+'</option>';}).join('')+'</select></label>'
+    +'<div class="bs-sub">'+(ch?(own?esc(ch)+' 기사는 아래 단가·이벤트로 따로 계산해요. <button type="button" class="bs-btn ghost" style="min-height:40px;font-size:12px;margin-left:4px" onclick="_bsHubReset()">공통 설정으로 되돌리기</button>'
+      :esc(ch)+'는 아직 따로 정하지 않아 공통 설정을 써요. 아래를 바꾸고 저장하면 '+esc(ch)+' 전용이 돼요.')
+      :'거점을 고르면 그 거점 기사만 단가·정산 방식·이벤트를 따로 정할 수 있어요. 공제율·세무 기장비·대리점 수수료는 모든 거점 공통이에요.')+'</div></div>':'';
+  return _bsPlatHtml()+'<details class="st" style="margin-top:4px"'+(window._bsStOpen?' open':'')+'><summary><b>정산 방식·단가·수락률 기준·공제율 설정'+(ch?' ('+esc(ch)+')':'')+'</b><span class="bs-sub">'+(c.mode==='over'?'초과 추가지급: 배달처리비 + '+_bsW(c.ovMin+1)+'건째부터 건당 '+_bsW(c.ovAmt)+'원':'구간 보장 단가 '+c.tiers.map(function(t){return t.min+'건+ '+_bsW(t.rate);}).join(' / '))+' · 수락률 '+c.acc+'% · 원천징수 '+c.wh+'% · 고용 '+c.emp+'% · 산재 '+c.ind+'% · 세무 기장비 '+(c.bkT==='pct'?c.bkV+'%':'건당 '+_bsW(c.bkV)+'원')+(c.dfV?' · 대리점 수수료 '+(c.dfT==='pct'?c.dfV+'%':'건당 '+_bsW(c.dfV)+'원'):'')+'</span></summary><div class="bs-sb">'
+    +hsel+'<div><b style="font-size:13px">정산 방식</b></div><div class="bs-seg" role="radiogroup" aria-label="정산 방식">'
       +[['tier','구간 보장 (도달 단가 × 전체 건수)'],['over','초과 추가지급 (처리비 + 초과 건 추가)']].map(function(x){return '<button type="button" role="radio" aria-checked="'+(c.mode===x[0])+'" data-mode="'+x[0]+'" class="'+(c.mode===x[0]?'on':'')+'" onclick="document.querySelectorAll(\'[data-mode]\').forEach(function(b){var on=b.getAttribute(\'data-mode\')===\''+x[0]+'\';b.className=on?\'on\':\'\';b.setAttribute(\'aria-checked\',on)});document.getElementById(\'bs-ovbox\').hidden='+(x[0]!=='over')+';document.getElementById(\'bs-tierbox\').hidden='+(x[0]==='over')+'">'+x[1]+'</button>';}).join('')+'</div>'
     +'<div class="bs-sub">구간 보장: 주간 건수가 도달한 구간 단가로 전체 건수를 지급해요 (예: 1~199건 3,200원, 200건 이상 4,000원). 초과 추가지급: 배달처리비는 그대로 주고, 정한 건수를 넘는 건마다 추가 금액을 더 줘요 (예: 201건째부터 건당 500원). 두 방식 모두 수락률 기준 미달이면 배달처리비만 지급해요.</div>'
     +'<div id="bs-ovbox" class="bs-opts"'+(c.mode==='over'?'':' hidden')+'><label>기본 건수 (이 건수까지는 처리비만)<input id="bs-ovmin" type="number" min="0" value="'+c.ovMin+'"></label><label>초과 건당 추가 (원)<input id="bs-ovamt" type="number" min="0" step="10" value="'+c.ovAmt+'"></label></div>'
@@ -18059,13 +18081,19 @@ function _bsSaveCfgObj(patch){
   window._bsCfg=nd;return _bsCfgRef().set(nd);
 }
 window._bsSaveCfg=function(){
-  var c=_bsC(),t=c.tiers.map(function(x,i){return {min:Math.max(1,+document.getElementById('bs-tm'+i).value||1),rate:Math.max(0,+document.getElementById('bs-tr'+i).value||0)};}).sort(function(a,b){return a.min-b.min;});
+  var ch=window._bsCfgHub||'',c=_bsC(ch),t=c.tiers.map(function(x,i){return {min:Math.max(1,+document.getElementById('bs-tm'+i).value||1),rate:Math.max(0,+document.getElementById('bs-tr'+i).value||0)};}).sort(function(a,b){return a.min-b.min;});
   var v=function(id){return parseFloat(document.getElementById(id).value);};
   var pc=function(id){return Math.max(0,Math.min(100,v(id)||0));};
   var po=_dwPerOut('bs');if(po.err){toast(po.err);return;}
   var md=(document.querySelector('[data-mode].on')||{}).getAttribute?document.querySelector('[data-mode].on').getAttribute('data-mode'):c.mode;
   if(md==='over'&&!(v('bs-ovamt')>0)){toast('초과 건당 추가 금액을 넣어 주세요');return;}
-  _bsSaveCfgObj({mode:md==='over'?'over':'tier',ovMin:Math.max(0,Math.round(v('bs-ovmin')||0)),ovAmt:Math.max(0,Math.round(v('bs-ovamt')||0)),events:po.events,evAcc:po.evAcc,evAvg:po.evAvg,evSets:po.evSets,tiers:t,acc:v('bs-acc'),wh:pc('bs-wh'),emp:pc('bs-emp'),ind:pc('bs-ind'),bkT:document.getElementById('bs-bkt').value==='pct'?'pct':'won',bkV:Math.max(0,v('bs-bkv')||0),dfT:document.getElementById('bs-dft').value==='pct'?'pct':'won',dfV:Math.max(0,v('bs-dfv')||0)}).then(function(){toast('설정을 저장했어요');_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});
+  var P={mode:md==='over'?'over':'tier',ovMin:Math.max(0,Math.round(v('bs-ovmin')||0)),ovAmt:Math.max(0,Math.round(v('bs-ovamt')||0)),events:po.events,evAcc:po.evAcc,evAvg:po.evAvg,evSets:po.evSets,tiers:t,acc:v('bs-acc'),wh:pc('bs-wh'),emp:pc('bs-emp'),ind:pc('bs-ind'),bkT:document.getElementById('bs-bkt').value==='pct'?'pct':'won',bkV:Math.max(0,v('bs-bkv')||0),dfT:document.getElementById('bs-dft').value==='pct'?'pct':'won',dfV:Math.max(0,v('bs-dfv')||0)};
+  if(ch){var hp={},H=Object.assign({},(window._bsCfg||{}).hubs||{});_BS_HUB_KEYS.forEach(function(k){if(k in P){hp[k]=P[k];delete P[k];}});H[ch]=hp;P.hubs=H;} // 거점 전용 단가·이벤트
+  _bsSaveCfgObj(P).then(function(){toast(ch?ch+' 설정을 저장했어요':'설정을 저장했어요');_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});
+};
+window._bsHubReset=function(){
+  var ch=window._bsCfgHub||'';if(!ch)return;var H=Object.assign({},(window._bsCfg||{}).hubs||{});delete H[ch];
+  window._bsStOpen=1;_bsSaveCfgObj({hubs:H}).then(function(){toast(ch+'는 이제 공통 설정으로 계산해요');_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});
 };
 window._bsMapSet=function(key,uid){
   if(uid){var other=_bsWeekCalc().filter(function(r){return r.key!==key&&r.drv&&r.drv.uid===uid;})[0];
@@ -18196,7 +18224,7 @@ window._bsPublish=function(verbose,send){
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
       bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,noG:!!r.noG,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
-        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC().tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:+_bsC().evAcc||0,evAvg:+_bsC().evAvg||0,hubs:r.hubs||[],forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
+        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC(_bsCampOf(r)).tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:+_bsC().evAcc||0,evAvg:+_bsC().evAvg||0,hubs:r.hubs||[],forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
         peaks:{am:sum.day.am,pm:sum.day.pm,eve:sum.day.eve,ngt:sum.day.ngt,etc:sum.day.etc},peakTargets:cur.peakTargets||{am:0,pm:0,eve:0,ngt:0},
