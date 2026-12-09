@@ -19359,7 +19359,9 @@ function _clPvCard(o){
 }
 // 거점 카드 (only: 이 거점들만, 기사 앱은 본인 거점)
 function _clPvHubsHtml(pd,only){
-  var H=(pd.hubs||[]).filter(function(x){return !only||!only.length||only.indexOf(x.h)>=0;});if(!H.length)return '';
+  // 등록된 거점만 (사용자 2026-12-10 "각 등록된 거점정보랑 본인것만"). 괄호·빈칸 무시, 등록 거점이 없으면 그대로
+  var K=function(x){return String(x||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,'');},reg=(window._ddHubs||[]).map(K).filter(Boolean);
+  var H=(pd.hubs||[]).filter(function(x){return (!only||!only.length||only.indexOf(x.h)>=0)&&(!reg.length||reg.indexOf(K(x.h))>=0);});if(!H.length)return '';
   return H.map(function(x){var rej=+x.rej||0,can=+x.can||0;
     return _clPvCard({title:esc(x.h),sub:_clPvDate(pd.date)+' 하루 현황',badge:'기사 '+x.riders+'명',acc:_clPvAcc(+x.n||0,rej),done:x.n,pk:x.pk,at:pd.at,rejNote:rej||can,
       stats:[['완료',x.n,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['기사',x.riders,'명'],['1인 평균',Math.round(x.n/Math.max(1,x.riders)*10)/10,'건'],['묶음배달',x.multi||0,'건']]});}).join('');

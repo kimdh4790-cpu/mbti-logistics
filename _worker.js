@@ -7678,17 +7678,27 @@ service cloud.firestore {
         // 기사에게는 본인 거점(기사 정보의 거점 → 없으면 라이더 표의 협력사) 값만. 괄호·빈칸은 빼고 비교 (동래중앙(Z) = 동래중앙)
         const _clKey = x => String(x||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,'');
         let _clSites = _clS;
+        // 등록된 거점(companies.dlvHubs)만 (사용자 2026-12-10 "각 등록된 거점정보랑 본인것만"). 등록 거점이 하나도 없으면 거르지 않음
+        let _clReg = [];
         if (!_clDealer) {
-          const my = [_clCamp].concat(..._clMine.map(o => o.hs)).map(_clKey).filter(Boolean);
+          try {
+            const _clC = await fetch(`${_clBase}/companies/${_clDid}?mask.fieldPaths=dlvHubs`,{headers:{'Authorization':`Bearer ${_clTok}`}});
+            const _clCj = _clC.ok ? await _clC.json() : {};
+            _clReg = ((_clCj.fields?.dlvHubs?.arrayValue?.values)||[]).map(v => _clKey(v.stringValue)).filter(Boolean);
+          } catch(e) { _clReg = []; }
+        }
+        const _clInReg = k => !_clReg.length || _clReg.includes(_clKey(k));
+        if (!_clDealer) {
+          const my = [_clCamp].concat(..._clMine.map(o => o.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clSites = {};
           if (my.length) Object.keys(_clS).forEach(k => { if (my.includes(_clKey(k))) _clSites[k] = _clS[k]; });
-          if (_clV && Array.isArray(_clV.hubs) && my.length) _clV.hubs = _clV.hubs.filter(h => my.includes(_clKey(h.n)));
+          if (_clV && Array.isArray(_clV.hubs)) _clV.hubs = _clV.hubs.filter(h => my.includes(_clKey(h.n)));
         }
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
         let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
         if (_clPd && !_clDealer) {
           const meR = (Array.isArray(_clPd.riders)?_clPd.riders:[]).filter(r => r && r.u === _clUid).map(r => ({n:r.n, u:r.u, hs:r.hs||[], done:r.done, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
-          const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean);
+          const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
         return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd}),{headers:_clH});
