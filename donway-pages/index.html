@@ -19307,7 +19307,7 @@ function _cpPrevDayBuild(drivers,D){
   (drivers||[]).forEach(function(ex){var rec=(ex.dailyRecords||{})[D];if(!rec||!(+rec.orders>0))return;
     var hs=[],hk=Object.keys(rec.hubs||{});if(!hk.length)hk=[''];
     hk.forEach(function(k){var x=(rec.hubs||{})[k]||{orders:rec.orders,od:rec.od},nm=nameOf(k,ex)||'거점 미지정',n=+x.orders||0;if(!(n>0))return;
-      var H=hubs[nm]||(hubs[nm]={h:nm,n:0,riders:0,pk:{},multi:0});H.n+=n;H.riders++;var od=x.od||(hk.length===1?rec.od:null);if(od){_clPvPkAdd(H.pk,od.pk);H.multi+=+od.multi||0;}if(hs.indexOf(nm)<0)hs.push(nm);});
+      var H=hubs[nm]||(hubs[nm]={h:nm,n:0,riders:0,pk:{},multi:0,rej:0,can:0});H.n+=n;H.riders++;if(hk.length===1||k===hk[0]){H.rej+=+rec.rejected||0;H.can+=+rec.cancelled||0;}var od=x.od||(hk.length===1?rec.od:null);if(od){_clPvPkAdd(H.pk,od.pk);H.multi+=+od.multi||0;}if(hs.indexOf(nm)<0)hs.push(nm);});
     var od=rec.od||{};riders.push({n:ex.name,hs:hs,done:Math.round((+rec.orders||0)*10)/10,pk:_clPvPkAdd({},od.pk),multi:+od.multi||0,min:od.sn?Math.round(od.sec/od.sn/6)/10:null,km:od.m?Math.round(od.m/100)/10:null,rej:+rec.rejected||0,can:+rec.cancelled||0});});
   try{var M=_dwTaxMatch(riders.map(function(r){return {name:r.n};}),window._cpDrvs||[]);M.forEach(function(x){var u=x.d&&(x.d.uid||x.d.userId);if(u&&!x.note)riders.filter(function(r){return r.n===x.r.name;})[0].u=u;});}catch(e){}
   riders.sort(function(a,b){return b.done-a.done;});
@@ -19334,21 +19334,41 @@ function _cpPrevDayWrite(did,ref,pd,D){
 function _clPvDate(D){var w=new Date(Date.UTC(+D.slice(0,4),+D.slice(5,7)-1,+D.slice(8,10))).getUTCDay();return (+D.slice(5,7))+'월 '+(+D.slice(8,10))+'일 ('+'일월화수목금토'.charAt(w)+')';}
 function _clPvHead(pd,sub){return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="display:inline-block;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800;background:#c9a84c;color:#08101f">전날 기준</span><b style="font-size:15px">'+_clPvDate(pd.date)+' 현황</b></div>'
   +'<div class="bs-sub" style="margin:2px 0 0">쿠팡이츠 하루치 정산 파일 기준이에요. 실시간 숫자가 아니에요.'+(sub?' '+sub:'')+'</div>';}
-function _clPvPeaks(pk,max){var ks=_CLPV_ORD.filter(function(l){return pk[l];}).concat(Object.keys(pk).filter(function(l){return _CLPV_ORD.indexOf(l)<0;}));if(!ks.length)return '';
-  var mx=max||Math.max.apply(null,ks.map(function(k){return pk[k];}));
-  return '<div style="display:grid;gap:6px">'+ks.map(function(k){return '<div style="display:grid;grid-template-columns:76px 1fr 44px;align-items:center;gap:8px;font-size:13px"><span>'+esc(k)+'</span><div class="cl-bar"><i style="width:'+Math.round(pk[k]/mx*100)+'%"></i></div><b style="text-align:right;font-variant-numeric:tabular-nums">'+_clF(pk[k])+'</b></div>';}).join('')+'</div>';}
-function _clPvStat(l,v){return '<div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px;text-align:center"><div style="font-size:12px;color:var(--text3)">'+l+'</div><div style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums">'+v+'</div></div>';}
-// 거점 요약 (only: 이 거점들만, 기사 앱은 본인 거점)
+// 배민 실시간 카드와 같은 어두운 모션 카드 (사용자 2026-12-09 "이런식으로" — 배민 기사 앱 캡처)
+// 엑셀엔 목표·수락률이 없어서: 원형 게이지 = 수락률(대리점이 거절을 입력했을 때만), 없으면 완료 건수. 시간대 막대 = 그날 완료 중 비중
+function _clPvAcc(done,rej){return rej>0?Math.round(done/(done+rej)*1000)/10:null;}
+function _clPvCard(o){
+  var cu=function(x,suf){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>'+(suf?'<i style="font-style:normal;font-size:13px">'+suf+'</i>':'');};
+  var stat=function(l,x,c){return '<div style="display:grid;gap:2px;min-width:0"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;'+(c||'')+'">'+x+'</b></div>';};
+  var acc=o.acc,C=2*Math.PI*44,fill=acc==null?100:Math.max(0,Math.min(100,acc)),off=C*(1-fill/100),col=acc==null?'#c9a84c':_accCol(acc,'cpe',true);
+  var ring='<div style="position:relative;width:112px;height:112px;flex:none"><svg viewBox="0 0 100 100" width="112" height="112" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
+    +'<circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
+    +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:22px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums">'+(acc==null?cu(o.done,'건'):cu(acc,'%'))+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">'+(acc==null?'완료':'수락률')+'</span></div></div>';
+  var pk=o.pk||{},ks=_CLPV_ORD.filter(function(l){return pk[l];}).concat(Object.keys(pk).filter(function(l){return _CLPV_ORD.indexOf(l)<0&&pk[l];})),tot=ks.reduce(function(a,k){return a+(+pk[k]||0);},0),mx=Math.max.apply(null,ks.map(function(k){return +pk[k]||0;}).concat([1]));
+  var bars=ks.map(function(k,i){var v=+pk[k]||0,top=v===mx,sh=tot?Math.round(v/tot*100):0;
+    return '<div style="display:grid;gap:4px"><div style="display:flex;justify-content:space-between;align-items:center;font-size:14px"><span style="font-weight:700">'+esc(k)+'</span><span style="font-variant-numeric:tabular-nums;font-size:13px">완료 <b>'+cu(v)+'</b>건</span></div>'
+      +'<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;position:relative"><div class="blb-bar'+(top?' ok':'')+'" style="width:'+Math.round(v/mx*100)+'%;animation-delay:'+(0.25+i*0.15)+'s"></div></div><b style="min-width:56px;text-align:right;font-size:14px;color:'+(top?'#c9a84c':'#fff')+'">'+cu(sh,'%')+'</b></div></div>';}).join('');
+  setTimeout(_blBotAnim,30);
+  return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+o.title+'<span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:#c9a84c;color:#08101f">전날 기준</span></div>'
+    +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+o.sub+'</div></div>'+(o.badge?'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,.1);color:rgba(255,255,255,.75);white-space:nowrap">'+o.badge+'</span>':'')+'</div>'
+    +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);'+(bars?'border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0':'padding-top:12px')+'">'+ring
+    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+o.stats.map(function(x){return stat(x[0],x[1]==null?'-':cu(x[1],x[2]),x[3]);}).join('')+'</div></div>'
+    +bars+(o.msg?'<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:rgba(61,220,151,.14);color:#86efac">'+esc(o.msg)+'</div>':'')
+    +'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · 하루치 정산 파일 기준이라 실시간 숫자가 아니에요'+(o.rejNote?' · 거절·취소는 대리점 입력':'')+(o.at?' · 올린 시각 '+_blHm(o.at):'')+'</div></div>';
+}
+// 거점 카드 (only: 이 거점들만, 기사 앱은 본인 거점)
 function _clPvHubsHtml(pd,only){
   var H=(pd.hubs||[]).filter(function(x){return !only||!only.length||only.indexOf(x.h)>=0;});if(!H.length)return '';
-  return H.map(function(x){return '<div style="border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>'+esc(x.h)+'</b><span class="bs-sub" style="margin:0">기사 '+x.riders+'명</span></div>'
-    +'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">'+_clPvStat('완료',_clF(x.n)+'건')+_clPvStat('1인 평균',_clF(Math.round(x.n/Math.max(1,x.riders)*10)/10)+'건')+'</div>'+_clPvPeaks(x.pk)+'</div>';}).join('');
+  return H.map(function(x){var rej=+x.rej||0,can=+x.can||0;
+    return _clPvCard({title:esc(x.h),sub:_clPvDate(pd.date)+' 하루 현황',badge:'기사 '+x.riders+'명',acc:_clPvAcc(+x.n||0,rej),done:x.n,pk:x.pk,at:pd.at,rejNote:rej||can,
+      stats:[['완료',x.n,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['기사',x.riders,'명'],['1인 평균',Math.round(x.n/Math.max(1,x.riders)*10)/10,'건'],['묶음배달',x.multi||0,'건']]});}).join('');
 }
 function _clPvMineHtml(r,pd){
-  return '<div style="border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>'+(r.n?esc(r.n)+' 님':'내 현황')+'</b><span class="bs-sub" style="margin:0">'+esc((r.hs||[]).join(' · '))+((r.hs||[]).length>1?' 합산':'')+'</span></div>'
-    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">'+_clPvStat('완료',_clF(r.done)+'건')+_clPvStat('묶음배달',_clF(r.multi)+'건')+_clPvStat('평균 소요',r.min!=null?_clF(r.min)+'분':'-')+'</div>'
-    +(r.rej||r.can?'<div class="bs-sub" style="margin:0">거절 '+_clF(r.rej)+' · 취소 '+_clF(r.can)+' (대리점 입력)</div>':'')
-    +_clPvPeaks(r.pk)+'</div>';
+  var rej=+r.rej||0,can=+r.can||0,hs=r.hs||[],pk=r.pk||{},best=_CLPV_ORD.concat(Object.keys(pk)).filter(function(l){return pk[l];}).sort(function(a,b){return pk[b]-pk[a];})[0];
+  var msg='어제 '+_clF(r.done)+'건 수고 많으셨어요!'+(best?' 가장 많이 탄 시간대는 '+best+'('+_clF(pk[best])+'건)예요.':'');
+  return _clPvCard({title:(r.n?esc(r.n)+' 님':'내 현황'),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+' 내 현황',acc:_clPvAcc(+r.done||0,rej),done:r.done,pk:pk,at:pd.at,msg:msg,rejNote:rej||can,
+    stats:[['완료',r.done,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['묶음배달',r.multi||0,'건'],['평균 소요',r.min,'분'],['총 거리',r.km,'km']]});
 }
 window._clPvPg=function(p){window._clPvP=p;_clAdminRender();};
 function _clPvAdminHtml(pd,hub){
@@ -19356,19 +19376,18 @@ function _clPvAdminHtml(pd,hub){
   var R=(pd.riders||[]).filter(function(r){return !hub||(r.hs||[]).indexOf(hub)>=0;}),per=10,pg=Math.min(window._clPvP||0,Math.max(0,Math.ceil(R.length/per)-1));
   var rows=R.slice(pg*per,pg*per+per).map(function(r){return '<tr><td>'+esc(r.n)+((r.hs||[]).length>1?' <span class="bs-badge na">합산</span>':'')+'</td><td>'+esc((r.hs||[]).join(', '))+'</td><td style="text-align:right"><b>'+_clF(r.done)+'</b></td><td style="font-size:12px;color:var(--text3)">'+_CLPV_ORD.filter(function(l){return r.pk[l];}).map(function(l){return esc(l)+' '+r.pk[l];}).join(' · ')+'</td></tr>';}).join('');
   var nav=R.length>per?'<div style="display:flex;gap:6px;justify-content:center;margin-top:8px">'+Array.apply(null,{length:Math.ceil(R.length/per)}).map(function(_,i){return '<button type="button" class="cl-pill'+(i===pg?' on':'')+'" onclick="_clPvPg('+i+')">'+(i+1)+'</button>';}).join('')+'</div>':'';
-  return '<div class="bs-card" style="display:grid;gap:12px">'+_clPvHead(pd,'기사 앱 실시간 현황 탭에도 같은 숫자가 떠요 (기사는 본인 것과 본인 거점만).')
-    +_clPvHubsHtml(pd,hub?[hub]:null)
+  return '<div class="bs-card" style="display:grid;gap:12px">'+_clPvHead(pd,'기사 앱 실시간 현황 탭에도 같은 모양으로 떠요 (기사는 본인 것과 본인 거점만).')
+    +'<div>'+_clPvHubsHtml(pd,hub?[hub]:null)+'</div>'
     +'<div class="cl-h">기사별 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'
     +'<div class="bs-box" style="overflow:auto"><table><thead><tr><th>이름</th><th>거점</th><th style="text-align:right">완료</th><th>피크타임별</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">이 거점 기사가 없어요</td></tr>')+'</tbody></table></div>'+nav+'</div>';
 }
 function _clPvDrvHtml(pd,uid){
   if(!pd||!pd.date)return '';
-  var me=(pd.riders||[]).filter(function(r){return !uid||r.u===uid;})[0];
-  var T=window._clPvT==='all'||!me?'all':'me';
-  var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._clPvT=\''+k+'\';_clDrvTab(window._clDrvT)" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
-  return '<div style="background:var(--bg2);border-radius:16px;padding:16px;display:grid;gap:12px">'+_clPvHead(pd)
-    +(me?'<div role="tablist" style="display:flex;gap:6px">'+tb('me','내 현황')+tb('all','거점 현황')+'</div>':'')
-    +(T==='me'?_clPvMineHtml(me,pd):(_clPvHubsHtml(pd,null)||'<div class="bs-sub">거점 숫자가 없어요.</div>'))+'</div>';
+  var me=(pd.riders||[]).filter(function(r){return !uid||r.u===uid;})[0],hubs=_clPvHubsHtml(pd,null);
+  var T=!me?'all':!hubs?'me':window._clPvT==='all'?'all':'me';
+  var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._clPvT=\''+k+'\';_clDrvTab(window._clDrvT)" style="flex:1;min-height:44px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+l+'</button>';};
+  return (me&&hubs?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('all','전체 현황')+tb('me','내 현황')+'</div>':'')
+    +(T==='me'?_clPvMineHtml(me,pd):(hubs||'<div style="background:var(--bg2);border-radius:16px;padding:20px;text-align:center;color:var(--text3);font-size:13px">전날 거점 숫자가 없어요.</div>'));
 }
 
 // ── 기사 화면 카드: 본인 정산서 + 응원 메시지 (bmDays.settle)
