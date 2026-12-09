@@ -17748,7 +17748,7 @@ function pageBaeminSettle(){
   var c=document.getElementById('content');
   if(!_db||!_CU){c.innerHTML='<div class="empty">로그인 후 이용하세요</div>';return;}
   var did=_CU.dealerId||_CU.uid||'';window._bsDid=did;
-  if(!window._bsSec)window._bsSec='settle';
+  if(!window._bsSec||!_BS_SECS.some(function(x){return x[0]===window._bsSec;}))window._bsSec='settle'; // 수락률(SLA) 탭 삭제(사용자 2026-12-10 "Sla칸도 삭제"), 수락률은 정산 표 직접 입력
   c.innerHTML=_bsStyle()+'<div class="bs" id="bs-root" data-sec="'+window._bsSec+'">'
     +'<div class="bs-tabs"><button class="on" type="button">배민 정산</button><button type="button" onclick="window._dwPlatTab=\'coupang\';pageDeliverySettle()">쿠팡이츠 정산</button></div>'
     +_bsSecNav()
@@ -17780,7 +17780,7 @@ function pageBaeminSettle(){
   }).catch(function(e){var b=document.getElementById('bs-body');if(b)b.innerHTML='<div class="bs-empty" style="color:var(--red)">불러오기 실패: '+esc(e.message)+'</div>';});
 }
 // 메뉴별 페이지 (사용자 2026-11-24: 한곳에서 다 보면 복잡 → 정산 / 수락률 / 실시간 현황 / 정산서 / 기사 연결·설정 분리)
-var _BS_SECS=[['settle','정산'],['sla','수락률(SLA)'],['live','실시간 현황'],['stmt','정산서'],['setup','기사 연결·설정']];
+var _BS_SECS=[['settle','정산'],['live','실시간 현황'],['stmt','정산서'],['setup','기사 연결·설정']];
 function _bsSecNav(){var cur=window._bsSec||'settle';return '<nav class="bs-sec" aria-label="배민 정산 메뉴">'+_BS_SECS.map(function(x){return '<button type="button" data-k="'+x[0]+'" class="'+(cur===x[0]?'on':'')+'" aria-current="'+(cur===x[0]?'page':'false')+'" onclick="_bsGoSec(\''+x[0]+'\')">'+x[1]+'</button>';}).join('')+'</nav>';}
 window._bsGoSec=function(k){window._bsSec=k;var r=document.getElementById('bs-root');if(r)r.setAttribute('data-sec',k);
   document.querySelectorAll('.bs-sec button').forEach(function(b){var on=b.getAttribute('data-k')===k;b.className=on?'on':'';b.setAttribute('aria-current',on?'page':'false');});
