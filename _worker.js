@@ -6875,6 +6875,8 @@ service cloud.firestore {
         }
         if (!_mdpDoc) return new Response(JSON.stringify({ok:false,error:'driver_not_found'}),{headers:_mdpH});
         const _mdpF = _mdpDoc.document.fields||{};
+        // 대리점이 삭제한(퇴사) 배달 기사는 로그인 막음 (2026-12-10, 기사 관리 '이 기사 삭제')
+        if (_mdpF.dlvDeleted?.booleanValue) return new Response(JSON.stringify({ok:false,error:'driver_deleted'}),{headers:_mdpH});
         const _mdpDealerId = _mdpF.dealerId?.stringValue||'';
         // 배달대행 기사 판별: 가입 시 플랫폼(bm/cpe/both) 선택 또는 소속 회사가 배달대행 서비스
         const _mdpPlat = _mdpF.platform?.stringValue||'';
@@ -6914,6 +6916,7 @@ service cloud.firestore {
           const _llR = _llQ.ok ? await _llQ.json() : [];
           (Array.isArray(_llR)?_llR:[]).forEach(x => {
             const f = (x.document&&x.document.fields)||{};
+            if (f.dlvDeleted?.booleanValue) return; // 삭제한(퇴사) 배달 기사
             const _llDocEm = f.email?.stringValue || '';
             const em = _llPhone ? (_llDocEm.endsWith('@donway.internal') ? _llDocEm : _llPhone+'@donway.internal')
               : (f.email?.stringValue || (f.phone?.stringValue ? f.phone.stringValue.replace(/[^0-9]/g,'')+'@donway.internal' : ''));
@@ -7020,6 +7023,7 @@ service cloud.firestore {
           status:{stringValue:'재직'},
           joinedViaQR:{booleanValue:true},
           joinType:{stringValue:'quick'},
+          dlvDeleted:{booleanValue:false},
           createdAt:{timestampValue:new Date().toISOString()}
         };
         if (pw) _djFields.pw={stringValue:pw};
@@ -7055,6 +7059,8 @@ service cloud.firestore {
               // 재가입 때 정한 로그인 정보(아이디·비밀번호 해시·로그인 uid)도 반영 — 안 하면 새 아이디·비밀번호로 로그인 불가
               ['pw','uid','email'].forEach(k=>{ if (_djFields[k]) _djUpd[k]=_djFields[k]; });
               if (driverId) { _djUpd.driverId=_djFields.driverId; _djUpd.userId=_djFields.userId; }
+              // 삭제했던(퇴사) 기사가 다시 가입하면 되살림 (2026-12-10)
+              if (_djOld.dlvDeleted?.booleanValue) { _djUpd.dlvDeleted={booleanValue:false}; _djUpd.is_active={booleanValue:true}; _djUpd.status={stringValue:'재직'}; }
               const _djMask = Object.keys(_djUpd).map(k=>'updateMask.fieldPaths='+k).join('&');
               await fetch(`https://firestore.googleapis.com/v1/${_djHit.document.name}?${_djMask}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_djToken}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_djUpd})});
               return new Response(JSON.stringify({ok:true,existing:true}),{headers:_djH});
