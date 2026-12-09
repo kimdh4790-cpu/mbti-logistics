@@ -19497,7 +19497,7 @@ function _cpDriverWeekCard(raw){
 // 기사 화면 '배달정보' 탭 — 쿠팡이츠 (사용자 2026-12-07 '이츠정보는 배민과 달라'). 배민 SLA(푸드·배민스토어·비마트) 구분이 없으므로
 // 이츠 엑셀 '오더별 상세 내역서'(od: 단건·묶음, 피크타임, 할증·프로모션 붙은 건수, 소요시간, 거리) + 대리점이 넣은 거절·취소. 금액 없음
 var _CP_PK=[[/break/i,'아침'],[/lunch/i,'점심 피크'],[/dinner/i,'저녁 피크'],[/night|late|mid/i,'심야'],[/after|idle|non|off/i,'논피크']];
-function _cpPkLabel(k){for(var i=0;i<_CP_PK.length;i++)if(_CP_PK[i][0].test(k))return _CP_PK[i][1];return k;}
+function _cpPkLabel(k){return _clPvPk(k);} // 실제 파일 피크타임 글자(Dinner_Peak, Post_Lunch 등) — Post_Lunch 가 점심 피크로 잘못 묶이던 것 고침 (2026-12-09)
 function _cpDriverDeliveryInfo(raw){
   var b=null;try{b=raw?JSON.parse(raw):null;}catch(e){b=null;}
   if(!b||!b.week||!b.days||!b.days.length)return '';
