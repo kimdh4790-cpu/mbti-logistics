@@ -7668,7 +7668,7 @@ service cloud.firestore {
           _clCamp = (_clMe?.document?.fields?.camp?.stringValue||'').trim();
         }
         if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
-        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals`,{headers:{'Authorization':`Bearer ${_clTok}`}});
+        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay`,{headers:{'Authorization':`Bearer ${_clTok}`}});
         if (!_clRes.ok) return new Response(JSON.stringify({ok:true,data:null,mine:[]}),{headers:_clH});
         const _clF = (await _clRes.json()).fields || {};
         let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
@@ -7684,7 +7684,14 @@ service cloud.firestore {
           if (my.length) Object.keys(_clS).forEach(k => { if (my.includes(_clKey(k))) _clSites[k] = _clS[k]; });
           if (_clV && Array.isArray(_clV.hubs) && my.length) _clV.hubs = _clV.hubs.filter(h => my.includes(_clKey(h.n)));
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp}),{headers:_clH});
+        // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
+        let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
+        if (_clPd && !_clDealer) {
+          const meR = (Array.isArray(_clPd.riders)?_clPd.riders:[]).filter(r => r && r.u === _clUid).map(r => ({n:r.n, u:r.u, hs:r.hs||[], done:r.done, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
+          const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean);
+          _clPd = {date:_clPd.date, at:_clPd.at, riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
+        }
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 

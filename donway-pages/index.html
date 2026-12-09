@@ -14248,6 +14248,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
       totalAmount:drivers.reduce(function(s,d){return s+Math.round(d.amount||0);},0)
     },{merge:true}); // merge: 기사에게 보낸 표시(cpeSent)가 업로드로 지워지지 않게 — 저장 필드는 모두 새 값으로 덮어씀
   }
+  var _cpSaved={};
   var jobs=targets.map(function(ym){
     var docRef=_db.collection('delivery_sessions').doc(did+'_coupang_'+ym);
     return _dwCpGet(did,ym).then(function(snap){
@@ -14261,11 +14262,11 @@ function _dwCpSaveParsed(parsed,did,viewYm){
         // 거점 정보가 없는 예전 기록은 이번 값으로 교체(예전과 같음)
         Object.keys(p.days).forEach(function(dt){
           var prev=ex.dailyRecords[dt]||{},hubs=prev.hubs?Object.assign({},prev.hubs):{};
-          Object.keys(p.days[dt]._h).forEach(function(hk){var x=p.days[dt]._h[hk];hubs[hk]={orders:x.orders||0,amount:x.amount||0};if(x.rp!=null)hubs[hk].rp=x.rp;});
+          Object.keys(p.days[dt]._h).forEach(function(hk){var x=p.days[dt]._h[hk];hubs[hk]={orders:x.orders||0,amount:x.amount||0};if(x.rp!=null)hubs[hk].rp=x.rp;if(x.od)hubs[hk].od=x.od;});
           var rec={orders:0,amount:0,rejected:prev.rejected||0,cancelled:prev.cancelled||0,hubs:hubs},anyRp=false;
           Object.keys(hubs).forEach(function(hk){rec.orders+=hubs[hk].orders||0;rec.amount+=hubs[hk].amount||0;if(hubs[hk].rp!=null){anyRp=true;rec.rp=(rec.rp||0)+hubs[hk].rp;}});
           if(anyRp)rec.rp=Math.round(rec.rp); // 쿠팡 라이더별 실지급액 (하루치 리포트, 거점 합)
-          var hx=p.days[dt]._h,od=null;Object.keys(hx).forEach(function(hk){if(hx[hk].od)od=hx[hk].od;});od=od||prev.od;if(od)rec.od=od; // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
+          var od=null;Object.keys(hubs).forEach(function(hk){if(hubs[hk].od)od=_cpOdMerge(od,hubs[hk].od);});od=od||prev.od;if(od)rec.od=od; // 거점별 오더 요약을 합침 (전날 현황·배달정보, 2026-12-09) // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
           ex.dailyRecords[dt]=rec;
         });
         if(p.hub){if(!ex.hub)ex.hub=p.hub;var hl=(ex.hubs||[]).slice();(p.hubL||[p.hub]).forEach(function(h){if(hl.indexOf(h)<0)hl.push(h);});ex.hubs=hl;} // 엑셀 협력사(거점). 기사 관리에서 거점을 정하면 그쪽이 우선. 두 곳이면 hubs 에 모두(정산은 한 사람으로 합산)
@@ -14274,6 +14275,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
         if(Object.keys(p.weekDetail).length) ex.weekDetail=Object.assign({},ex.weekDetail||{},p.weekDetail);
         recalc(ex);
       });
+      _cpSaved[ym]=exDrivers;
       return write(docRef,ym,exDrivers);
     });
   });
@@ -14291,7 +14293,7 @@ function _dwCpSaveParsed(parsed,did,viewYm){
       if(changed)return write(vRef,viewYm,drs);
     }));
   }
-  return Promise.all(jobs).then(function(){return targets;});
+  return Promise.all(jobs).then(function(){return _cpPrevDaySave(did,_cpSaved,allDates);}).then(function(){return targets;});
 }
 
 // 쿠팡이츠 월 문서 읽기: doc().get() 대신 dealerId 조건 query로 읽음 (2026-12-06)
@@ -19256,12 +19258,14 @@ function _clAdminRender(){
   var names=Object.keys(S);((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&names.indexOf(h)<0)names.push(h);});});
   if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
   var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>'+_clAutoHtml();
-  if(!v){el.innerHTML=h+'<div class="bs-empty">아직 들어온 쿠팡이츠 실시간 현황이 없어요.</div></div>';return;}
+  var _pd=null;try{_pd=JSON.parse(d.prevDay||'null');}catch(e){}
+  if(!v){el.innerHTML=(_pd?_clCss()+_clPvAdminHtml(_pd,'')+'<div style="height:12px"></div>':'')+h+'<div class="bs-empty">아직 들어온 쿠팡이츠 실시간 현황이 없어요.'+(_pd?' 위 전날 현황은 하루치 파일로 만든 숫자예요.':'')+'</div></div>';return;}
   var pills=names.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+['',].concat(names).map(function(n){return '<button type="button" class="cl-pill'+(A.hub===n?' on':'')+'" onclick="_clHub(\''+esc(n).replace(/\\/g,'').replace(/'/g,'')+'\')">'+(n?esc(n):'전체')+'</button>';}).join('')+'</div>':'';
   // 거점(협력사)별 (2026-12-08 '배민처럼 거점 분리'): 거점 버튼을 누르면 오늘 실적·피크타임·주간도 그 거점 값(siteVals)으로
   var sv=A.hub&&S[A.hub]?Object.assign({},S[A.hub],{hubs:v.hubs}):v;
   h+=pills+_clTodayHtml(sv,d.autoAt)+'<div class="bs-sub" style="margin-top:-4px">'+(A.hub?(S[A.hub]?esc(A.hub)+' 거점 값이에요.':esc(A.hub)+' 거점 값이 아직 따로 안 들어와서 협력사 전체 값을 보여 줘요.'):'협력사 전체 값이에요. 거점 버튼을 누르면 거점별로 나눠 봐요.')+'</div>'+_clPeaksHtml(sv)+_clHubsHtml(v,A.hub?[A.hub]:null)+_clWeekHtml(sv)
     +'<div class="cl-h">라이더별 오늘 현황 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'+_clRidersAdminHtml(R,A.hub)+'</div>';
+  if(_pd)h+='<div style="height:12px"></div>'+_clPvAdminHtml(_pd,A.hub);
   el.innerHTML=h;
 }
 
@@ -19270,13 +19274,14 @@ function _clDrvFetch(did){
   if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._clDrvAt&&now-window._clDrvAt<60000)return;window._clDrvAt=now;
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/cp-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
-      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{}};
+      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null};
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
     }).catch(function(){});
 }
 window._clDrvTab=function(t){window._clDrvT=t;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 function _clDrvInner(){
   var D=window._clD||{},v=D.v,mine=D.mine||[];
+  if(!v&&!mine.length&&D.pd)return _clCss()+_clPvDrvHtml(D.pd,window._CU&&_CU.uid);
   if(!v&&!mine.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
   var my=[];mine.forEach(function(m){(m.hs||[m.h]).forEach(function(h){if(h&&my.indexOf(h)<0)my.push(h);});});
   // 본인 거점 값이 있으면 그 거점 기준 (서버가 기사에게는 본인 거점만 보냄)
@@ -19285,6 +19290,85 @@ function _clDrvInner(){
   var T=window._clDrvT==='me'&&mine.length?'me':(window._clDrvT==='all'||!mine.length?'all':'me');
   var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_clDrvTab(\''+k+'\')" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
   return _clCss()+(mine.length&&all?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('me','내 현황')+tb('all','전체 현황')+'</div>':'')+(T==='me'?_clMineHtml(mine,D.at):all);
+}
+
+// ── 쿠팡이츠 '전날 현황' (사용자 2026-12-09 "파일로 기사 전날 실시간현황 만들어봐")
+// 실시간 자동 수집이 막혀 있어, 대리점이 다음 날 올리는 하루치 리포트(오더별 상세 내역서)로 전날 숫자를 실시간 현황 자리에 보여 줌
+// 저장: delivery_sessions/{did}_cplive.prevDay (JSON) — 정산 업로드 때 자동. 기사에게는 서버(/api/cp-live)가 본인 줄·본인 거점만
+var _CLPV_ORD=['아침','점심 피크','점심 논피크','저녁 피크','저녁 논피크','심야'];
+function _clPvPk(k){var s=String(k||'').toLowerCase().replace(/[\s_-]/g,''),non=/non|off|idle|after|post/.test(s);
+  if(/break|morning|아침/.test(s))return '아침';if(/lunch|점심/.test(s))return non?'점심 논피크':'점심 피크';if(/dinner|저녁/.test(s))return non?'저녁 논피크':'저녁 피크';if(/night|late|midnight|심야/.test(s))return '심야';return String(k||'기타');}
+function _clPvPkAdd(to,pk){Object.keys(pk||{}).forEach(function(k){var l=_clPvPk(k);to[l]=(to[l]||0)+(+pk[k]||0);});return to;}
+function _cpOdMerge(a,b){if(!a)return b?JSON.parse(JSON.stringify(b)):null;if(!b)return a;var o=JSON.parse(JSON.stringify(a));['n','multi','sec','sn','m'].forEach(function(k){o[k]=(+o[k]||0)+(+b[k]||0);});
+  o.pk=o.pk||{};Object.keys(b.pk||{}).forEach(function(k){o.pk[k]=(o.pk[k]||0)+b.pk[k];});o.sur=o.sur||{};Object.keys(b.sur||{}).forEach(function(k){o.sur[k]=(o.sur[k]||0)+b.sur[k];});return o;}
+// 월 문서 기사 목록 → 그 날짜 전날 현황
+function _cpPrevDayBuild(drivers,D){
+  var hubs={},riders=[],nameOf=function(hk,ex){return _cpHubName(hk)||(ex&&(_cpHubName(ex.hub)||''))||'';};
+  (drivers||[]).forEach(function(ex){var rec=(ex.dailyRecords||{})[D];if(!rec||!(+rec.orders>0))return;
+    var hs=[],hk=Object.keys(rec.hubs||{});if(!hk.length)hk=[''];
+    hk.forEach(function(k){var x=(rec.hubs||{})[k]||{orders:rec.orders,od:rec.od},nm=nameOf(k,ex)||'거점 미지정',n=+x.orders||0;if(!(n>0))return;
+      var H=hubs[nm]||(hubs[nm]={h:nm,n:0,riders:0,pk:{},multi:0});H.n+=n;H.riders++;var od=x.od||(hk.length===1?rec.od:null);if(od){_clPvPkAdd(H.pk,od.pk);H.multi+=+od.multi||0;}if(hs.indexOf(nm)<0)hs.push(nm);});
+    var od=rec.od||{};riders.push({n:ex.name,hs:hs,done:Math.round((+rec.orders||0)*10)/10,pk:_clPvPkAdd({},od.pk),multi:+od.multi||0,min:od.sn?Math.round(od.sec/od.sn/6)/10:null,km:od.m?Math.round(od.m/100)/10:null,rej:+rec.rejected||0,can:+rec.cancelled||0});});
+  try{var M=_dwTaxMatch(riders.map(function(r){return {name:r.n};}),window._cpDrvs||[]);M.forEach(function(x){var u=x.d&&(x.d.uid||x.d.userId);if(u&&!x.note)riders.filter(function(r){return r.n===x.r.name;})[0].u=u;});}catch(e){}
+  riders.sort(function(a,b){return b.done-a.done;});
+  var H=Object.keys(hubs).map(function(k){var x=hubs[k];x.n=Math.round(x.n*10)/10;return x;}).sort(function(a,b){return b.n-a.n;});
+  return {date:D,at:new Date().toISOString(),hubs:H,riders:riders};
+}
+// 정산 업로드 뒤 자동 저장: 이번에 올린 날짜 중 가장 늦은 날. 이미 더 늦은 날이 저장돼 있으면 그대로
+function _cpPrevDaySave(did,saved,dates){
+  var D=Object.keys(dates||{}).sort().pop();if(!D)return Promise.resolve();
+  var drs=null;Object.keys(saved||{}).forEach(function(ym){(saved[ym]||[]).forEach(function(ex){if((ex.dailyRecords||{})[D]){drs=drs||[];drs.push(ex);}});});
+  if(!drs)return Promise.resolve();
+  var pd,ref=_db.collection('delivery_sessions').doc(did+'_cplive');
+  // 기사 연결(이름 → 가입 기사)용 목록이 아직 없으면 먼저 읽음 (기사 현황 입력 화면에서 올릴 때)
+  var ld=(window._cpDrvs&&window._cpDrvs.length)?Promise.resolve():_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._cpDrvs=a;}).catch(function(){});
+  return ld.then(function(){pd=_cpPrevDayBuild(drs,D);if(!pd.riders.length)return;return _cpPrevDayWrite(did,ref,pd,D);});
+}
+function _cpPrevDayWrite(did,ref,pd,D){
+  return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_live').get().then(function(qs){
+    var cur=null;qs.forEach(function(x){if(x.id===ref.id){try{cur=JSON.parse(x.data().prevDay||'null');}catch(e){}}});
+    if(cur&&cur.date>D)return;
+    return ref.set({dealerId:did,type:'cp_live',prevDay:JSON.stringify(pd)},{merge:true}).then(function(){if(window._clA&&window._clA.did===did){window._clA.doc=Object.assign({},window._clA.doc||{},{prevDay:JSON.stringify(pd)});_clAdminRender();}});
+  }).catch(function(e){console.warn('[전날 현황]',e&&e.message);});
+}
+function _clPvDate(D){var w=new Date(Date.UTC(+D.slice(0,4),+D.slice(5,7)-1,+D.slice(8,10))).getUTCDay();return (+D.slice(5,7))+'월 '+(+D.slice(8,10))+'일 ('+'일월화수목금토'.charAt(w)+')';}
+function _clPvHead(pd,sub){return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="display:inline-block;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800;background:#c9a84c;color:#08101f">전날 기준</span><b style="font-size:15px">'+_clPvDate(pd.date)+' 현황</b></div>'
+  +'<div class="bs-sub" style="margin:2px 0 0">쿠팡이츠 하루치 정산 파일 기준이에요. 실시간 숫자가 아니에요.'+(sub?' '+sub:'')+'</div>';}
+function _clPvPeaks(pk,max){var ks=_CLPV_ORD.filter(function(l){return pk[l];}).concat(Object.keys(pk).filter(function(l){return _CLPV_ORD.indexOf(l)<0;}));if(!ks.length)return '';
+  var mx=max||Math.max.apply(null,ks.map(function(k){return pk[k];}));
+  return '<div style="display:grid;gap:6px">'+ks.map(function(k){return '<div style="display:grid;grid-template-columns:76px 1fr 44px;align-items:center;gap:8px;font-size:13px"><span>'+esc(k)+'</span><div class="cl-bar"><i style="width:'+Math.round(pk[k]/mx*100)+'%"></i></div><b style="text-align:right;font-variant-numeric:tabular-nums">'+_clF(pk[k])+'</b></div>';}).join('')+'</div>';}
+function _clPvStat(l,v){return '<div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px;text-align:center"><div style="font-size:12px;color:var(--text3)">'+l+'</div><div style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums">'+v+'</div></div>';}
+// 거점 요약 (only: 이 거점들만, 기사 앱은 본인 거점)
+function _clPvHubsHtml(pd,only){
+  var H=(pd.hubs||[]).filter(function(x){return !only||!only.length||only.indexOf(x.h)>=0;});if(!H.length)return '';
+  return H.map(function(x){return '<div style="border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>'+esc(x.h)+'</b><span class="bs-sub" style="margin:0">기사 '+x.riders+'명</span></div>'
+    +'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">'+_clPvStat('완료',_clF(x.n)+'건')+_clPvStat('1인 평균',_clF(Math.round(x.n/Math.max(1,x.riders)*10)/10)+'건')+'</div>'+_clPvPeaks(x.pk)+'</div>';}).join('');
+}
+function _clPvMineHtml(r,pd){
+  return '<div style="border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>'+(r.n?esc(r.n)+' 님':'내 현황')+'</b><span class="bs-sub" style="margin:0">'+esc((r.hs||[]).join(' · '))+((r.hs||[]).length>1?' 합산':'')+'</span></div>'
+    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">'+_clPvStat('완료',_clF(r.done)+'건')+_clPvStat('묶음배달',_clF(r.multi)+'건')+_clPvStat('평균 소요',r.min!=null?_clF(r.min)+'분':'-')+'</div>'
+    +(r.rej||r.can?'<div class="bs-sub" style="margin:0">거절 '+_clF(r.rej)+' · 취소 '+_clF(r.can)+' (대리점 입력)</div>':'')
+    +_clPvPeaks(r.pk)+'</div>';
+}
+window._clPvPg=function(p){window._clPvP=p;_clAdminRender();};
+function _clPvAdminHtml(pd,hub){
+  if(!pd||!pd.date)return '';
+  var R=(pd.riders||[]).filter(function(r){return !hub||(r.hs||[]).indexOf(hub)>=0;}),per=10,pg=Math.min(window._clPvP||0,Math.max(0,Math.ceil(R.length/per)-1));
+  var rows=R.slice(pg*per,pg*per+per).map(function(r){return '<tr><td>'+esc(r.n)+((r.hs||[]).length>1?' <span class="bs-badge na">합산</span>':'')+'</td><td>'+esc((r.hs||[]).join(', '))+'</td><td style="text-align:right"><b>'+_clF(r.done)+'</b></td><td style="font-size:12px;color:var(--text3)">'+_CLPV_ORD.filter(function(l){return r.pk[l];}).map(function(l){return esc(l)+' '+r.pk[l];}).join(' · ')+'</td></tr>';}).join('');
+  var nav=R.length>per?'<div style="display:flex;gap:6px;justify-content:center;margin-top:8px">'+Array.apply(null,{length:Math.ceil(R.length/per)}).map(function(_,i){return '<button type="button" class="cl-pill'+(i===pg?' on':'')+'" onclick="_clPvPg('+i+')">'+(i+1)+'</button>';}).join('')+'</div>':'';
+  return '<div class="bs-card" style="display:grid;gap:12px">'+_clPvHead(pd,'기사 앱 실시간 현황 탭에도 같은 숫자가 떠요 (기사는 본인 것과 본인 거점만).')
+    +_clPvHubsHtml(pd,hub?[hub]:null)
+    +'<div class="cl-h">기사별 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'
+    +'<div class="bs-box" style="overflow:auto"><table><thead><tr><th>이름</th><th>거점</th><th style="text-align:right">완료</th><th>피크타임별</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">이 거점 기사가 없어요</td></tr>')+'</tbody></table></div>'+nav+'</div>';
+}
+function _clPvDrvHtml(pd,uid){
+  if(!pd||!pd.date)return '';
+  var me=(pd.riders||[]).filter(function(r){return !uid||r.u===uid;})[0];
+  var T=window._clPvT==='all'||!me?'all':'me';
+  var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._clPvT=\''+k+'\';_clDrvTab(window._clDrvT)" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
+  return '<div style="background:var(--bg2);border-radius:16px;padding:16px;display:grid;gap:12px">'+_clPvHead(pd)
+    +(me?'<div role="tablist" style="display:flex;gap:6px">'+tb('me','내 현황')+tb('all','거점 현황')+'</div>':'')
+    +(T==='me'?_clPvMineHtml(me,pd):(_clPvHubsHtml(pd,null)||'<div class="bs-sub">거점 숫자가 없어요.</div>'))+'</div>';
 }
 
 // ── 기사 화면 카드: 본인 정산서 + 응원 메시지 (bmDays.settle)
