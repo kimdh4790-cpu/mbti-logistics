@@ -17533,7 +17533,7 @@ function _bsC(hub){
   var t=(c.tiers&&c.tiers.length?c.tiers:_BS_DEF.tiers).map(function(x){return {min:+x.min||1,rate:+x.rate||0};}).sort(function(a,b){return a.min-b.min;});
   var nv=function(k){return c[k]!=null&&c[k]!==''&&!isNaN(+c[k])?+c[k]:_BS_DEF[k];};
   // 정산 방식 (사용자 2026-12-07 "1~200건 주는 방식과 201건부터 추가지급하는 방식 2가지"): tier=도달 구간 보장 단가 × 전체 건수 / over=배달처리비 + ovMin건 넘는 건마다 ovAmt원
-  return {mode:c.mode==='over'?'over':'tier',ovMin:Math.max(0,Math.round(nv('ovMin'))),ovAmt:Math.max(0,Math.round(nv('ovAmt'))),tiers:t,acc:c.acc!=null?+c.acc:_BS_DEF.acc,wh:nv('wh'),emp:nv('emp'),ind:nv('ind'),bkT:c.bkT==='pct'?'pct':'won',bkV:nv('bkV'),dfT:c.dfT==='pct'?'pct':'won',dfV:Math.max(0,nv('dfV')),map:c.map||{},plat:c.plat||{},merge:typeof c.merge==='string'?c.merge:'',
+  return {mode:c.mode==='over'?'over':'tier',ovMin:Math.max(0,Math.round(nv('ovMin'))),ovAmt:Math.max(0,Math.round(nv('ovAmt'))),tiers:t,acc:c.acc!=null&&c.acc!==''&&isFinite(+c.acc)?+c.acc:_BS_DEF.acc,wh:nv('wh'),emp:nv('emp'),ind:nv('ind'),bkT:c.bkT==='pct'?'pct':'won',bkV:nv('bkV'),dfT:c.dfT==='pct'?'pct':'won',dfV:Math.max(0,nv('dfV')),map:c.map||{},plat:c.plat||{},merge:typeof c.merge==='string'?c.merge:'',
     // 이벤트 (사용자 2026-11-26 "배민에도 이벤트"): 이츠와 같은 3종, 설정은 배민 따로 (bm_cfg.events·evAcc)
     events:(Array.isArray(c.events)?c.events:[]).filter(function(e){return e&&_DW_EV_TYPES[e.type];}),evAcc:Math.max(0,Math.min(100,+c.evAcc||0)),evAvg:Math.max(0,+c.evAvg||0),evSets:Array.isArray(c.evSets)?c.evSets:[],hub:ho?hub:''};
 }
@@ -17544,6 +17544,9 @@ function _bsCView(){
   Object.keys(H).forEach(function(k){var x=_bsC(k);c.events=c.events.concat(x.events);c.evSets=c.evSets.concat(x.evSets);if(x.mode!==c.mode)c.mixed=true;});
   return c;
 }
+// 이벤트 수락률 조건 = max(이벤트 기준, 보장 기준): 보장 기준 미달 기사는 이벤트도 미적용 (2026-12-09)
+function _bsEvGate(c){var g=+c.acc||0,mx=function(v){return Math.max(+v||0,g);};
+  return {evAcc:mx(c.evAcc),evSets:(c.evSets||[]).map(function(x){return x?Object.assign({},x,{evAcc:mx(x.evAcc)}):x;})};}
 // 공제 계산: 세전(미션 포함) 기준 원천징수·고용·산재 각각 + 세무 기장비 → 실지급
 function _bsDed(r,c){
   var base=r.gross+(r.mission||0)+(r.ev||0); // 이벤트도 세전에 더해 같은 공제
@@ -17740,7 +17743,9 @@ function _bsWeekCalc(){
     // 이벤트: 그 주 건수·출근일·SLA 수락률로 판정, 직접 입력은 주 문서 evManual[라이더키]. 세전에 더해 공제, 회사가 주는 돈이라 회사마진에서 뺌
     r.ev=0;r.evItems=[];
     if(_dwEvAll(c).length){var wd=0,dN={};r.days.forEach(function(d){if(d.done>0)wd++;dN[d.date]=(dN[d.date]||0)+(+d.done||0);});
-      var E=_dwEatsEvents([{week:doc.week,weekEnd:doc.weekEnd,count:r.n,rej:0,workDays:wd,dayN:dN,acc:r.acc==null?null:Math.round(r.acc*1000)/10,accLenient:true}],{events:c.events,evAcc:c.evAcc,evAvg:c.evAvg,evSets:c.evSets,weekStart:3},(doc.evManual||{})[t]||{},[t,r.name],WKC);
+      // 수락률 보장 기준(기본 80%) 미달이면 배달처리비만: 이벤트(건수 초과 수당 등)도 안 줌 (2026-12-09 배민 대리점 대표 '미달인데 초과금까지 나감')
+      var ga=_bsEvGate(c);
+      var E=_dwEatsEvents([{week:doc.week,weekEnd:doc.weekEnd,count:r.n,rej:0,workDays:wd,dayN:dN,acc:r.acc==null?null:Math.round(r.acc*1000)/10,accLenient:true}],{events:c.events,evAcc:ga.evAcc,evAvg:c.evAvg,evSets:ga.evSets,weekStart:3},(doc.evManual||{})[t]||{},[t,r.name],WKC);
       r.ev=E.total;r.evItems=E.items;r.margin-=r.ev;}
     if(r.mission||r.ev){r.grossAll=r.gross+(r.mission||0)+r.ev;_bsDed(r,c);}
     r.margin+=r.df||0; // 대리점 수수료는 회사(대리점) 몫
@@ -18224,7 +18229,7 @@ window._bsPublish=function(verbose,send){
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
       bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,noG:!!r.noG,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
-        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC(_bsCampOf(r)).tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:+_bsC().evAcc||0,evAvg:+_bsC().evAvg||0,hubs:r.hubs||[],forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
+        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC(_bsCampOf(r)).tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:_bsEvGate(_bsC(_bsCampOf(r))).evAcc,evAvg:+_bsC(_bsCampOf(r)).evAvg||0,hubs:r.hubs||[],forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
         peaks:{am:sum.day.am,pm:sum.day.pm,eve:sum.day.eve,ngt:sum.day.ngt,etc:sum.day.etc},peakTargets:cur.peakTargets||{am:0,pm:0,eve:0,ngt:0},
