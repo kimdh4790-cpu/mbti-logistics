@@ -125,7 +125,7 @@ async function main() {
     catch (e) { browser = await chromium.launch({ headless: true, proxy }); }
   } else {
     const ex = ['/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => fs.existsSync(p));
-    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || ex, proxy, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser = await chromium.launch({ headless: true, executablePath: (process.env.CHROMIUM_PATH && fs.existsSync(process.env.CHROMIUM_PATH) ? process.env.CHROMIUM_PATH : ex), proxy, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   }
   if (proxy) log('한국 통로 사용:', proxy.server.replace(/\/\/.*@/, '//'));
   try {
