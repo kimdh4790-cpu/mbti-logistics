@@ -14394,6 +14394,11 @@ function _dwEatsWeekLabel(ws){ws=_dwEatsWS(ws);return _DW_DOW[ws]+'~'+_DW_DOW[(w
 function _dwIsMoidam(){var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG)||{};return /모이담/.test(String(c.companyName||c.name||'')+' '+String((typeof _CU!=='undefined'&&_CU&&_CU.companyName)||''));}
 // 2026-12-09 0시(KST) 이후 가입한 회사인지 (companies.createdAt)
 function _dwNewCo(){var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG)||{},t=c.createdAt,ms=t?(t.seconds?t.seconds*1000:(typeof t.toDate==='function'?+t.toDate():Date.parse(t))):0;return !!ms&&ms>=Date.parse('2026-12-08T15:00:00Z');}
+// 협력사 수수료(마진) 안 떼기 (사용자 2026-12-10 "12월 9일 일한 정산부터 9% 당분간 안 떼는 걸로, 이츠만, 모이담만")
+//  noFeeFrom 날짜(근무일) 이후는 기사 기본 지급 = 쿠팡 라이더별 실지급액 + 쿠팡이 뗀 수수료(쿠팡 지급 × 마진%) / rp 없는 주는 마진 0
+function _cpNoFee(cfg,date){return !!(cfg&&cfg.noFeeFrom&&date&&date>=cfg.noFeeFrom);}
+function _cpFeeOf(cfg,amount,orders){var mv=+cfg.marginVal||0;return cfg.marginType==='won'?Math.round((+orders||0)*mv):Math.round((+amount||0)/(cfg.vatIncl===false?1:1.1)*mv/100);}
+function _cpRpAdj(cfg,d){if(d&&d.rp!=null&&_cpNoFee(cfg,d.date)){d.rp0=d.rp;d.fee=_cpFeeOf(cfg,d.amount,d.orders);d.rp=d.rp+d.fee;}return d;}
 function _dwEatsCfg(){
   var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG&&_COMPANY_CFG.dwEatsCfg)||{};
   var d=_DW_EATS_DEFAULT, o={};
@@ -14403,6 +14408,8 @@ function _dwEatsCfg(){
   o.bkType=o.bkType==='pct'?'pct':'won';o.bkVal=Math.max(0,+o.bkVal||0);
   o.dfType=o.dfType==='pct'?'pct':'won';o.dfVal=Math.max(0,+o.dfVal||0);
   o.marginType=o.marginType==='won'?'won':'pct';o.marginVal=Math.max(0,+o.marginVal||0);
+  if(c.noFeeFrom===undefined&&_dwIsMoidam())o.noFeeFrom='2026-12-09'; // 모이담: 12/9 근무분부터 수수료 안 뗌 (설정에서 바꾸거나 비울 수 있음)
+  o.noFeeFrom=/^\d{4}-\d{2}-\d{2}$/.test(String(o.noFeeFrom||''))?o.noFeeFrom:'';
   o.overMin=Math.max(0,Math.floor(+o.overMin||0));o.overAmt=Math.max(0,Math.round(+o.overAmt||0));
   // 한 번도 저장 안 한 회사: 기존 회사는 확정 이벤트로, 2026-12-09 이후 가입한 대리점은 이벤트 없이 시작 (사용자 2026-12-09 '다른 대리점은 방식을 초반에 잡아주고 이후엔 수동')
   if(!Array.isArray(o.events))o.events=_dwNewCo()?[]:_DW_EATS_EVENTS.map(function(e){return Object.assign({},e);});
@@ -14442,7 +14449,7 @@ function _dwEatsWeekMonth(ds, ws){
 function _dwEatsMonthDays(curDays, adjRecords, ym, ws){
   var map={};
   (curDays||[]).forEach(function(d){map[d.date]=d;});
-  Object.keys(adjRecords||{}).forEach(function(dt){if(!map[dt]){var r=adjRecords[dt];map[dt]={date:dt,orders:Math.round(r.orders||0),amount:Math.round(r.amount||0),rejected:Math.round(r.rejected||0),cancelled:Math.round(r.cancelled||0),rp:r.rp!=null?Math.round(+r.rp||0):null};}});
+  Object.keys(adjRecords||{}).forEach(function(dt){if(!map[dt]){var r=adjRecords[dt];map[dt]={date:dt,orders:Math.round(r.orders||0),amount:Math.round(r.amount||0),rejected:Math.round(r.rejected||0),cancelled:Math.round(r.cancelled||0),rp:r.rp!=null?Math.round(+r.rp||0):null};_cpRpAdj(_dwEatsCfg(),map[dt]);}});
   return Object.keys(map).sort().map(function(k){return map[k];}).filter(function(d){return _dwEatsWeekMonth(d.date, ws)===ym;});
 }
 // 회사 수입에 더하는 부가세: 라이더별 실지급액(부가세 제외) × 10% (사용자 확정 2026-12-04)
@@ -14495,7 +14502,7 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
     if(rpw!=null){ // 쿠팡 '라이더별 실지급액' 그대로 = 기본 지급, 회사 마진 = 쿠팡 지급 − 실지급액 (사용자 2026-12-08)
       w.rp=Math.round(+rpw||0);w.basePay=w.rp;w.margin=w.cp-w.rp;
     }else{
-    w.margin=cfg.marginType==='won'?Math.round(w.count*mv):Math.round(w.cp*mv/100);
+    w.margin=_cpNoFee(cfg,w.week)?0:(cfg.marginType==='won'?Math.round(w.count*mv):Math.round(w.cp*mv/100));
     w.basePay=w.cp-w.margin;
     }
     w.over=Math.max(0,w.count-oMin);w.overPay=w.over*oAmt;
@@ -14507,7 +14514,7 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
       if(gv&&gavg<gv)gm.push('일평균 '+gavg+'건 (기준 '+gv+'건)');
       if(gm.length){w.overOff=gm.join(' · ');w.overPay=0;}}
     w.gross=w.basePay+w.overPay;
-    w.breakdown=[{kind:'base',label:w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
+    w.breakdown=[{kind:'base',label:_cpNoFee(cfg,w.week)?(w.rp!=null?'쿠팡 라이더별 실지급액 + 협력사 수수료 안 뗌 (쿠팡 지급 '+W(w.cp)+'원 − 시간제보험 등 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 (협력사 수수료 안 뗌)'):w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
     if(w.over>0)w.breakdown.push({kind:'over',label:(oMin+1)+'건째부터 '+w.over+'건 × '+W(oAmt)+'원'+(w.overOff?' · '+w.overOff+' 미달로 미적용':''),count:w.over,rate:oAmt,pay:w.overPay});
     w.topRate=0;
   });
@@ -14911,7 +14918,7 @@ function _dwEatsInlineSet(c,open){
   var inp='width:100%;box-sizing:border-box;min-width:0;min-height:40px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:13px';
   return '<details id="dw-in-set"'+(open?' open':'')+' style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:0 14px;margin-bottom:14px">'
     +'<summary style="min-height:44px;display:flex;flex-direction:column;justify-content:center;cursor:pointer;padding:8px 0"><b style="font-size:13px">마진·이벤트 설정</b>'
-      +'<span style="font-size:11px;color:var(--text3);line-height:1.5">마진 '+_dwMarginLabel(c)+' · '+_dwOverLabel(c)+' 추가'
+      +'<span style="font-size:11px;color:var(--text3);line-height:1.5">마진 '+_dwMarginLabel(c)+(c.noFeeFrom?' ('+esc(c.noFeeFrom.slice(5).replace('-','.'))+' 근무분부터 안 뗌)':'')+' · '+_dwOverLabel(c)+' 추가'
       +(_dwEvAll(c).length?' · 이벤트 '+c.events.map(_dwEvLabel).join(', ')+(c.evAcc?' (수락률 '+c.evAcc+'% 이상)':''):' · 이벤트 없음')+'</span></summary>'
     +'<div style="padding:4px 0 14px">'
       +'<div style="font-size:12px;font-weight:800;margin-bottom:6px">회사 마진 <span style="font-weight:400;color:var(--text3)">(쿠팡 지급 부가세 제외 기준 · 퍼센트나 건당 금액 중 하나)</span></div>'
@@ -14921,6 +14928,7 @@ function _dwEatsInlineSet(c,open){
         +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text3)">추가지급 시작 (주 N건째부터)<input id="dw-in-om" type="number" min="1" value="'+(c.overMin+1)+'" placeholder="151" style="'+inp+'"></label>'
         +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text3)">초과 건당 추가 (원)<input id="dw-in-oa" type="number" min="0" step="100" value="'+c.overAmt+'" placeholder="1700" style="'+inp+'"></label>'
       +'</div>'
+      +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text3);margin-bottom:10px">협력사 수수료(마진) 안 떼는 시작일 (이 날 근무분부터 · 비우면 늘 뗌)<input id="dw-in-nf" type="date" value="'+esc(c.noFeeFrom||'')+'" style="'+inp+'"></label>'
       +'<div style="font-size:11px;color:var(--text3);line-height:1.5;margin-bottom:14px">기사 세전 = 쿠팡 지급 − 마진 + 초과분 × 추가 단가 · 회사 수입 = 부가세 10% + 마진 − 추가지급 − 이벤트 (주 '+_dwEatsWeekLabel(c.weekStart)+' 기준)</div>'
       +'<div style="font-size:12px;font-weight:800;margin-bottom:4px">이벤트 <span style="font-weight:400;color:var(--text3)">(대리점이 주는 추가 지급 · 세전에 더해 공제하고 회사마진에서 빠져요)</span></div>'
       +_dwPerBar('dw',c)+'<div id="dw-in-evs">'+c.events.map(_dwEvRow).join('')+'</div>'
@@ -14976,6 +14984,7 @@ window._dwEatsInlineSave=function(){
   var po=_dwPerOut('dw');if(po.err){toast(po.err);return;}
   var nc=Object.assign({},_dwEatsCfg(),{marginType:mg.marginType,marginVal:mg.marginVal,overMin:mg.overMin,overAmt:mg.overAmt,events:po.events,
     evAcc:po.evAcc,evAvg:po.evAvg,overGate:po.overGate,evSets:po.evSets,dedV:2});
+  var nfe=document.getElementById('dw-in-nf');if(nfe)nc.noFeeFrom=nfe.value||'';
   var did=_CU.dealerId||_CU.uid||'';
   _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});}).then(function(){
     if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
@@ -15264,7 +15273,8 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     var taxEmp=Math.round(preTax*TAX_EMP);
     var deduct=tax33+taxWork+taxEmp;
     var dailyList=Object.entries(d.dailyRecords||{}).sort(function(a,b){return a[0].localeCompare(b[0]);}).map(function(e){
-      return{date:e[0],orders:Math.round(e[1].orders||0),amount:Math.round(e[1].amount||0),rejected:Math.round(e[1].rejected||0),cancelled:Math.round(e[1].cancelled||0),rp:e[1].rp!=null?Math.round(+e[1].rp||0):null};
+      var o={date:e[0],orders:Math.round(e[1].orders||0),amount:Math.round(e[1].amount||0),rejected:Math.round(e[1].rejected||0),cancelled:Math.round(e[1].cancelled||0),rp:e[1].rp!=null?Math.round(+e[1].rp||0):null};
+      return EATS?_cpRpAdj(ECFG,o):o;
     });
     var totalRej=dailyList.reduce(function(s,d){return s+d.rejected;},0);
     var totalCan=dailyList.reduce(function(s,d){return s+d.cancelled;},0);
