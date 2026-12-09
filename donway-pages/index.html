@@ -15010,7 +15010,6 @@ function _cpTopRow(ym,has,did){
     +(has?'<span data-s="settle" style="display:flex;gap:6px;margin-left:auto;flex-wrap:wrap">'
       +'<button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_shOpen(\'cpe\')">정산서 기록</button>'
       +'<button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_dwTaxXlsx()">세무사용 엑셀</button>'
-      +'<button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_dwDeliveryExport()">엑셀 다운로드</button>'
       +'<button class="bs-btn ghost" type="button" style="min-height:44px;color:var(--red)" onclick="_dwDeliveryDelete(\''+did+'\',\''+ym+'\')">이 달 초기화</button></span>'
       +'<button class="bs-btn" data-s="stmt" type="button" style="margin-left:auto" onclick="_dwCpeSend()">'+(sent?'정산서 다시 보내기':'기사에게 정산서 보내기')+'</button>':'')
   +'</div>'
@@ -15141,10 +15140,9 @@ function _cpStmtAdmin(r,c){
     +'<div class="bs-extra"><span>회사 수입 (부가세 + 마진 − 추가지급'+(r.ev?' − 이벤트':'')+')</span><b class="'+((r.company||0)>=0?'pos':'neg')+'">'+((r.company||0)>=0?'+':'−')+W(Math.abs(r.company||0))+'원</b></div>'
     +(det?'<details><summary class="bs-sub" style="cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:700">쿠팡 지급 구성 (엑셀 종합 시트)</summary>'+det+'</details>':'<div class="bs-sub">쿠팡 지급 구성은 엑셀을 다시 올리면 보여요 (종합 시트)</div>')+'</div>';
   var sn=r.name.replace(/[^a-zA-Z0-9가-힣]/g,'_');
-  h+='<div style="display:grid;gap:8px"><h4>일자별 · 거절·취소 입력 <span class="bs-badge na">대리점만</span></h4><div class="bs-box"><table><thead><tr><th>날짜</th><th>건수</th><th>거절</th><th>취소</th><th>정산액</th></tr></thead><tbody>'
+  h+='<div style="display:grid;gap:8px"><h4>일자별 <span class="bs-badge na">대리점만</span></h4><div class="bs-sub">거절·취소는 <b>실시간 현황</b> 탭의 라이더 현황 붙여넣기로 들어와요.</div><div class="bs-box"><table><thead><tr><th>날짜</th><th>건수</th><th>거절</th><th>취소</th><th>정산액</th></tr></thead><tbody>'
     +r.days.map(function(d){var id=d.date.replace(/-/g,'')+'_'+sn;return '<tr><td>'+esc(d.date.slice(5))+' ('+_bmDow(d.date)+')</td><td>'+W(d.orders)+'</td>'
-      +'<td><input type="number" min="0" inputmode="numeric" value="'+d.rejected+'" id="rej_'+id+'" data-date="'+esc(d.date)+'" data-name="'+esc(r.name)+'" data-type="rej" aria-label="'+esc(r.name)+' '+esc(d.date)+' 거절" style="width:56px"></td>'
-      +'<td><input type="number" min="0" inputmode="numeric" value="'+d.cancelled+'" id="can_'+id+'" data-date="'+esc(d.date)+'" data-name="'+esc(r.name)+'" data-type="can" aria-label="'+esc(r.name)+' '+esc(d.date)+' 취소" style="width:56px"></td>'
+      +'<td>'+W(d.rejected)+'</td><td>'+W(d.cancelled)+'</td>'
       +'<td>'+W(d.amount)+'</td></tr>';}).join('')
     +'<tr class="sum"><td>합계</td><td>'+W(r.days.reduce(function(a,d){return a+d.orders;},0))+'</td><td>'+W(r.totalRej)+'</td><td>'+W(r.totalCan)+'</td><td>'+W(r.days.reduce(function(a,d){return a+d.amount;},0))+'</td></tr></tbody></table></div></div>';
   return h;
@@ -15236,11 +15234,11 @@ function _cpHtml(results,ym,did,c,T){
   h+=_cpEvCard(results,c,did,ym);
   // 기사별 정산서 (대리점 보기 / 기사용 보기 = 기사 앱에 나가는 그대로)
   h+='<div data-s="stmt" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"><div class="bs-h">기사별 정산서</div><div class="bs-seg" role="group" aria-label="보기"><button type="button" class="'+(dv?'':'on')+'" onclick="window._cpDrvView=false;_cpRerender()">대리점 보기</button><button type="button" class="'+(dv?'on':'')+'" onclick="window._cpDrvView=true;_cpRerender()">기사용 보기</button></div></div>'
-    +(dv?'<div class="bs-sub" data-s="stmt">기사 앱에 나가는 그대로예요 (쿠팡 지급·마진·회사 수입·일자별은 숨겨요).</div>':'<div class="bs-sub" data-s="stmt">거절·취소는 각 기사 정산서의 일자별 칸에 넣고 아래 \'거절·취소 저장\'을 눌러 주세요.</div>')
+    +(dv?'<div class="bs-sub" data-s="stmt">기사 앱에 나가는 그대로예요 (쿠팡 지급·마진·회사 수입·일자별은 숨겨요).</div>':'')
     +'<div data-s="stmt" style="display:grid;gap:10px">'+results.map(function(r){
       return '<details class="st"><summary><div><b>'+esc(r.name)+'</b><div class="bs-sub">'+W(r.orders)+'건'+(r.over?' · 추가지급 +'+W(r.over)+'원':'')+(r.ev?' · 이벤트 +'+W(r.ev)+'원':'')+'</div></div><div style="text-align:right;flex-shrink:0"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22;white-space:nowrap">'+W(r.net)+'원</b></div></summary>'
         +'<div class="bs-sb">'+(dv?_dwCpeDriverCard(_dwCpeStmt(r,ym,DC,'',[])):_cpStmtAdmin(r,c))+'</div></details>';}).join('')+'</div>'
-    +(dv?'':'<div data-s="stmt"><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwDeliverySaveExtra(\''+did+'\',\''+ym+'\')">거절·취소 저장</button></div>');
+    +'';
   h+='<div data-s="setup">'+_cpHubAssign()+_dwEatsInlineSet(c,true)+'</div>';
   return h;
 }
@@ -19293,9 +19291,9 @@ function _clAdminRender(){
   try{v=JSON.parse(d.vals||'null');}catch(e){}try{R=JSON.parse(d.riders||'null');}catch(e){}try{S=JSON.parse(d.siteVals||'{}')||{};}catch(e){S={};}
   var names=Object.keys(S);((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&names.indexOf(h)<0)names.push(h);});});
   if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
-  var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>'+_clAutoHtml();
+  var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>';
   var _pd=null;try{_pd=JSON.parse(d.prevDay||'null');}catch(e){}
-  if(!v){el.innerHTML=_cpRsBox()+(_pd?_clCss()+_clPvAdminHtml(_pd,'')+'<div style="height:12px"></div>':'')+h+'<div class="bs-empty">아직 들어온 쿠팡이츠 실시간 현황이 없어요.'+(_pd?' 위 전날 현황은 하루치 파일로 만든 숫자예요.':'')+'</div></div>';return;}
+  if(!v){el.innerHTML=_cpRsBox()+(_pd?_clCss()+_clPvAdminHtml(_pd,''):'<div class="bs-empty">하루치 정산 파일을 올리면 전날 현황이 여기에 떠요.</div>');return;} // 자동 수집 카드는 뺌 (쿠팡이 막아서 못 씀, 사용자 2026-12-10 '버튼 많다')
   var pills=names.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+['',].concat(names).map(function(n){return '<button type="button" class="cl-pill'+(A.hub===n?' on':'')+'" onclick="_clHub(\''+esc(n).replace(/\\/g,'').replace(/'/g,'')+'\')">'+(n?esc(n):'전체')+'</button>';}).join('')+'</div>':'';
   // 거점(협력사)별 (2026-12-08 '배민처럼 거점 분리'): 거점 버튼을 누르면 오늘 실적·피크타임·주간도 그 거점 값(siteVals)으로
   var sv=A.hub&&S[A.hub]?Object.assign({},S[A.hub],{hubs:v.hubs}):v;
