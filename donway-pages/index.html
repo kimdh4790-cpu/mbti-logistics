@@ -15070,7 +15070,7 @@ function _cpStmtAdmin(r,c){
     +(DC.all?R('원천징수·공과금','−'+W(r.tax33)+'원','m'):(r.tax33?R('원천징수 ('+_dwPct(DC.taxRate)+')','−'+W(r.tax33)+'원','m'):'')+R('고용보험 ('+_dwPct(DC.empRate)+')','−'+W(r.taxEmp)+'원','m')+R('산재보험 ('+_dwPct(DC.indRate)+')','−'+W(r.taxWork)+'원','m'))
     +(r.bk?R('세무 기장비 ('+esc(_dwBkLabel(DC))+(DC.bkType==='pct'?'':' × '+W(r.orders)+'건')+')','−'+W(r.bk)+'원','m'):'')
     +(r.df?R('대리점 수수료 ('+esc(_dwDfTxt(DC,r.orders))+')','−'+W(r.df)+'원','m'):'')
-    +R('실지급액',W(r.net)+'원','t')+_dpRows(r,R)+'</div>';
+    +R('실지급액',W(r.net)+'원','t')+_dpRows(r,R)+_dpSkipRows(r,R)+'</div>';
   var det='';
   (r.weeks||[]).forEach(function(w){var it=(r.weekDetail||{})[w.week];if(!it||!it.length)return;
     det+=R('<b>'+esc(w.week.slice(5))+' ~ '+esc(w.weekEnd.slice(5))+'</b>','','s')+it.map(function(x){return R('<span class="bs-sub">'+esc(x.k)+(x.n?' ('+x.n+'건)':'')+'</span>','<span class="bs-sub">'+(x.v<0?'−':'')+W(Math.abs(x.v))+'원</span>','s');}).join('');});
@@ -17483,8 +17483,17 @@ function _dpApply(r,from,to,plat,drv){
   r.dp=list.map(function(e){var w=e.wd||_dpPrevDay(e.date),x=dm[w];return {date:w,paid:e.date,amt:e.amount,note:e.note,dn:x?x.n:null,dv:x&&x.v!=null?Math.round(x.v):null};});
   r.dpSum=list.reduce(function(s,e){return s+e.amount;},0);
   r.pay=(r.net||0)-r.dpSum;
+  // 이 기사 일정산 중 이번 정산에서 안 빠진 것과 이유 (대리점 정산서에만 표시, 2026-12-09 "일정산 안 빠지네")
+  //  준 날이나 일한 날이 이번 기간 근처(앞뒤 7일)인데 빠지지 않은 것만
+  var lo=_dpPrevDay(from),hi=to;for(var i=0;i<7;i++){lo=_dpPrevDay(lo);}var t2=new Date(to+'T00:00:00Z');t2.setUTCDate(t2.getUTCDate()+7);hi=t2.toISOString().slice(0,10);
+  r.dpSkip=(window._dpAll||[]).filter(function(e){if(list.indexOf(e)>=0||!_dpMatch(e,e.plat,r,drv))return false;var w=e.wd||_dpPrevDay(e.date);return (w>=lo&&w<=hi)||(e.date>=from&&e.date<=hi);})
+    .map(function(e){var w=e.wd||_dpPrevDay(e.date),why=e.plat&&e.plat!==plat?(e.plat==='bm'?'배민':'쿠팡이츠')+'으로 등록돼 이 정산에서 안 빠져요':w>to?w.slice(5).replace('-','.')+' 근무분이라 다음 정산에서 빠져요':w<from?w.slice(5).replace('-','.')+' 근무분이라 지난 정산에서 빠졌어요':'';
+      return {paid:e.date,wd:w,amt:e.amount,why:why};}).filter(function(x){return x.why;});
   return r;
 }
+// 대리점 정산서: 이번에 안 빠진 일정산 안내
+function _dpSkipRows(r,R){if(!r||!r.dpSkip||!r.dpSkip.length)return '';
+  return r.dpSkip.map(function(x){return R('<span style="color:#b45309">일정산 '+esc(x.paid.slice(5).replace('-','.'))+' 지급 '+_bsW(x.amt)+'원 · '+esc(x.why)+'</span> <span class="bs-badge na">대리점만</span>','','s');}).join('');}
 function _dpDates(dp){var seen={},o=[];(dp||[]).forEach(function(x){var k=String(x.date||'').slice(5).replace('-','.');if(k&&!seen[k]){seen[k]=1;o.push(k);}});return o.join(', ');}
 // 정산서 줄 (bs-row 형식): 일정산 선지급 −합계 → 남은 지급액
 // 일정산 날짜별 (같은 날 여러 번이면 합침) — 몇 일에 일정산했는지 정산서에 체크 표시 (사용자 2026-12-08)
@@ -17954,7 +17963,7 @@ function _bsStmtHtml(r,doc,forDriver){
     +_bsEvRows(r,R,forDriver)
     +((r.mission||r.ev)?R('<b>세전 총액 ('+(r.mission&&r.ev?'미션·이벤트':r.ev?'이벤트':'미션')+' 포함)</b>','<b>'+_bsW(r.gross+(r.mission||0)+(r.ev||0))+'원</b>'):'')
     +_bsDedRows(r,R)
-    +R('실지급액',_bsW(r.net)+'원','t')+_dpRows(r,R)+'</div>';
+    +R('실지급액',_bsW(r.net)+'원','t')+_dpRows(r,R)+(forDriver?'':_dpSkipRows(r,R))+'</div>';
   var _sc=r.sla&&r.sla.can!=null;
   h+='<div style="display:grid;gap:8px"><h4>수락률 (SLA 기준)</h4><div class="bs-g4 bs-g5">'
     +'<div><span>SLA 배달완료</span><b>'+(r.sla?_bsW(r.sla.done)+'건':'-')+'</b></div>'
