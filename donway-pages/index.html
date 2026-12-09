@@ -19225,9 +19225,14 @@ function _bsMarkRead(b,st){
 }
 // 기사: 정산서 도착 알림 받기 (FCM 토큰을 drivers 문서에 저장)
 function _bsPushAsk(){
-  if(!('Notification' in window)||typeof firebase==='undefined'||!firebase.messaging)return '';
+  // 사용자 2026-12-09 '기사들이 허용이 안 뜬다': 차단(denied)·아이폰 홈 화면 앱 아님일 때 버튼이 아예 사라져 방법을 몰랐음 → 켜는 방법 안내
+  var _u=navigator.userAgent||'',_ios=/iPhone|iPad/i.test(_u);
+  if(!('Notification' in window)||typeof firebase==='undefined'||!firebase.messaging){
+    if(_ios)return '<div style="margin:-6px 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--bg2);font-size:13px;line-height:1.5"><b>알림을 받으려면</b> 사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>를 누른 뒤, 홈 화면에 생긴 DONWAY 아이콘으로 열어 주세요. 그 안에서 알림 켜기 버튼이 보여요.</div>';
+    return '';
+  }
   if(Notification.permission==='granted'){_bsPushReg();return '';}
-  if(Notification.permission==='denied')return '';
+  if(Notification.permission==='denied')return '<button type="button" onclick="_bsPushHow()" style="width:100%;min-height:44px;margin:-6px 0 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg2);color:var(--text1);font-size:13px;font-weight:700;cursor:pointer">알림이 꺼져 있어요 · 켜는 방법 보기</button><div id="bs-push-how" style="display:none;margin:-8px 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;font-size:13px;line-height:1.6"></div>';
   return '<button type="button" onclick="_bsPushOn()" style="width:100%;min-height:44px;margin:-6px 0 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg2);color:var(--text1);font-size:13px;font-weight:700;cursor:pointer">정산서 도착 알림 켜기</button>';
 }
 function _bsPushReg(){
@@ -19241,10 +19246,20 @@ function _bsPushReg(){
     }).catch(function(){window._bsPushDone=false;});
   }catch(e){window._bsPushDone=false;}
 }
+function _bsPushSteps(){var u=navigator.userAgent||'';
+  if(/KAKAOTALK/i.test(u))return '카카오톡 안에서 열려 있어요. 오른쪽 위 <b>⋮ → 다른 브라우저로 열기</b>(크롬)로 연 뒤 다시 눌러 주세요.';
+  if(/iPhone|iPad/i.test(u))return '<b>설정 → 알림 → DONWAY → 알림 허용</b>을 켜 주세요. (홈 화면에 추가한 DONWAY 아이콘으로 열어야 해요)';
+  if(/SamsungBrowser/i.test(u))return '삼성 인터넷: 주소창 <b>자물쇠</b> 또는 <b>≡ → 설정 → 사이트 및 다운로드 → 알림</b>에서 donway.ai.kr을 <b>허용</b>으로 바꿔 주세요.';
+  if(/Android/i.test(u))return '크롬: 주소창 왼쪽 <b>자물쇠(또는 ⓘ)</b> → <b>권한</b> → <b>알림</b>을 켜 주세요.<br>홈 화면 아이콘으로 열었다면 <b>휴대폰 설정 → 애플리케이션 → 크롬(또는 DONWAY) → 알림</b>을 켜 주세요.';
+  return '주소창 왼쪽 <b>자물쇠(사이트 정보)</b> → <b>알림</b> → <b>허용</b>으로 바꿔 주세요.';}
+window._bsPushHow=function(){var b=document.getElementById('bs-push-how');if(!b)return;
+  b.innerHTML='한 번 <b>차단</b>을 누르면 허용 창이 다시 뜨지 않아요. 직접 켜 주세요.<br>'+_bsPushSteps()+'<br>켠 뒤 이 화면을 새로고침하면 알림 등록이 끝나요.';
+  b.style.display='block';};
 window._bsPushOn=function(){
   Notification.requestPermission().then(function(p){
     if(p==='granted'){_bsPushReg();toast('정산서가 오면 알림으로 알려 드려요');}
-    else toast('알림이 차단돼 있어요. 주소창 자물쇠 → 권한 → 알림을 켜 주세요');
+    else if(p==='denied'){var b=document.getElementById('bs-push-how');toast('알림이 차단돼 있어요. 아래 켜는 방법을 봐 주세요');if(!b){var w=document.createElement('div');w.id='bs-push-how';w.style.cssText='margin:6px 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;font-size:13px;line-height:1.6';var btn=document.querySelector('button[onclick="_bsPushOn()"]');if(btn&&btn.parentNode)btn.parentNode.insertBefore(w,btn.nextSibling);}_bsPushHow();}
+    else toast('허용 창이 닫혔어요. 다시 눌러서 허용을 골라 주세요');
   });
 };
 // 쿠팡이츠 정산(기존 화면)으로 갔을 때 배민으로 돌아오는 탭
