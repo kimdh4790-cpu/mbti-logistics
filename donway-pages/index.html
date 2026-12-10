@@ -19402,7 +19402,7 @@ function _clAdminRender(){
   var names=Object.keys(S);((v&&v.hubs)||[]).forEach(function(h){if(names.indexOf(h.n)<0)names.push(h.n);});((R&&R.list)||[]).forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&names.indexOf(h)<0)names.push(h);});});
   if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
   var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>';
-  var _pd=null;try{_pd=JSON.parse(d.prevDay||'null');}catch(e){}
+  var _pd=_clPvPick(d);
   if(!v){el.innerHTML=_cpRsBox()+(_pd?_clCss()+_clPvAdminHtml(_pd,''):'<div class="bs-empty">하루치 정산 파일을 올리면 전날 현황이 여기에 떠요.</div>');return;} // 자동 수집 카드는 뺌 (쿠팡이 막아서 못 씀, 사용자 2026-12-10 '버튼 많다')
   var pills=names.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+['',].concat(names).map(function(n){return '<button type="button" class="cl-pill'+(A.hub===n?' on':'')+'" onclick="_clHub(\''+esc(n).replace(/\\/g,'').replace(/'/g,'')+'\')">'+(n?esc(n):'전체')+'</button>';}).join('')+'</div>':'';
   // 거점(협력사)별 (2026-12-08 '배민처럼 거점 분리'): 거점 버튼을 누르면 오늘 실적·피크타임·주간도 그 거점 값(siteVals)으로
@@ -19423,14 +19423,17 @@ function _cpRsParse(txt){
   if(dm){var now=new Date(Date.now()+9*3600000),y=now.getUTCFullYear(),mo=+dm[1];if(mo>now.getUTCMonth()+2)y--;date=y+'-'+('0'+mo).slice(-2)+'-'+('0'+(+dm[2])).slice(-2);}
   T.forEach(function(t,i){
     var m=t.match(/^(.+?)\s*(01\d[-\s]?[\d*]{3,4}[-\s]?[\d*]{4})$/);if(!m)return;
-    var nm=m[1].trim(),v=[];for(var j=i+2;j<T.length&&v.length<7;j++){var n=_cpRsNum(T[j]);if(n==null)break;v.push(n);}
+    // 복사 모양이 두 가지: ① 거점 / 이름연락처 / 숫자 7칸 (한 줄 탭 구분) ② 거점 … 이름연락처 / 다른 칸 / 숫자 7칸
+    var rd=function(st){var a=[];for(var j=st;j<T.length&&a.length<7;j++){var n=_cpRsNum(T[j]);if(n==null)break;a.push(n);}return a;};
+    var nm=m[1].trim(),v=rd(i+1),one=v.length===7;if(!one)v=rd(i+2);
     if(v.length<3)return;
-    var hub=i>=3&&_cpRsNum(T[i-3])==null?T[i-3]:'';
-    var r=by[nm];if(!r){r=by[nm]={n:nm,hs:[],rej:0,can:0,done:0,parts:[]};rows.push(r);}r.parts.push({h:hub||'거점 미상',rej:v[0]||0,can:v[1]||0,done:v[2]||0});
+    var hub=one?(i>=1&&_cpRsNum(T[i-1])==null?T[i-1]:''):(i>=3&&_cpRsNum(T[i-3])==null?T[i-3]:'');
+    var r=by[nm];if(!r){r=by[nm]={n:nm,ph:m[2].replace(/\D/g,''),hs:[],rej:0,can:0,done:0,parts:[]};rows.push(r);}r.parts.push({h:hub||'거점 미상',rej:v[0]||0,can:v[1]||0,done:v[2]||0,pk:{'점심 피크':v[4]||0,'저녁 피크':v[5]||0,'논피크':v[6]||0}});
     if(hub&&r.hs.indexOf(hub)<0)r.hs.push(hub);r.rej+=v[0]||0;r.can+=v[1]||0;r.done+=v[2]||0; // 두 거점에 나오면 합산
   });
   rows.forEach(function(r){r.done=Math.round(r.done*10)/10;});
-  return {date:date,rows:rows};
+  var um=String(txt||'').match(/(\d{1,2}:\d{2})\s*업데이트/);
+  return {date:date,rows:rows,upd:um?um[1]:''};
 }
 function _cpRsBox(){
   var R=window._cpRs||{},P=R.p,h='<div class="bs-card" style="display:grid;gap:8px;margin-bottom:12px"><div class="bs-h">라이더 현황 붙여넣기 <span style="font-weight:400;font-size:12px;color:var(--text3)">(거절·취소)</span></div>'
@@ -19469,7 +19472,7 @@ window._cpRsSave=function(){
     var drivers=(data.drivers||[]).map(function(drv){var x=map[drv.name],dr=drv.dailyRecords||{};if(!x||!dr[D])return drv;hit++;
       var nd=Object.assign({},dr);nd[D]=Object.assign({},dr[D],{rejected:x[0],cancelled:x[1]});return Object.assign({},drv,{dailyRecords:nd});});
     var up={dealerId:did,type:'coupang_settle',ym:ym,cpRej:cr,cpRejH:crh};if(snap.exists)up.drivers=drivers;
-    return ref.set(up,{merge:true}).then(function(){var o={};o[ym]=drivers;return _cpPrevDaySave(did,o,(function(){var z={};z[D]=1;return z;})(),crh);}).then(function(){return hit;});
+    return ref.set(up,{merge:true}).then(function(){var o={};o[ym]=drivers;return _cpPrevDaySave(did,o,(function(){var z={};z[D]=1;return z;})(),crh,R.p);}).then(function(){return hit;});
   }).then(function(hit){
     var n=R.p.rows.length;window._cpRs={msg:_clPvDate(D)+' 거절·취소 '+n+'명 저장했어요.'+(hit<n?' 그날 정산 엑셀이 아직 안 올라온 '+(n-hit)+'명은 엑셀을 올리면 자동으로 붙어요.':'')};_clAdminRender();toast('거절·취소 저장 완료');
   }).catch(function(e){R.busy=false;_clAdminRender();toast('저장 실패: '+(e&&e.message||''));});
@@ -19521,17 +19524,33 @@ function _cpPrevDayBuild(drivers,D){
   return {date:D,at:new Date().toISOString(),hubs:H,riders:riders};
 }
 // 정산 업로드 뒤 자동 저장: 이번에 올린 날짜 중 가장 늦은 날. 이미 더 늦은 날이 저장돼 있으면 그대로
-function _cpPrevDaySave(did,saved,dates,rejH){
+function _cpPrevDaySave(did,saved,dates,rejH,paste){
   var D=Object.keys(dates||{}).sort().pop();if(!D)return Promise.resolve();
   var drs=null;Object.keys(saved||{}).forEach(function(ym){(saved[ym]||[]).forEach(function(ex){if((ex.dailyRecords||{})[D]){drs=drs||[];drs.push(ex);}});});
+  var ref=_db.collection('delivery_sessions').doc(did+'_cplive');
+  // 그날 엑셀이 아직 없으면 붙여넣은 라이더 현황으로 바로 카드 만들기 (사용자 2026-12-10 "9일 넣었는데 8일로 나오네"). 엑셀이 오면 엑셀 기준으로 바뀜
+  if(!drs&&paste&&paste.date===D&&paste.rows&&paste.rows.length)return _cpPrevDayLoadDrvs(did).then(function(){return _cpPrevDayWrite(did,ref,_cpPrevDayFromPaste(paste),D);});
   if(!drs)return Promise.resolve();
-  var pd,ref=_db.collection('delivery_sessions').doc(did+'_cplive');
+  var pd;
   // 기사 연결(이름 → 가입 기사)용 목록이 아직 없으면 먼저 읽음 (기사 현황 입력 화면에서 올릴 때)
-  var ld=(window._cpDrvs&&window._cpDrvs.length)?Promise.resolve():_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._cpDrvs=a;}).catch(function(){});
-  return ld.then(function(){pd=_cpPrevDayBuild(drs,D);if(!pd.riders.length)return;
+  return _cpPrevDayLoadDrvs(did).then(function(){pd=_cpPrevDayBuild(drs,D);if(!pd.riders.length)return;
     // 붙여넣기에서 읽은 거점별 거절·취소가 있으면 그 값으로 (두 거점 기사 몫이 첫 거점에 몰리지 않게). 거점 이름은 괄호·빈칸 무시
     var RH=rejH&&rejH[D];if(RH){var K=function(x){return String(x||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,'');},m={};Object.keys(RH).forEach(function(h){m[K(h)]=RH[h];});
       pd.hubs.forEach(function(x){var v=m[K(x.h)];if(v){x.rej=Math.round((+v[0]||0)*10)/10;x.can=Math.round((+v[1]||0)*10)/10;}});}return _cpPrevDayWrite(did,ref,pd,D);});
+}
+function _cpPrevDayLoadDrvs(did){return (window._cpDrvs&&window._cpDrvs.length)?Promise.resolve():_db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var a=[];snap.forEach(function(x){a.push(Object.assign({_id:x.id},x.data()));});window._cpDrvs=a;}).catch(function(){});}
+// 붙여넣은 라이더 현황 → 전날 현황 (완료·거절·취소·피크 3칸). 휴대폰번호는 기사 연결에만 쓰고 저장 안 함
+function _cpPrevDayFromPaste(P){
+  var hubs={},HO=[],R1=function(x){return Math.round(x*10)/10;},drv=window._cpDrvs||[],dg=function(x){return String(x||'').replace(/\D/g,'');};
+  var riders=P.rows.map(function(r){var pk={};(r.parts||[]).forEach(function(x){var H=hubs[x.h];if(!H){H=hubs[x.h]={h:x.h,n:0,riders:0,pk:{},multi:null,rej:0,can:0};HO.push(H);}
+      H.n+=x.done;H.riders++;H.rej+=x.rej;H.can+=x.can;Object.keys(x.pk||{}).forEach(function(k){H.pk[k]=R1((H.pk[k]||0)+x.pk[k]);pk[k]=R1((pk[k]||0)+x.pk[k]);});});
+    var o={n:r.n,hs:r.hs.slice(),done:r.done,pk:pk,multi:null,min:null,km:null,rej:R1(r.rej),can:R1(r.can)},d=null;
+    if(r.ph&&r.ph.length>=10)d=drv.filter(function(x){return dg(x.phone).slice(-8)===r.ph.slice(-8);})[0];
+    if(!d){var same=drv.filter(function(x){return String(x.name||'').replace(/\d+$/,'')===r.n;});if(same.length===1)d=same[0];}
+    if(d&&(d.uid||d.userId))o.u=d.uid||d.userId;return o;});
+  riders.sort(function(a,b){return b.done-a.done;});
+  HO.forEach(function(x){x.n=R1(x.n);x.rej=R1(x.rej);x.can=R1(x.can);});HO.sort(function(a,b){return b.n-a.n;});
+  return {date:P.date,at:new Date().toISOString(),src:'paste',upd:P.upd||'',hubs:HO,riders:riders};
 }
 // 전날 현황이 아직 없으면(기능 배포 전에 올린 파일 등) 이번 달·지난달 정산 문서의 가장 최근 날짜로 만들어 저장 (2026-12-10)
 function _cpPrevDayRebuild(did){
@@ -19542,14 +19561,17 @@ function _cpPrevDayRebuild(did){
 }
 function _cpPrevDayWrite(did,ref,pd,D){
   return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_live').get().then(function(qs){
-    var cur=null;qs.forEach(function(x){if(x.id===ref.id){try{cur=JSON.parse(x.data().prevDay||'null');}catch(e){}}});
-    if(cur&&cur.date>D)return;
-    return ref.set({dealerId:did,type:'cp_live',prevDay:JSON.stringify(pd)},{merge:true}).then(function(){if(window._clA&&window._clA.did===did){window._clA.doc=Object.assign({},window._clA.doc||{},{prevDay:JSON.stringify(pd)});_clAdminRender();}});
+    var cur=null,hist={};qs.forEach(function(x){if(x.id===ref.id){try{cur=JSON.parse(x.data().prevDay||'null');}catch(e){}try{hist=JSON.parse(x.data().pdHist||'{}')||{};}catch(e){}}});
+    // 날짜별로 따로 보관 (사용자 2026-12-10 "날짜별로 넣으면 날짜별로 보이게"). 최근 31일만. 기사 앱(서버)은 prevDay(가장 최근 날)만 씀
+    if(cur&&cur.date&&!hist[cur.date])hist[cur.date]=cur;hist[D]=pd;Object.keys(hist).sort().reverse().slice(31).forEach(function(k){delete hist[k];});
+    var up={dealerId:did,type:'cp_live',pdHist:JSON.stringify(hist)};if(!(cur&&cur.date>D))up.prevDay=JSON.stringify(pd);
+    return ref.set(up,{merge:true}).then(function(){window._clPvD=D;if(window._clA&&window._clA.did===did){window._clA.doc=Object.assign({},window._clA.doc||{},up);_clAdminRender();}});
   }).catch(function(e){console.warn('[전날 현황]',e&&e.message);});
 }
 function _clPvDate(D){var w=new Date(Date.UTC(+D.slice(0,4),+D.slice(5,7)-1,+D.slice(8,10))).getUTCDay();return (+D.slice(5,7))+'월 '+(+D.slice(8,10))+'일 ('+'일월화수목금토'.charAt(w)+')';}
+function _clPvSrc(pd){return pd&&pd.src==='paste'?'파트너 라이더 현황'+(pd.upd?' '+pd.upd+' 업데이트':'')+' 기준이에요':'쿠팡이츠 하루치 정산 파일 기준이에요';}
 function _clPvHead(pd,sub){return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="display:inline-block;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800;background:#c9a84c;color:#08101f">전날 기준</span><b style="font-size:15px">'+_clPvDate(pd.date)+' 현황</b></div>'
-  +'<div class="bs-sub" style="margin:2px 0 0">쿠팡이츠 하루치 정산 파일 기준이에요. 실시간 숫자가 아니에요.'+(sub?' '+sub:'')+'</div>';}
+  +'<div class="bs-sub" style="margin:2px 0 0">'+_clPvSrc(pd)+'. 실시간 숫자가 아니에요.'+(sub?' '+sub:'')+'</div>';}
 // 배민 실시간 카드와 같은 어두운 모션 카드 (사용자 2026-12-09 "이런식으로" — 배민 기사 앱 캡처)
 // 엑셀엔 목표·수락률이 없어서: 원형 게이지 = 수락률(대리점이 거절을 입력했을 때만), 없으면 완료 건수. 시간대 막대 = 그날 완료 중 비중
 function _clPvAcc(done,rej){return rej>0?Math.round(done/(done+rej)*1000)/10:null;}
@@ -19571,7 +19593,7 @@ function _clPvCard(o){
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);'+(bars?'border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0':'padding-top:12px')+'">'+ring
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+o.stats.map(function(x){return stat(x[0],x[1]==null?'-':cu(x[1],x[2]),x[3]);}).join('')+'</div></div>'
     +bars+(o.msg?'<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:rgba(61,220,151,.14);color:#86efac">'+esc(o.msg)+'</div>':'')
-    +'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · 하루치 정산 파일 기준이라 실시간 숫자가 아니에요'+(o.rejNote?' · 거절·취소는 대리점 입력':'')+(o.at?' · 올린 시각 '+_blHm(o.at):'')+'</div></div>';
+    +'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · '+(o.paste?'라이더 현황'+(o.upd?' '+o.upd:'')+' 기준':'하루치 정산 파일 기준')+'이라 실시간 숫자가 아니에요'+(o.rejNote&&!o.paste?' · 거절·취소는 대리점 입력':'')+(o.at?' · 올린 시각 '+_blHm(o.at):'')+'</div></div>';
 }
 // 거점 카드 (only: 이 거점들만, 기사 앱은 본인 거점)
 function _clPvHubsHtml(pd,only,adm){
@@ -19586,15 +19608,24 @@ function _clPvHubsHtml(pd,only,adm){
 }
 function _clPvHubCard(x,pd,sub){
   var rej=+x.rej||0,can=+x.can||0;
-  return _clPvCard({title:esc(x.h),sub:_clPvDate(pd.date)+' '+(sub||'하루 현황'),badge:'기사 '+x.riders+'명',acc:_clPvAcc(+x.n||0,rej),done:x.n,pk:x.pk,at:pd.at,rejNote:rej||can,
-      stats:[['완료',x.n,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['기사',x.riders,'명'],['1인 평균',Math.round(x.n/Math.max(1,x.riders)*10)/10,'건'],['묶음배달',x.multi||0,'건']]});
+  return _clPvCard({title:esc(x.h),sub:_clPvDate(pd.date)+' '+(sub||'하루 현황'),badge:'기사 '+x.riders+'명',acc:_clPvAcc(+x.n||0,rej),done:x.n,pk:x.pk,at:pd.at,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
+      stats:[['완료',x.n,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['기사',x.riders,'명'],['1인 평균',Math.round(x.n/Math.max(1,x.riders)*10)/10,'건'],['묶음배달',pd.src==='paste'?null:(x.multi||0),'건']]});
 }
 function _clPvMineHtml(r,pd){
   var rej=+r.rej||0,can=+r.can||0,hs=r.hs||[],pk=r.pk||{},best=_CLPV_ORD.concat(Object.keys(pk)).filter(function(l){return pk[l];}).sort(function(a,b){return pk[b]-pk[a];})[0];
   var msg='어제 '+_clF(r.done)+'건 수고 많으셨어요!'+(best?' 가장 많이 탄 시간대는 '+best+'('+_clF(pk[best])+'건)예요.':'');
-  return _clPvCard({title:(r.n?esc(r.n)+' 님':'내 현황'),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+' 내 현황',acc:_clPvAcc(+r.done||0,rej),done:r.done,pk:pk,at:pd.at,msg:msg,rejNote:rej||can,
-    stats:[['완료',r.done,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['묶음배달',r.multi||0,'건'],['평균 소요',r.min,'분'],['총 거리',r.km,'km']]});
+  return _clPvCard({title:(r.n?esc(r.n)+' 님':'내 현황'),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+' 내 현황',acc:_clPvAcc(+r.done||0,rej),done:r.done,pk:pk,at:pd.at,msg:msg,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
+    stats:[['완료',r.done,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['평균 소요',r.min,'분'],['총 거리',r.km,'km']]});
 }
+// 날짜 고르기: pdHist(날짜별) + prevDay. 고른 날짜(window._clPvD)가 없으면 가장 최근 날
+function _clPvHist(d){var h={};try{h=JSON.parse((d&&d.pdHist)||'{}')||{};}catch(e){}var c=null;try{c=JSON.parse((d&&d.prevDay)||'null');}catch(e){}if(c&&c.date&&!h[c.date])h[c.date]=c;return h;}
+function _clPvPick(d){var h=_clPvHist(d),ks=Object.keys(h).sort();if(!ks.length)return null;var D=window._clPvD&&h[window._clPvD]?window._clPvD:ks[ks.length-1];var pd=h[D];pd._days=ks;return pd;}
+window._clPvDay=function(D){window._clPvD=D;window._clPvP=0;_clAdminRender();};
+window._clPvView=function(v){window._clPvV=v;window._clPvP=0;_clAdminRender();};
+function _clPvDays(pd){var ks=(pd._days||[pd.date]).slice().reverse();if(ks.length<2)return '';var per=7,pg=Math.max(0,Math.floor(ks.indexOf(pd.date)/per)),sl=ks.slice(pg*per,pg*per+per);
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="font-size:12px;color:var(--text3)">날짜</span>'+(pg>0?'<button type="button" class="cl-pill" onclick="_clPvDay(\''+ks[(pg-1)*per]+'\')">‹</button>':'')
+    +sl.map(function(D){return '<button type="button" class="cl-pill'+(D===pd.date?' on':'')+'" onclick="_clPvDay(\''+D+'\')">'+(+D.slice(5,7))+'.'+(+D.slice(8,10))+'</button>';}).join('')
+    +((pg+1)*per<ks.length?'<button type="button" class="cl-pill" onclick="_clPvDay(\''+ks[(pg+1)*per]+'\')">›</button>':'')+'</div>';}
 window._clPvPg=function(p){window._clPvP=p;_clAdminRender();};
 window._clPvHubSel=function(h){window._clPvH=h;window._clPvP=0;_clAdminRender();};
 function _clPvPills(pd){var H=(pd.hubs||[]).map(function(x){return x.h;});if(H.length<2)return '';var cur=window._clPvH||'';
@@ -19603,12 +19634,14 @@ function _clPvAdminHtml(pd,hub){
   if(!pd||!pd.date)return '';
   if(!hub&&window._clPvH&&(pd.hubs||[]).some(function(x){return x.h===window._clPvH;}))hub=window._clPvH;
   var R=(pd.riders||[]).filter(function(r){return !hub||(r.hs||[]).indexOf(hub)>=0;}),per=10,pg=Math.min(window._clPvP||0,Math.max(0,Math.ceil(R.length/per)-1));
-  var rows=R.slice(pg*per,pg*per+per).map(function(r){return '<tr><td>'+esc(r.n)+((r.hs||[]).length>1?' <span class="bs-badge na">합산</span>':'')+'</td><td>'+esc((r.hs||[]).join(', '))+'</td><td style="text-align:right"><b>'+_clF(r.done)+'</b></td><td style="font-size:12px;color:var(--text3)">'+_CLPV_ORD.filter(function(l){return r.pk[l];}).map(function(l){return esc(l)+' '+r.pk[l];}).join(' · ')+'</td></tr>';}).join('');
+  var rows=R.slice(pg*per,pg*per+per).map(function(r){return '<tr><td>'+esc(r.n)+((r.hs||[]).length>1?' <span class="bs-badge na">합산</span>':'')+'</td><td>'+esc((r.hs||[]).join(', '))+'</td><td style="text-align:right"><b>'+_clF(r.done)+'</b></td><td style="text-align:right;'+(r.rej?'color:var(--red,#dc2626);font-weight:700':'')+'">'+_clF(+r.rej||0)+'</td><td style="text-align:right">'+_clF(+r.can||0)+'</td><td style="font-size:12px;color:var(--text3)">'+_CLPV_ORD.concat(['논피크']).filter(function(l){return r.pk[l];}).map(function(l){return esc(l)+' '+r.pk[l];}).join(' · ')+'</td></tr>';}).join('');
   var nav=R.length>per?'<div style="display:flex;gap:6px;justify-content:center;margin-top:8px">'+Array.apply(null,{length:Math.ceil(R.length/per)}).map(function(_,i){return '<button type="button" class="cl-pill'+(i===pg?' on':'')+'" onclick="_clPvPg('+i+')">'+(i+1)+'</button>';}).join('')+'</div>':'';
-  return '<div class="bs-card" style="display:grid;gap:12px">'+_clPvHead(pd,'기사 앱 실시간 현황 탭에도 같은 모양으로 떠요 (기사는 본인 것과 본인 거점만).')
-    +_clPvPills(pd)+'<div>'+_clPvHubsHtml(pd,hub?[hub]:null,true)+'</div>'
-    +'<div class="cl-h">기사별 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'
-    +'<div class="bs-box" style="overflow:auto"><table><thead><tr><th>이름</th><th>거점</th><th style="text-align:right">완료</th><th>피크타임별</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">이 거점 기사가 없어요</td></tr>')+'</tbody></table></div>'+nav+'</div>';
+  // 전체 | 기사별 따로 (사용자 2026-12-10 "전체랑 기사별 따로 분리")
+  var V=window._clPvV==='rider'?'rider':'all',tb=function(k,l){var on=V===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_clPvView(\''+k+'\')" class="cl-pill'+(on?' on':'')+'" style="flex:1;min-height:44px">'+l+'</button>';};
+  return '<div class="bs-card" style="display:grid;gap:12px">'+_clPvHead(pd,'기사 앱 실시간 현황 탭에는 가장 최근 날이 떠요 (기사는 본인 것과 본인 거점만).')
+    +_clPvDays(pd)+'<div role="tablist" style="display:flex;gap:6px">'+tb('all','전체 현황')+tb('rider','기사별 ('+R.length+'명)')+'</div>'+_clPvPills(pd)
+    +(V==='all'?'<div>'+_clPvHubsHtml(pd,hub?[hub]:null,true)+'</div>'
+    :'<div class="bs-box" style="overflow:auto"><table><thead><tr><th>이름</th><th>거점</th><th style="text-align:right">완료</th><th style="text-align:right">거절</th><th style="text-align:right">취소</th><th>피크타임별</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6">이 거점 기사가 없어요</td></tr>')+'</tbody></table></div>'+nav)+'</div>';
 }
 function _clPvDrvHtml(pd,uid){
   if(!pd||!pd.date)return '';
