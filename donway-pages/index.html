@@ -15308,7 +15308,9 @@ window._cpDayNotify=function(name,kind,ds){
     var T=_dwCpeTargets([r],drvs,ym),t=T.list[0];
     if(!t){toast(name+' 기사는 기사 앱 가입이 안 돼 있어 보낼 수 없어요 (배달 기사 관리에서 이름 확인)');return null;}
     var st=t.stmt;
-    if(!st.daily||!st.daily.length)st.daily=(r.days||[]).filter(function(d){return d.rp!=null&&(d.orders||d.rp);}).map(function(d){var y=_cpDayCalc(r,d,DC);return {date:y.date,n:y.n,g:y.g,ci:y.ci,est:y.est,tax:y.tax,emp:y.emp,ind:y.ind,bk:y.bk,df:y.df,pay:y.pay,paid:y.paid,paidOn:y.paidOn};}).sort(function(a,b){return a.date<b.date?1:-1;});
+    // 알림 보낸 날짜분만 기사 앱에 (사용자 2026-12-10 "알림 보내기 했을 때 날짜에 해당하는 것만 보내게")
+    st.daily=rows.filter(function(y){return y.n||y.g;}).map(function(y){return {date:y.date,n:y.n,g:y.g,ci:y.ci,est:y.est,tax:y.tax,emp:y.emp,ind:y.ind,bk:y.bk,df:y.df,pay:y.pay,paid:y.paid,paidOn:y.paidOn};}).sort(function(a,b){return a.date<b.date?1:-1;});
+    if(!st.daily.length){toast(lb+' 정산 내역이 없어 보낼 수 없어요');return null;}
     var sent=(window._dwCpeSent||{}).at||'';if(!sent)st.dailyOnly=true;
     st=Object.assign({},st,{sentAt:sent||new Date().toISOString(),updatedAt:new Date().toISOString()});
     return _dwStatsGet(t.au,did).then(function(res){var cur=(res&&res.data)||{};
