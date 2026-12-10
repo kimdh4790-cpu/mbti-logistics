@@ -13876,7 +13876,7 @@ function _dwCpDailyRows(wb){
   var r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''});
   var head=r.slice(0,8).map(function(x){return x.join('|');}).join('|');
   if(head.indexOf('일별 정산')<0&&head.indexOf('일정산')<0)return null;
-  var date=null,hi=-1,cN=-1,cO=-1,cT=-1,cA=-1,cR=-1,cB=-1;
+  var date=null,hi=-1,cN=-1,cO=-1,cT=-1,cA=-1,cR=-1,cS=-1,cB=-1;
   for(var i=0;i<Math.min(r.length,10)&&date==null;i++)r[i].forEach(function(v){if(date==null&&typeof v==='number'&&v>40000&&v<80000)date=Math.floor(v);});
   for(i=0;i<r.length&&hi<0;i++){
     var n=-1;r[i].forEach(function(v,ci){if(n<0&&String(v).trim()==='성함')n=ci;});
@@ -13886,12 +13886,13 @@ function _dwCpDailyRows(wb){
       if(cO<0&&t.indexOf('총정산오더수')>=0)cO=ci;
       else if(cT<0&&t.indexOf('총정산예정금액')>=0)cT=ci;
       else if(cA<0&&t==='정산금액')cA=ci;
-      else if(cR<0&&t.indexOf('라이더별실지급')>=0)cR=ci;});
+      else if(cR<0&&t.indexOf('라이더별실지급')>=0)cR=ci;
+      if(cS<0&&t.indexOf('정산예정금액')>=0&&t.indexOf('총')<0&&t.indexOf('부가세포함')<0)cS=ci;});
     // 쿠팡 '보수액'(수수료 차감 금액 × 80.2%) — 쿠팡이 주 정산에서 기사 산재를 떼는 기준. 머리글이 위 줄에 있을 수 있어 2줄 위까지 봄
     for(var hj=Math.max(0,i-2);hj<=i&&cB<0;hj++)r[hj].forEach(function(v,ci){if(cB<0&&String(v||'').replace(/\s/g,'')==='보수액')cB=ci;});
   }
   if(hi<0||date==null||cO<0)return null;
-  var rows=[['','날짜','','성함','총 정산 오더수','정산금액','라이더별 실지급액','보수액']];
+  var rows=[['','날짜','','성함','총 정산 오더수','정산금액','라이더별 실지급액','보수액','정산예정(부가세제외)']];
   for(i=hi+1;i<r.length;i++){
     var nm=String(r[i][cN]||'').trim();if(!nm)continue;
     var o=parseFloat(r[i][cO])||0;
@@ -13902,7 +13903,9 @@ function _dwCpDailyRows(wb){
     // 라이더별 실지급액(원천세/부가세 제외, 쿠팡이 협력사 수수료·시간제보험까지 뺀 금액) = 기사 기본 지급 (사용자 2026-12-08 '76,647이 정답')
     var rp=cR>=0&&String(r[i][cR]).trim()!==''?parseFloat(r[i][cR]):NaN;
     var bo=cB>=0&&String(r[i][cB]).trim()!==''?parseFloat(r[i][cB]):NaN;
-    rows.push(['',date,'',nm,o,Math.round(t),isNaN(rp)?'':Math.round(rp),isNaN(bo)?'':Math.round(bo)]);
+    // 정산 예정금액(원천세/부가세 제외) — 9% 안 떼는 날부터 기사 기본 지급의 출발 (사용자 2026-12-10 "앞으로 정산예정금액에서 단가수수료 빼면 됨"). 그 칸이 없으면 '정산금액'
+    var se=cS>=0?parseFloat(r[i][cS]):(cA>=0?parseFloat(r[i][cA]):NaN);
+    rows.push(['',date,'',nm,o,Math.round(t),isNaN(rp)?'':Math.round(rp),isNaN(bo)?'':Math.round(bo),isNaN(se)?'':Math.round(se)]);
   }
   return rows.length>1?rows:null;
 }
@@ -13976,7 +13979,7 @@ function _dwCpParseWb(wb){
 
       // 컬럼 자동 감지 (기본값: 쿠팡이츠 일자별 정산내역 기준)
       var hdr=rows[hdrRow];
-      var colDate=1,colName=3,colOrders=4,colAmount=5,colRp=-1,colBo=-1;
+      var colDate=1,colName=3,colOrders=4,colAmount=5,colRp=-1,colBo=-1,colSe=-1;
       // 각 항목은 처음 나온 열만 사용. 쿠팡이츠 일자별 시트는 '총 정산 오더수' 뒤에 할증·프로모션별 '오더수' 열이 반복되므로
       // 마지막 열로 덮어쓰면 '기타 프로모션4' 건수를 읽게 됨 (2026-11-16 수정). '총…오더수'를 우선, 없으면 첫 '오더수'
       var fD=0,fN=0,fT=0,fO=0,fA=0;
@@ -13984,6 +13987,7 @@ function _dwCpParseWb(wb){
         var hs=String(h||'').trim();
         if(hs.replace(/\s/g,'').indexOf('라이더별실지급')>=0){if(colRp<0)colRp=ci;}
         else if(hs.replace(/\s/g,'')==='보수액'){if(colBo<0)colBo=ci;}
+        else if(hs.replace(/\s/g,'').indexOf('부가세제외')>=0&&hs.indexOf('정산예정')>=0){if(colSe<0)colSe=ci;}
         else if(hs.indexOf('날짜')>=0||hs.indexOf('일자')>=0){if(!fD){colDate=ci;fD=1;}}
         else if(hs.indexOf('성함')>=0){if(!fN){colName=ci;fN=1;}}
         else if(hs.indexOf('총')>=0&&hs.indexOf('오더수')>=0){if(!fT){colOrders=ci;fT=1;}}
@@ -14021,6 +14025,8 @@ function _dwCpParseWb(wb){
           if(!isNaN(rawRp))byDriver[rawName].days[dateStr].rp=(byDriver[rawName].days[dateStr].rp||0)+Math.round(rawRp);
           var rawBo=colBo>=0&&String(row[colBo]).trim()!==''?parseFloat(row[colBo]):NaN;
           if(!isNaN(rawBo))byDriver[rawName].days[dateStr].bo=(byDriver[rawName].days[dateStr].bo||0)+Math.round(rawBo);
+          var rawSe=colSe>=0&&String(row[colSe]).trim()!==''?parseFloat(row[colSe]):NaN;
+          if(!isNaN(rawSe))byDriver[rawName].days[dateStr].se=(byDriver[rawName].days[dateStr].se||0)+Math.round(rawSe);
         }
       }
 
@@ -14282,10 +14288,10 @@ function _dwCpSaveParsed(parsed,did,viewYm){
         // 거점 정보가 없는 예전 기록은 이번 값으로 교체(예전과 같음)
         Object.keys(p.days).forEach(function(dt){
           var prev=ex.dailyRecords[dt]||{},hubs=prev.hubs?Object.assign({},prev.hubs):{};
-          Object.keys(p.days[dt]._h).forEach(function(hk){var x=p.days[dt]._h[hk],o0=hubs[hk]||(prev.hubs?{}:{rp:prev.rp,bo:prev.bo});hubs[hk]={orders:x.orders||0,amount:x.amount||0};if(x.rp!=null)hubs[hk].rp=x.rp;else if(o0.rp!=null)hubs[hk].rp=o0.rp;if(x.bo!=null)hubs[hk].bo=x.bo;else if(o0.bo!=null)hubs[hk].bo=o0.bo; /* 일주일치엔 라이더별 실지급액이 날짜별로 없음 → 하루치에서 받은 값 유지 (2026-12-10) */if(x.od)hubs[hk].od=x.od;});
+          Object.keys(p.days[dt]._h).forEach(function(hk){var x=p.days[dt]._h[hk],o0=hubs[hk]||(prev.hubs?{}:{rp:prev.rp,bo:prev.bo,se:prev.se});hubs[hk]={orders:x.orders||0,amount:x.amount||0};if(x.rp!=null)hubs[hk].rp=x.rp;else if(o0.rp!=null)hubs[hk].rp=o0.rp;if(x.bo!=null)hubs[hk].bo=x.bo;else if(o0.bo!=null)hubs[hk].bo=o0.bo;if(x.se!=null)hubs[hk].se=x.se;else if(o0.se!=null)hubs[hk].se=o0.se; /* 일주일치엔 라이더별 실지급액이 날짜별로 없음 → 하루치에서 받은 값 유지 (2026-12-10) */if(x.od)hubs[hk].od=x.od;});
           var pq=_cpRjGet(_cpRejP[dt],p.name); // 라이더 현황 붙여넣기로 먼저 넣어 둔 거절·취소 (2026-12-10)
           var rec={orders:0,amount:0,rejected:prev.rejected!=null?prev.rejected:(pq?pq[0]:0),cancelled:prev.cancelled!=null?prev.cancelled:(pq?pq[1]:0),hubs:hubs},anyRp=false;
-          Object.keys(hubs).forEach(function(hk){rec.orders+=hubs[hk].orders||0;rec.amount+=hubs[hk].amount||0;if(hubs[hk].rp!=null){anyRp=true;rec.rp=(rec.rp||0)+hubs[hk].rp;}if(hubs[hk].bo!=null)rec.bo=(rec.bo||0)+hubs[hk].bo;});
+          Object.keys(hubs).forEach(function(hk){rec.orders+=hubs[hk].orders||0;rec.amount+=hubs[hk].amount||0;if(hubs[hk].rp!=null){anyRp=true;rec.rp=(rec.rp||0)+hubs[hk].rp;}if(hubs[hk].bo!=null)rec.bo=(rec.bo||0)+hubs[hk].bo;if(hubs[hk].se!=null)rec.se=(rec.se||0)+hubs[hk].se;});
           if(anyRp)rec.rp=Math.round(rec.rp); // 쿠팡 라이더별 실지급액 (하루치 리포트, 거점 합)
           var od=null;Object.keys(hubs).forEach(function(hk){if(hubs[hk].od)od=_cpOdMerge(od,hubs[hk].od);});od=od||prev.od;if(od)rec.od=od; // 거점별 오더 요약을 합침 (전날 현황·배달정보, 2026-12-09) // 오더별 상세 요약(기사 앱 배달정보). 이번 파일에 없으면 이전 값 유지
           ex.dailyRecords[dt]=rec;
@@ -14409,7 +14415,13 @@ function _dwNewCo(){var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG)||{},
 function _cpNoFee(cfg,date){return !!(cfg&&cfg.noFeeFrom&&date&&date>=cfg.noFeeFrom);}
 // 되돌려 주는 몫 = 원래 마진 − 그 날부터 마진(nfPct, 기본 0). 사용자 2026-12-10 '바뀌면 수동으로 고칠께' → 그 날부터 마진 % 칸에서 고침
 function _cpFeeOf(cfg,amount,orders){var mv=Math.max(0,(+cfg.marginVal||0)-(+cfg.nfPct||0));return cfg.marginType==='won'?Math.round((+orders||0)*mv):Math.round((+amount||0)/(cfg.vatIncl===false?1:1.1)*mv/100);}
-function _cpRpAdj(cfg,d){if(d&&d.rp!=null&&_cpNoFee(cfg,d.date)){d.rp0=d.rp;d.fee=_cpFeeOf(cfg,d.amount,d.orders);d.rp=d.rp+d.fee;}return d;}
+function _cpRpAdj(cfg,d){
+  if(!d||!_cpNoFee(cfg,d.date))return d;
+  // 정산 예정금액(부가세 제외)이 있는 날: 기본 지급 = 정산 예정금액 − 그 날부터 단가 수수료(nfPct) (사용자 2026-12-10, 지금 0%)
+  //  예전에 올린 날(정산 예정금액 칸 없음)은 총 정산예정(부가세 포함) ÷ 1.1로 추정 (시간제보험만큼 몇백 원 차이 날 수 있음, d.seEst)
+  var se=d.se!=null?Math.round(+d.se||0):((+d.amount||0)>0?Math.round((+d.amount||0)/(cfg.vatIncl===false?1:1.1)):null);
+  if(se!=null){var nf=+cfg.nfPct||0;if(d.se==null)d.seEst=1;d.se1=se;d.rp0=d.rp;d.seFee=cfg.marginType==='won'?Math.round((+d.orders||0)*nf):Math.round(se*nf/100);d.rp=se-d.seFee;return d;}
+  if(d.rp!=null){d.rp0=d.rp;d.fee=_cpFeeOf(cfg,d.amount,d.orders);d.rp=d.rp+d.fee;}return d;}
 function _dwEatsCfg(){
   var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG&&_COMPANY_CFG.dwEatsCfg)||{};
   var d=_DW_EATS_DEFAULT, o={};
@@ -14460,7 +14472,7 @@ function _dwEatsWeekMonth(ds, ws){
 function _dwEatsMonthDays(curDays, adjRecords, ym, ws){
   var map={};
   (curDays||[]).forEach(function(d){map[d.date]=d;});
-  Object.keys(adjRecords||{}).forEach(function(dt){if(!map[dt]){var r=adjRecords[dt];map[dt]={date:dt,orders:Math.round(r.orders||0),amount:Math.round(r.amount||0),rejected:Math.round(r.rejected||0),cancelled:Math.round(r.cancelled||0),rp:r.rp!=null?Math.round(+r.rp||0):null,bo:r.bo!=null?Math.round(+r.bo||0):null};_cpRpAdj(_dwEatsCfg(),map[dt]);}});
+  Object.keys(adjRecords||{}).forEach(function(dt){if(!map[dt]){var r=adjRecords[dt];map[dt]={date:dt,orders:Math.round(r.orders||0),amount:Math.round(r.amount||0),rejected:Math.round(r.rejected||0),cancelled:Math.round(r.cancelled||0),rp:r.rp!=null?Math.round(+r.rp||0):null,bo:r.bo!=null?Math.round(+r.bo||0):null,se:r.se!=null?Math.round(+r.se||0):null};_cpRpAdj(_dwEatsCfg(),map[dt]);}});
   return Object.keys(map).sort().map(function(k){return map[k];}).filter(function(d){return _dwEatsWeekMonth(d.date, ws)===ym;});
 }
 // 회사 수입에 더하는 부가세: 라이더별 실지급액(부가세 제외) × 10% (사용자 확정 2026-12-04)
@@ -14525,7 +14537,7 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
       if(gv&&gavg<gv)gm.push('일평균 '+gavg+'건 (기준 '+gv+'건)');
       if(gm.length){w.overOff=gm.join(' · ');w.overPay=0;}}
     w.gross=w.basePay+w.overPay;
-    w.breakdown=[{kind:'base',label:_cpNoFee(cfg,w.week)?(w.rp!=null?'쿠팡 라이더별 실지급액 + 수수료 되돌림 (마진 '+(+cfg.nfPct||0)+'% · 쿠팡 지급 '+W(w.cp)+'원 − '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(+cfg.nfPct||0)+'%'):w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
+    w.breakdown=[{kind:'base',label:_cpNoFee(cfg,w.week)?(w.rp!=null?'쿠팡 정산 예정금액(부가세 제외) − 단가 수수료 (마진 '+(+cfg.nfPct||0)+'% · 쿠팡 지급 '+W(w.cp)+'원 − '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(+cfg.nfPct||0)+'%'):w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
     if(w.over>0)w.breakdown.push({kind:'over',label:(oMin+1)+'건째부터 '+w.over+'건 × '+W(oAmt)+'원'+(w.overOff?' · '+w.overOff+' 미달로 미적용':''),count:w.over,rate:oAmt,pay:w.overPay});
     w.topRate=0;
   });
@@ -15222,7 +15234,7 @@ function _cpCi(d,c){return d&&d.bo!=null?Math.floor((+d.bo||0)*(+c.indRate||0)/1
 function _cpDayCalc(r,d,c){
   var g=Math.round(+d.rp||0),ci=_cpCi(d,c),b=g-ci,n=+d.orders||0,tax=Math.round(b*(+c.taxRate||0)),emp=Math.round(b*(+c.empRate||0)),ind=Math.round(b*(+c.indRate||0)),bk=_dwBk(c,b,n),df=_dwDf(c,b,n),pay=b-tax-emp-ind-bk-df;
   var es=(window._dpAll||[]).filter(function(e){return (e.wd||_dpPrevDay(e.date))===d.date&&_dpMatch(e,'cpe',r,null);});
-  return {est:!!d.rpEst,date:d.date,n:n,g:g,ci:ci,tax:tax,emp:emp,ind:ind,bk:bk,df:df,ded:g-pay,pay:pay,paid:es.reduce(function(s2,e){return s2+e.amount;},0),paidOn:es.map(function(e){return e.date;}).sort()};
+  return {est:d.rpEst?'wk':(d.seEst?'se':''),date:d.date,n:n,g:g,ci:ci,tax:tax,emp:emp,ind:ind,bk:bk,df:df,ded:g-pay,pay:pay,paid:es.reduce(function(s2,e){return s2+e.amount;},0),paidOn:es.map(function(e){return e.date;}).sort()};
 }
 function _cpDayLbl(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';}
 // 대리점 익일 정산서: 날짜별(최근 날부터) 죽 내려 보기 (사용자 2026-12-09 "대리점은 날짜별, 스크롤해서")
@@ -15248,7 +15260,7 @@ function _cpDayStmtList(results,c){
     var rows=by[D].sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;}),sum=rows.reduce(function(s2,x){return s2+x.pay;},0);
     return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
       +'<table><thead><tr><th>기사</th><th>건수</th><th>실지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th><th>기사 알림</th></tr></thead><tbody>'
-      +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+(x.est?'<div class="bs-sub" style="font-size:11px">일주일치 기준</div>':'')+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
+      +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+(x.est?'<div class="bs-sub" style="font-size:11px">'+(x.est==='se'?'정산예정 추정':'일주일치 기준')+'</div>':'')+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
         +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap"><span style="color:#b45309;font-weight:700;font-size:12px">아직 안 보냄</span><button type="button" style="min-height:36px;padding:0 10px;font-size:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);cursor:pointer" data-k="'+esc(x.k)+'" onclick="_cpDayPaid(this.getAttribute(\'data-k\'))">보냈으면 누르기</button></div>':'-'))+'</td><td>'+_cpNotiBtn(x.name,'day',[D])+'</td></tr>';}).join('')
       +'</tbody></table></div>';};
   // 금·토·일 근무분(월요일 지급)은 '주말 정산' 한 묶음 + 월요일 이체 합계 (사용자 2026-12-09 "일정산·주말정산·주정산 나눠서 봐도")
@@ -15411,7 +15423,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     var taxEmp=Math.round(preTax*TAX_EMP);
     var deduct=tax33+taxWork+taxEmp;
     var dailyList=Object.entries(d.dailyRecords||{}).sort(function(a,b){return a[0].localeCompare(b[0]);}).map(function(e){
-      var o={date:e[0],orders:Math.round(e[1].orders||0),amount:Math.round(e[1].amount||0),rejected:Math.round(e[1].rejected||0),cancelled:Math.round(e[1].cancelled||0),rp:e[1].rp!=null?Math.round(+e[1].rp||0):null,bo:e[1].bo!=null?Math.round(+e[1].bo||0):null};
+      var o={date:e[0],orders:Math.round(e[1].orders||0),amount:Math.round(e[1].amount||0),rejected:Math.round(e[1].rejected||0),cancelled:Math.round(e[1].cancelled||0),rp:e[1].rp!=null?Math.round(+e[1].rp||0):null,bo:e[1].bo!=null?Math.round(+e[1].bo||0):null,se:e[1].se!=null?Math.round(+e[1].se||0):null};
       return EATS?_cpRpAdj(ECFG,o):o;
     });
     var totalRej=dailyList.reduce(function(s,d){return s+d.rejected;},0);
