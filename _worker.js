@@ -7720,7 +7720,7 @@ service cloud.firestore {
             if (!_clMeRows.length && _clP4) { const p4 = _clRs.filter(r => !r.u && ((r.n.match(/(\d{4})$/)||[])[1] === _clP4 || r.p4 === _clP4)); if (p4.length === 1) _clMeRows = p4; }
             if (!_clMeRows.length) { const same = _clRs.filter(r => !r.u && _clBase0(r.n) === _clBase0(_clNm) && (!/\d$/.test(r.n) || !_clP4 || r.n.endsWith(_clP4))); if (same.length === 1) _clMeRows = same; }
           }
-          const meR = _clMeRows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, ord:r.ord, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
+          const meR = _clMeRows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, cpd:r.cpd, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
