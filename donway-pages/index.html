@@ -15237,7 +15237,7 @@ function _cpDayStmtList(results,c){
     return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
       +'<table><thead><tr><th>기사</th><th>건수</th><th>실지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th></tr></thead><tbody>'
       +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+(x.est?'<div class="bs-sub" style="font-size:11px">일주일치 기준</div>':'')+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
-        +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<button type="button" class="bs-btn" style="min-height:36px;padding:0 10px;font-size:12px;white-space:nowrap" data-k="'+esc(x.k)+'" onclick="_cpDayPaid(this.getAttribute(\'data-k\'))">이체 완료</button>':'-'))+'</td></tr>';}).join('')
+        +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap"><span style="color:#b45309;font-weight:700;font-size:12px">아직 안 보냄</span><button type="button" style="min-height:36px;padding:0 10px;font-size:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);cursor:pointer" data-k="'+esc(x.k)+'" onclick="_cpDayPaid(this.getAttribute(\'data-k\'))">보냈으면 누르기</button></div>':'-'))+'</td></tr>';}).join('')
       +'</tbody></table></div>';};
   // 금·토·일 근무분(월요일 지급)은 '주말 정산' 한 묶음 + 월요일 이체 합계 (사용자 2026-12-09 "일정산·주말정산·주정산 나눠서 봐도")
   var grp={},go=[];dl.forEach(function(D){var pd=_dpPayDay(D);if(!grp[pd]){grp[pd]=[];go.push(pd);}grp[pd].push(D);});
@@ -15275,7 +15275,7 @@ window._cpDayPaid=function(k){
 // 정산 화면 맨 위 일정산 순서 안내 (익일 표는 정산서 › 익일 정산서 한 곳에서만)
 function _cpDayGuide(){
   return '<div class="bs-box" data-s="settle" style="padding:12px"><div class="bs-h" style="margin:0 0 6px">일정산 순서</div>'
-    +'<div class="bs-sub" style="line-height:1.7">① 위 <b>하루치</b> 칸에 그날 리포트 올리기<br>② <b>정산서 › 익일 정산서</b>에서 금액 확인 후 이체하고 <b>이체 완료</b> 누르기 (금·토·일 근무분은 월요일)<br>③ 주 정산서에는 이체한 날은 빠지고 <b>추가분만</b> 나와요 (②에서 못 누른 건 달력에서 직접 등록해도 돼요)</div>'
+    +'<div class="bs-sub" style="line-height:1.7">① 위 <b>하루치</b> 칸에 그날 리포트 올리기<br>② <b>정산서 › 익일 정산서</b>에서 금액 확인 후 이체하고 <b>보냈으면 누르기</b> 버튼 누르기 (금·토·일 근무분은 월요일)<br>③ 주 정산서에는 이체한 날은 빠지고 <b>추가분만</b> 나와요 (②에서 못 누른 건 달력에서 직접 등록해도 돼요)</div>'
     +'<button type="button" class="bs-btn" style="min-height:44px;margin-top:8px" onclick="window._cpStmtKind=\'day\';_cpGoSec(\'stmt\');_cpRerender()">익일 정산서 열기</button></div>';
 }
 function _cpDayHtml(results,c){
