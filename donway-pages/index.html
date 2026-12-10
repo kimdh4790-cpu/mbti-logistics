@@ -17052,9 +17052,9 @@ function _dwRenderDriverDash(s){
       }
 
     } else if(tab==='delivery'&&!showBm){
-      html+=_cpDriverDeliveryInfo(s.cpDays)||_dwPlatEmpty('쿠팡이츠'); // 쿠팡이츠만 하는 기사: 배민 SLA(푸드·배민스토어·비마트) 대신 이츠 항목 (사용자 2026-12-07 '이츠정보는 배민과 달라')
+      html+='<div id="dw-cpdel">'+(_cpDrvHistHtml()||_cpDriverDeliveryInfo(s.cpDays)||_dwPlatEmpty('쿠팡이츠'))+'</div>'; // 쿠팡이츠만 하는 기사: 배민 SLA(푸드·배민스토어·비마트) 대신 이츠 항목 (사용자 2026-12-07 '이츠정보는 배민과 달라')
     } else if(tab==='delivery'){
-      if(showCp)html+=_cpDriverDeliveryInfo(s.cpDays); // 배민·이츠 둘 다 하는 기사: 이츠 칸을 위에 같이
+      if(showCp)html+='<div id="dw-cpdel">'+(_cpDrvHistHtml()||_cpDriverDeliveryInfo(s.cpDays))+'</div>'; // 배민·이츠 둘 다 하는 기사: 이츠 칸을 위에 같이
       html+='<div style="background:var(--bg2);border-radius:16px;overflow:hidden">'
         +'<div onclick="var d=document.getElementById(\'dw-del-body\');d.style.display=d.style.display===\'none\'?\'block\':\'none\';this.querySelector(\'span\').textContent=d.style.display===\'none\'?\'∨\':\'∧\'" style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;cursor:pointer">'
           +'<span style="font-size:14px;font-weight:800">배달상세</span>'
@@ -19590,7 +19590,8 @@ function _clDrvFetch(did){
   if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._clDrvAt&&now-window._clDrvAt<60000)return;window._clDrvAt=now;
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/cp-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
-      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null};
+      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null,mh:Array.isArray(res.myHist)?res.myHist:[]};
+      var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
       else if(document.getElementById('dw-driver-dash')&&typeof window._dwRenderTab==='function'&&window._dwLastS&&_dwDrvPlat(window._dwLastS)!==window._dwPLshown)window._dwRenderTab(window._dwDashTab); // 배민으로 잘못 그려진 화면을 이츠로
     }).catch(function(){});
@@ -19598,7 +19599,8 @@ function _clDrvFetch(did){
 window._clDrvTab=function(t){window._clDrvT=t;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 function _clDrvInner(){
   var D=window._clD||{},v=D.v,mine=D.mine||[];
-  if(!v&&!mine.length&&D.pd)return _clCss()+_clPvDrvHtml(D.pd,window._CU&&_CU.uid);
+  // 실시간 탭은 전체 현황이든 내 현황이든 전날 하루치 (사용자 2026-12-10 "전체현황이든 내현황이든 실시간은 전날")
+  if(D.pd&&D.pd.date)return _clCss()+_clPvDrvHtml(D.pd,window._CU&&_CU.uid);
   if(!v&&!mine.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
   var my=[];mine.forEach(function(m){(m.hs||[m.h]).forEach(function(h){if(h&&my.indexOf(h)<0)my.push(h);});});
   // 본인 거점 값이 있으면 그 거점 기준 (서버가 기사에게는 본인 거점만 보냄)
@@ -19908,6 +19910,33 @@ function _cpDriverWeekCard(raw){
 // 이츠 엑셀 '오더별 상세 내역서'(od: 단건·묶음, 피크타임, 할증·프로모션 붙은 건수, 소요시간, 거리) + 대리점이 넣은 거절·취소. 금액 없음
 var _CP_PK=[[/break/i,'아침'],[/lunch/i,'점심 피크'],[/dinner/i,'저녁 피크'],[/night|late|mid/i,'심야'],[/after|idle|non|off/i,'논피크']];
 function _cpPkLabel(k){return _clPvPk(k);} // 실제 파일 피크타임 글자(Dinner_Peak, Post_Lunch 등) — Post_Lunch 가 점심 피크로 잘못 묶이던 것 고침 (2026-12-09)
+// 기사 앱 배달정보(이츠): 날마다 '내 현황'(전날 기준)이 쌓인 것 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는거")
+window._cpDhPg=function(p){window._cpDhP=p;var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml();};
+function _cpDrvHistHtml(){
+  var H=((window._clD||{}).mh||[]).filter(function(x){return x&&x.date&&x.r;});if(!H.length)return '';
+  H=H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
+  // 이번 주(수~화): 가장 최근 날이 든 주
+  var L=H[0].date,dw=new Date(Date.UTC(+L.slice(0,4),+L.slice(5,7)-1,+L.slice(8,10))).getUTCDay(),ws=_bmAddDays(L,-((dw+4)%7)),we=_bmAddDays(ws,6);
+  var W=H.filter(function(x){return x.date>=ws&&x.date<=we;});
+  var S={done:0,rej:0,can:0,multi:0,km:0,cpd:0,hasCpd:false,hasMulti:false,pk:{}};
+  W.forEach(function(x){var r=x.r;S.done+=+r.done||0;S.rej+=+r.rej||0;S.can+=+r.can||0;if(r.cpd!=null){S.cpd+=+r.cpd||0;S.hasCpd=true;}if(x.src!=='paste'&&r.multi!=null){S.multi+=+r.multi||0;S.hasMulti=true;}S.km+=+r.km||0;Object.keys(r.pk||{}).forEach(function(k){S.pk[k]=(S.pk[k]||0)+(+r.pk[k]||0);});});
+  var acc=function(d,j){return d+j>0?Math.round(d/(d+j)*1000)/10:null;},A=acc(S.done,S.rej);
+  var head=function(l,v,c){return '<div style="display:flex;justify-content:space-between;margin:14px 0 6px"><span style="font-size:14px;font-weight:800">'+l+'</span><span style="font-size:14px;font-weight:800'+(c?';color:'+c:'')+'">'+v+'</span></div>';};
+  var sub=function(l,v){return '<div style="display:flex;justify-content:space-between;padding:4px 0"><span style="font-size:13px;color:var(--text3)">'+l+'</span><span style="font-size:13px;font-weight:700">'+v+'</span></div>';};
+  var sep='<div style="border-top:1px solid var(--border);margin-top:10px"></div>',md=function(D){return (+D.slice(5,7))+'.'+(+D.slice(8,10))+'('+_bmDow(D)+')';};
+  var h='<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:15px;font-weight:900">쿠팡이츠 배달정보</span><span style="font-size:11px;color:var(--text3)">'+md(ws)+' ~ '+md(we)+' · '+W.length+'일</span></div>';
+  h+=head('배달완료','총 '+_clF(S.done)+'건')+(S.hasCpd?sub('쿠팡 실적 기준',_clF(S.cpd)+'건'):'')+(S.hasMulti?sub('묶음배달',_clF(S.multi)+'건'):'')+(S.km?sub('총 거리',_clF(S.km,1)+'km'):'');
+  var pks=_CLPV_ORD.concat(Object.keys(S.pk).filter(function(k){return _CLPV_ORD.indexOf(k)<0;})).filter(function(k){return S.pk[k];});
+  if(pks.length){h+=sep+head('시간대별','');pks.forEach(function(k){h+=sub(esc(k),_clF(S.pk[k])+'건');});}
+  h+=sep+head('수락률',A==null?'-':A+'%',A==null?'':_accCol(A,'cpe'))+sub('거절',_clF(S.rej)+'건')+sub('취소',_clF(S.can)+'건');
+  // 날짜별 (최근 날 먼저, 7일씩)
+  var per=7,np=Math.ceil(H.length/per),pg=Math.min(window._cpDhP||0,np-1),th='padding:6px 4px;font-size:11px;color:var(--text3);font-weight:600;text-align:right',td='padding:7px 4px;font-size:13px;text-align:right;border-top:1px solid var(--border);font-variant-numeric:tabular-nums';
+  var rows=H.slice(pg*per,pg*per+per).map(function(x){var r=x.r,a=acc(+r.done||0,+r.rej||0);return '<tr><td style="'+td+';text-align:left">'+md(x.date)+'</td><td style="'+td+';font-weight:800">'+_clF(r.done)+'</td><td style="'+td+((+r.rej)?';color:#dc2626':'')+'">'+_clF(+r.rej||0)+'</td><td style="'+td+'">'+_clF(+r.can||0)+'</td><td style="'+td+'">'+(a==null?'-':a+'%')+'</td></tr>';}).join('');
+  h+=sep+'<table style="width:100%;border-collapse:collapse;margin-top:8px"><thead><tr><th style="'+th+';text-align:left">날짜</th><th style="'+th+'">완료</th><th style="'+th+'">거절</th><th style="'+th+'">취소</th><th style="'+th+'">수락률</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  if(np>1)h+='<div style="display:flex;gap:6px;justify-content:center;margin-top:8px">'+Array.apply(null,{length:np}).map(function(_,i){return '<button type="button" onclick="_cpDhPg('+i+')" style="min-width:44px;min-height:44px;border-radius:999px;border:1px solid '+(i===pg?'#08101f':'var(--border)')+';background:'+(i===pg?'#08101f':'var(--bg)')+';color:'+(i===pg?'#fff':'var(--text)')+';font-weight:700;font-family:inherit;cursor:pointer">'+(i+1)+'</button>';}).join('')+'</div>';
+  h+='<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">실시간 현황의 \'내 현황\'(전날 기준)이 날마다 쌓인 거예요. 완료는 정산 엑셀 주문 수, 거절·취소는 쿠팡 라이더 현황 기준이에요.</div>';
+  return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px">'+h+'</div>';
+}
 function _cpDriverDeliveryInfo(raw){
   var b=null;try{b=raw?JSON.parse(raw):null;}catch(e){b=null;}
   if(!b||!b.week||!b.days||!b.days.length)return '';

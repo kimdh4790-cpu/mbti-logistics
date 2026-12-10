@@ -7681,7 +7681,7 @@ service cloud.firestore {
           _clP4 = String(_clMe?.document?.fields?.phone?.stringValue||'').replace(/\D/g,'').slice(-4);
         }
         if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
-        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay`,{headers:{'Authorization':`Bearer ${_clTok}`}});
+        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist`,{headers:{'Authorization':`Bearer ${_clTok}`}});
         if (!_clRes.ok) return new Response(JSON.stringify({ok:true,data:null,mine:[]}),{headers:_clH});
         const _clF = (await _clRes.json()).fields || {};
         let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
@@ -7709,23 +7709,36 @@ service cloud.firestore {
         }
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
         let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
-        if (_clPd && !_clDealer) {
-          // 본인 줄: 연결된 uid → 없으면 이름+연락처 끝 4자리(쿠팡 엑셀 이름 '이창현8206') → 이름이 하나뿐일 때 이름 (사용자 2026-12-10 "기사용은? 배민처럼")
-          const _clRs = (Array.isArray(_clPd.riders)?_clPd.riders:[]).filter(r => r && r.n);
-          const _clBase0 = n => String(n||'').replace(/\d+$/,'').trim();
-          let _clMeRows = _clRs.filter(r => r.u === _clUid);
-          if (!_clMeRows.length && _clNm) {
+        // 본인 줄 찾기: 연결된 uid → 없으면 이름+연락처 끝 4자리(쿠팡 엑셀 이름 '이창현8206') → 끝 4자리 한 명(성 같을 때) → 이름이 하나뿐일 때 이름 (사용자 2026-12-10 "기사용은? 배민처럼")
+        const _clBase0 = n => String(n||'').replace(/\d+$/,'').trim();
+        const _clFindMe = riders => {
+          const _clRs = (Array.isArray(riders)?riders:[]).filter(r => r && r.n);
+          let rows = _clRs.filter(r => r.u === _clUid);
+          if (!rows.length && _clNm) {
             // 저장된 연결(u)이 다른 값이어도(관리자 등록 문서의 userId 등) 이름·연락처 끝 4자리로 다시 찾음 (2026-12-10 '내 현황 또 안 보임')
-            _clMeRows = _clRs.filter(r => _clP4 && r.n === _clNm + _clP4);
-            // 이름이 한 글자 달라도(가입 '최충현' ↔ 쿠팡 '최충연8448') 연락처 끝 4자리가 그 한 명뿐이면 본인 (2026-12-10)
-            if (!_clMeRows.length && _clP4) { const p4 = _clRs.filter(r => ((r.n.match(/(\d{4})$/)||[])[1] === _clP4 || r.p4 === _clP4) && _clBase0(r.n).charAt(0) === _clBase0(_clNm).charAt(0)); if (p4.length === 1) _clMeRows = p4; }
-            if (!_clMeRows.length) { const same = _clRs.filter(r => _clBase0(r.n) === _clBase0(_clNm) && (!/\d$/.test(r.n) || !_clP4 || r.n.endsWith(_clP4))); if (same.length === 1) _clMeRows = same; }
+            rows = _clRs.filter(r => _clP4 && r.n === _clNm + _clP4);
+            // 이름이 한 글자 달라도(가입 '최충현' ↔ 쿠팡 '최충연8448') 연락처 끝 4자리가 그 한 명뿐이면 본인 (2026-12-10). 성은 같아야 함
+            if (!rows.length && _clP4) { const p4 = _clRs.filter(r => ((r.n.match(/(\d{4})$/)||[])[1] === _clP4 || r.p4 === _clP4) && _clBase0(r.n).charAt(0) === _clBase0(_clNm).charAt(0)); if (p4.length === 1) rows = p4; }
+            if (!rows.length) { const same = _clRs.filter(r => _clBase0(r.n) === _clBase0(_clNm) && (!/\d$/.test(r.n) || !_clP4 || r.n.endsWith(_clP4))); if (same.length === 1) rows = same; }
           }
-          const meR = _clMeRows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, cpd:r.cpd, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
+          return rows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, cpd:r.cpd, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
+        };
+        // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
+        let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
+        // 날짜별 본인 기록 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는 거") — 기사에게만, 본인 줄만
+        let _clMyHist = [];
+        if (!_clDealer) {
+          let _clH = {}; try { _clH = JSON.parse(_clF.pdHist?.stringValue||'{}') || {}; } catch(e) { _clH = {}; }
+          if (_clPd && _clPd.date && !_clH[_clPd.date]) _clH[_clPd.date] = _clPd;
+          Object.keys(_clH).sort().reverse().slice(31).forEach(k => delete _clH[k]);
+          Object.keys(_clH).sort().reverse().forEach(D => { const pd = _clH[D]; if (!pd || !pd.date) return; const me = _clFindMe(pd.riders)[0]; if (me) _clMyHist.push({date:pd.date, src:pd.src||'', r:me}); });
+        }
+        if (_clPd && !_clDealer) {
+          const meR = _clFindMe(_clPd.riders);
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd}),{headers:_clH});
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 
