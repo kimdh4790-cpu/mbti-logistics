@@ -13652,10 +13652,10 @@ function pageDeliverySettle(){
     +'<div class="bs-tabs"><button type="button" onclick="window._dwPlatTab=\'baemin\';pageDeliverySettle()">배민 정산</button><button class="on" type="button">쿠팡이츠 정산</button></div>'
     +_cpSecNav()
     // 익일·주 정산 업로드 분리 (사용자 2026-12-09 "익일은 매일 업로드하는 곳, 주는 일주일치 업로드하는 곳"). 저장 구조는 같음(날짜별 누적), 파일 종류만 칸마다 확인
-    +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 익일 정산 · 하루치 (매일)</div><div class="bs-sub">쿠팡이츠 일별 정산 리포트를 매일 올려요. 아래 \'익일 정산\'에 그날 일한 기사별 보낼 금액이 나와요.</div>'
-      +'<label class="bs-btn" id="dw-upload-zone">하루치 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls" multiple hidden onchange="_dwDeliveryFilesLoad(this.files,\'day\');this.value=\'\'"></label></div>'
-      +'<div class="bs-card" data-s="settle"><div class="bs-h">② 주 정산 · 일주일치</div><div class="bs-sub">주 정산 엑셀(일자별 정산내역·종합 시트)을 올려요. 주('+_dwEatsWeekLabel()+') 정산서가 이 파일로 확정돼요. 주는 마지막 날이 속한 달로 정산해요.</div>'
-      +'<label class="bs-btn">일주일치 올리기<input id="dw-settle-file-wk" type="file" accept=".xlsx,.xls" multiple hidden onchange="_dwDeliveryFilesLoad(this.files,\'week\');this.value=\'\'"></label></div></div>'
+    +'<div class="bs-up"><div class="bs-card" data-s="settle"><div class="bs-h">① 익일 정산 · 하루치 (매일)</div><div class="bs-sub">쿠팡이츠 일별 정산 리포트를 매일 올려요. 아래 \'익일 정산\'에 그날 일한 기사별 보낼 금액이 나와요. 거점 여러 개가 든 zip도 그대로 올리면 돼요.</div>'
+      +'<label class="bs-btn" id="dw-upload-zone">하루치 올리기<input id="dw-settle-file" type="file" accept=".xlsx,.xls,.zip" multiple hidden onchange="_dwDeliveryFilesLoad(this.files,\'day\');this.value=\'\'"></label></div>'
+      +'<div class="bs-card" data-s="settle"><div class="bs-h">② 주 정산 · 일주일치</div><div class="bs-sub">주 정산 엑셀(일자별 정산내역·종합 시트)을 올려요. 주('+_dwEatsWeekLabel()+') 정산서가 이 파일로 확정돼요. 주는 마지막 날이 속한 달로 정산해요. zip 그대로 올려도 돼요.</div>'
+      +'<label class="bs-btn">일주일치 올리기<input id="dw-settle-file-wk" type="file" accept=".xlsx,.xls,.zip" multiple hidden onchange="_dwDeliveryFilesLoad(this.files,\'week\');this.value=\'\'"></label></div></div>'
     +'<div id="dw-cp-preview" data-s="settle"></div>'
     +'<div id="cl-admin" data-s="live"></div>'
     +'<div id="dw-settle-results"><div class="bs-empty">불러오는 중…</div></div>'
@@ -13953,9 +13953,58 @@ function _dwDeliveryFileLoad(file,kind){
   };
   reader.readAsArrayBuffer(file);
 }
+// 쿠팡이츠가 거점 엑셀 여러 개를 zip 하나로 줄 때 (사용자 2026-12-10 "두 거점 통합 파일, 일·주정산 둘 다"): zip을 풀어 안의 엑셀을 각각 올린 것처럼 처리.
+//  하루치 zip = 거점_YYYYMMDD.xlsx 여러 개, 주 zip = 거점_YYYY_MM-주차.xlsx 여러 개 + 세금계산서 요청서(기사별 금액 없음 → 건너뜀).
+//  거점은 지금처럼 엑셀 안 협력사명으로 정함(거점 목록 고정 없음). 같은 날짜를 따로 올린 파일과 zip으로 또 올려도 그 날짜·거점 값만 바뀜(_dwCpSaveParsed).
+function _dwIsZip(u8){return u8&&u8.length>4&&u8[0]===0x50&&u8[1]===0x4b&&(u8[2]===3||u8[2]===5)&&(u8[3]===4||u8[3]===6);}
+function _dwZipEntries(u8){
+  var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),eocd=-1;
+  for(var i=u8.length-22;i>=Math.max(0,u8.length-65558);i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break;}}
+  if(eocd<0)return Promise.reject(_dwCpErr('zip 파일을 읽지 못했어요'));
+  var n=dv.getUint16(eocd+10,true),p=dv.getUint32(eocd+16,true),list=[];
+  for(var k=0;k<n;k++){
+    if(dv.getUint32(p,true)!==0x02014b50)break;
+    var flag=dv.getUint16(p+8,true),meth=dv.getUint16(p+10,true),csz=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    var nb=u8.subarray(p+46,p+46+nl),name;
+    try{name=new TextDecoder((flag&0x800)?'utf-8':'euc-kr').decode(nb);}catch(e){name=new TextDecoder('utf-8').decode(nb);}
+    list.push({name:name.split('/').pop(),meth:meth,csz:csz,lo:lo,dir:/\/$/.test(name)});
+    p+=46+nl+xl+cl;
+  }
+  return Promise.all(list.filter(function(e){return !e.dir&&/\.xlsx?$/i.test(e.name)&&e.name.charAt(0)!=='.'&&!/^~\$/.test(e.name);}).map(function(e){
+    var s=e.lo+30+dv.getUint16(e.lo+26,true)+dv.getUint16(e.lo+28,true),raw=u8.slice(s,s+e.csz);
+    if(e.meth===0)return {name:e.name,u8:raw};
+    if(e.meth!==8||typeof DecompressionStream==='undefined')return Promise.reject(_dwCpErr('이 브라우저에서는 zip을 못 풀어요. zip을 풀어서 엑셀을 올려 주세요'));
+    return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer().then(function(b){return {name:e.name,u8:new Uint8Array(b)};});
+  }));
+}
+// 고른 파일들 중 zip은 안의 엑셀 File로 펼쳐서 돌려줌. skipped = 건너뛴 세금계산서 요청서 이름
+function _dwExpandZips(files){
+  var list=Array.prototype.slice.call(files||[]),out=[],skipped=[];
+  return list.reduce(function(pr,f){return pr.then(function(){
+    if(!/\.zip$/i.test(f.name||'')){out.push(f);return;}
+    return f.arrayBuffer().then(function(b){var u8=new Uint8Array(b);if(!_dwIsZip(u8)){out.push(f);return;}
+      return _dwZipEntries(u8).then(function(es){
+        if(!es.length)throw _dwCpErr(f.name+' 안에 엑셀이 없어요');
+        es.forEach(function(e){if(/tax\s*invoice|세금\s*계산서/i.test(e.name)){skipped.push(e.name);return;}out.push(new File([e.u8],e.name));});
+      });});
+  });},Promise.resolve()).then(function(){return {files:out,skipped:skipped};});
+}
 // 거점별 엑셀 여러 개 한꺼번에 (사용자 2026-12-09 "수영·동래 각각 올릴 수 있게"): 파일마다 비밀번호 풀고 읽어 한 미리보기로 합침.
 //  각 파일의 거점은 엑셀 협력사명에서 자동(_dwCpXlHub). 못 찾으면 미리보기에서 거점을 고르게 함 → 저장 때 거점별로 따로 쌓임(_dwCpSaveParsed)
 window._dwDeliveryFilesLoad=function(files,kind){
+  var arr=Array.prototype.slice.call(files||[]);if(!arr.length)return;
+  if(arr.some(function(f){return /\.zip$/i.test(f.name||'');})){
+    toast('⏳ zip 푸는 중...');
+    _dwExpandZips(arr).then(function(r){
+      if(r.skipped.length)toast('세금계산서 요청서는 기사별 금액이 없어 건너뛰었어요');
+      if(!r.files.length){toast('❌ zip 안에 올릴 정산 엑셀이 없어요');return;}
+      _dwDeliveryFilesLoad1(r.files,kind);
+    }).catch(function(err){toast('❌ '+(err&&err.dwMsg?err.message:'zip 풀기 실패: '+(err&&err.message)));});
+    return;
+  }
+  _dwDeliveryFilesLoad1(arr,kind);
+};
+function _dwDeliveryFilesLoad1(files,kind){
   var list=Array.prototype.slice.call(files||[]);if(!list.length)return;
   if(list.length===1)return _dwDeliveryFileLoad(list[0],kind);
   toast('⏳ 파일 '+list.length+'개 읽는 중...');
@@ -13971,7 +14020,7 @@ window._dwDeliveryFilesLoad=function(files,kind){
     if(!out.length)return;
     _dwDeliveryShowPreview(out,out.map(function(x){return x.name;}).join(', '));
   });
-};
+}
 function _dwDeliveryParseBytes(data,file,kind){
     try{
       // cellDates:false → 날짜를 항상 Excel 시리얼 숫자로 반환
@@ -20604,7 +20653,7 @@ function _daCpePage(){
         +'<div style="font-size:13px;font-weight:800">쿠팡이츠 엑셀 등록 <span style="font-size:11px;font-weight:400;color:var(--text3)">정산 리포트 · 하루치씩 누적</span></div>'
         +'<label style="display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;background:#08101f;color:#c9a84c;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap">'
           +'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>엑셀 올리기'
-          +'<input type="file" accept=".xlsx,.xls" multiple style="display:none" onchange="_daCpUpload(this.files);this.value=\'\'">'
+          +'<input type="file" accept=".xlsx,.xls,.zip" multiple style="display:none" onchange="_daCpUpload(this.files);this.value=\'\'">'
         +'</label>'
       +'</div>'
       +'<div style="font-size:11px;color:var(--text3);line-height:1.5">비밀번호 걸린 파일도 열려요. 올리면 같은 이름의 기사 앱에 이번 주 건수가 바로 떠요. 같은 날짜를 다시 올리면 그 날짜만 새 값으로 바뀌고, 쿠팡이츠 정산 화면에도 같이 들어가요.</div>'
@@ -20802,6 +20851,8 @@ window._daCpUpload=function(files){
   if(typeof XLSX==='undefined'){toast('엑셀 라이브러리 로딩 중이에요. 잠시 후 다시 시도해주세요.');return;}
   var did=window._cpaDid||_CU.dealerId||_CU.uid||'';
   var st=document.getElementById('cpa-status');function say(t){if(st)st.innerHTML=t;}
+  if(Array.prototype.some.call(files,function(f){return /\.zip$/i.test(f.name||'');})){say('zip 푸는 중...');
+    _dwExpandZips(files).then(function(r){if(!r.files.length)throw _dwCpErr('zip 안에 올릴 정산 엑셀이 없어요');window._daCpUpload(r.files);}).catch(function(e){say('<span style="color:#dc2626">'+esc(e.message)+'</span>');});return;}
   var list=Array.prototype.slice.call(files),merged={},names=[];
   say('엑셀 읽는 중...');
   function readOne(f){
