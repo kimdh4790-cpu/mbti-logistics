@@ -15236,7 +15236,8 @@ function _dsRowsCore(d,R,q,all,bkL,dfL){
 //  고용은 쿠팡이 0원인 경우가 있어 미리 빼지 않음. 보수액이 없는 예전 업로드는 0
 function _cpCi(d,c){return d&&d.bo!=null?Math.floor((+d.bo||0)*(+c.indRate||0)/10)*10:0;}
 function _cpDayCalc(r,d,c){
-  var g=Math.round(+d.rp||0),ci=_cpCi(d,c),b=g-ci,n=+d.orders||0,tax=Math.round(b*(+c.taxRate||0)),emp=Math.round(b*(+c.empRate||0)),ind=Math.round(b*(+c.indRate||0)),bk=_dwBk(c,b,n),df=_dwDf(c,b,n),pay=b-tax-emp-ind-bk-df;
+  var g=Math.round(+d.rp||0),ci=0,b=g, // 익일 정산서에서는 쿠팡 산재(주 정산분) 미리 빼지 않음 (사용자 2026-12-10). 주 정산에서 정리
+    n=+d.orders||0,tax=Math.round(b*(+c.taxRate||0)),emp=Math.round(b*(+c.empRate||0)),ind=Math.round(b*(+c.indRate||0)),bk=_dwBk(c,b,n),df=_dwDf(c,b,n),pay=b-tax-emp-ind-bk-df;
   var es=(window._dpAll||[]).filter(function(e){return (e.wd||_dpPrevDay(e.date))===d.date&&_dpMatch(e,'cpe',r,null);});
   return {se:d.se1!=null?d.se1:null,seFee:d.seFee||0,rp0:d.rp0!=null?d.rp0:null,est:d.rpEst?'wk':(d.seEst?'se':''),date:d.date,n:n,g:g,ci:ci,tax:tax,emp:emp,ind:ind,bk:bk,df:df,ded:g-pay,pay:pay,paid:es.reduce(function(s2,e){return s2+e.amount;},0),paidOn:es.map(function(e){return e.date;}).sort()};
 }
@@ -15324,13 +15325,13 @@ window._cpDayNotify=function(name,kind,ds){
 };
 // 대리점 보기 익일 상세 (기사 이름 누르면 열림, 사용자 2026-12-10 "대리점은 상세히 열리지도 않아")
 function _cpDayAdmDet(x){
+  var DC=window._dwDeliveryCfg||{},P=function(v){return Math.round((+v||0)*10000)/100;};
   var W=_bsW,L=function(a,v,c){return '<div style="display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:13px'+(c?';'+c:'')+'"><span>'+a+'</span><span style="white-space:nowrap;font-variant-numeric:tabular-nums">'+v+'</span></div>';},m='color:var(--text3)';
   var h='<div style="max-width:420px;padding:6px 4px">';
   if(x.se!=null)h+=L('쿠팡 정산 예정금액 (부가세 제외)'+(x.est==='se'?' · 추정 (총액÷1.1)':''),W(x.se)+'원')+(x.seFee?L('단가 수수료','−'+W(x.seFee)+'원',m):'');
   else h+=L('쿠팡 라이더별 실지급액'+(x.est==='wk'?' · 일주일치 기준':''),W(x.rp0!=null?x.rp0:x.g)+'원');
-  if(x.rp0!=null&&x.se!=null)h+=L('참고: 쿠팡 라이더별 실지급액',W(x.rp0)+'원',m);
   h+=L('<b>그날 지급액 (세전)</b>','<b>'+W(x.g)+'원</b>')
-    +(x.ci?L('쿠팡 산재보험 (주 정산분 미리)','−'+W(x.ci)+'원',m):'')+L('원천징수','−'+W(x.tax)+'원',m)+L('고용보험','−'+W(x.emp)+'원',m)+L('산재보험','−'+W(x.ind)+'원',m)
+    +(x.ci?L('쿠팡 산재보험 (주 정산분 미리)','−'+W(x.ci)+'원',m):'')+L('원천징수 ('+P(DC.taxRate)+'%)','−'+W(x.tax)+'원',m)+L('고용보험 ('+P(DC.empRate)+'%)','−'+W(x.emp)+'원',m)+L('산재보험 ('+P(DC.indRate)+'%)','−'+W(x.ind)+'원',m)
     +(x.bk?L('세무 기장비','−'+W(x.bk)+'원',m):'')+(x.df?L('대리점 수수료','−'+W(x.df)+'원',m):'')
     +L('<b>보낼 금액</b>','<b>'+W(x.pay)+'원</b>','border-top:1px solid var(--border);margin-top:4px;padding-top:6px')
     +(x.paid?L('보낸 금액'+(x.paidOn&&x.paidOn.length?' ('+x.paidOn.map(function(p){return p.slice(5).replace('-','.');}).join(', ')+')':''),W(x.paid)+'원','color:#059669'):'');
