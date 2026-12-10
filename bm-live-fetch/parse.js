@@ -151,7 +151,7 @@ function parseRiderDetail(text) {
   return { n, id, ph: /^0\d{9,10}$/.test(ph) ? ph : '' };
 }
 
-// 자동 수집 시간 (사용자 2026-12-07 '09시부터 24시까지 30분마다'): 한국 시간 09:00~23:59 + 24:00(=00:00 정각 회차, 0~14분)
+// 기사 알림 시간 (사용자 2026-12-07 '09시부터 24시까지', 2026-12-10부터 수집은 24시간): 한국 시간 09:00~23:59 + 24:00(=00:00 정각 회차, 0~14분)
 function inWindow(ms) {
   const k = new Date((ms == null ? Date.now() : ms) + 9 * 3600e3);
   const h = k.getUTCHours(), m = k.getUTCMinutes();

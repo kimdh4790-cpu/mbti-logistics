@@ -177,7 +177,7 @@ async function showAllRiders(page) {
   } catch (e) {}
 }
 
-async function main() {
+async function main(quiet) {
   const cfg = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf8'));
   const statePath = path.join(DIR, 'bm-state.json');
   if (!fs.existsSync(statePath)) { log('bm-state.json 없음 — PC 에서 login.js 먼저 실행'); await post({ needLogin: true, reason: 'no-state' }, cfg.key); return; }
@@ -258,7 +258,6 @@ async function main() {
       }
       return;
     }
-
     // 거점이 여러 개면 하나씩 바꿔 가며 읽음 (config.json sites, 없으면 지금 보이는 화면 하나만)
     const sites = Array.isArray(cfg.sites) && cfg.sites.length ? cfg.sites : [''];
     let sent = 0;
@@ -286,7 +285,9 @@ async function main() {
           (tbl ? '' : ' (표를 못 찾음)') + ' · 라이더ID ' + riders.filter(x => x.id).length + '명 · 휴대폰 ' + riders.filter(x => x.ph).length + '명');
         if (tbl && !riders.length) log('표 머리글: ' + JSON.stringify(tbl.cols));
       } catch (e) { log('기사별 읽기 실패', e.message); }
-      const r = await post(site ? { site, vals, riders } : { vals, riders }, cfg.key);
+      const body = site ? { site, vals, riders } : { vals, riders };
+      if (quiet) body.quiet = true;
+      const r = await post(body, cfg.key);
       sent++;
       let pushed = ''; try { const j = JSON.parse(r.text); pushed = j.pushed != null ? ' · 앱 알림 ' + j.pushed + '명' : ''; } catch (e) {}
       log('[' + (site || '기본') + '] 보냄', r.status, '수락률', vals.acc + '%', '완료', vals.done, '거절', vals.rej, '취소', vals.can + pushed + (r.status >= 300 ? ' | 응답 ' + r.text.slice(0, 120) : ''));
@@ -303,6 +304,8 @@ async function main() {
   }
 }
 
-// 자동 실행(--auto, crontab·작업 스케줄러)은 한국 시간 09:00~24:00 에만. 직접 실행(배민수집시험.bat)은 언제든
-if (process.argv.includes('--auto') && !inWindow()) { log('수집 시간(09:00~24:00) 밖이라 건너뜀'); }
-else main().catch(e => { log('오류', e && e.message); process.exitCode = 1; });
+// 자동 실행(--auto, crontab·작업 스케줄러)은 24시간 30분마다 수집(사용자 2026-12-10 '라이더는 24시간 운영, 데이터가 쌓여야').
+// 기사 앱 알림은 한국 시간 09:00~24:00 에만, 밤(00:15~08:59)에는 숫자만 저장(quiet). 수집이 곧 로그인 유지도 됨
+const quiet = process.argv.includes('--auto') && !inWindow();
+if (quiet) log('밤 시간 — 수집만 하고 기사 알림은 안 보냄');
+main(quiet).catch(e => { log('오류', e && e.message); process.exitCode = 1; });
