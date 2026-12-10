@@ -7529,14 +7529,19 @@ service cloud.firestore {
             let _bmDays = {};
             if (_bmR.ok) { try { _bmDays = JSON.parse(((await _bmR.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { _bmDays = {}; } }
             const _bmL = ((JSON.parse(_bpF.siteRiders.stringValue)||{})[(_bpB.site==null?'':String(_bpB.site).replace(/[<>]/g,'').slice(0,20).trim()) || '기본'] || {}).list || [];
+            // 06시 전은 전날 칸: 배민 화면이 자정에 새 날로 바뀌었으면 숫자가 줄어듦 → 전날 기록을 작은 값으로 덮지 않음
+            const _bmOld = ((_bmDays[_bmDay]||{})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본']) || [];
+            const _bmSum = a => a.reduce((s,x)=>s+(+x[2]||0)+(+x[3]||0)+(+x[4]||0),0);
+            if (new Date(Date.now()+9*3600e3).getUTCHours() < 6 && _bmSum(_bmOld) > _bmL.reduce((s,o)=>s+(+o.done||0)+(+o.rej||0)+(+o.can||0),0)) throw 0;
             (_bmDays[_bmDay] = _bmDays[_bmDay] || {})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본'] = _bmL.map(o => [o.id || o.n, o.n, +o.done||0, +o.rej||0, +o.can||0]);
             await fetch(_bmDoc,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{type:{stringValue:'bm_month'},dealerId:{stringValue:_bpDid},month:{stringValue:_bmMon},days:{stringValue:JSON.stringify(_bmDays)},updatedAt:{stringValue:_bpNow}}})});
           } catch(e) { /* 누적 실패는 무시 */ }
         }
         // 들어올 때마다 소속 기사(배민·둘 다)에게 앱 알림 (사용자 2026-12-07 '30분마다 매번').
         // 같은 tag 로 보내 휴대폰 알림이 쌓이지 않고 최신 1개로 바뀜. 실패해도 수집 저장은 성공 처리.
+        // 밤(00~09시) 수집은 quiet: 숫자만 쌓고 알림은 안 보냄 (사용자 2026-12-10 '24시간 데이터 쌓기')
         let _bpSent = 0;
-        if (!_bpB.needLogin) {
+        if (!_bpB.needLogin && !_bpB.quiet) {
           try {
             _bpSent = await _bmLiveSend(_bpTok, _bpDid, String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim(), _bpF.siteVals?.stringValue, _bpF.siteRiders?.stringValue, _bpF.vals.stringValue, '');
           } catch(e) { /* 알림 실패는 무시 */ }
