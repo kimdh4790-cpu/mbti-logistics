@@ -19934,7 +19934,11 @@ function _cpPkLabel(k){return _clPvPk(k);} // 실제 파일 피크타임 글자(
 // 기사 앱 배달정보(이츠): 날마다 '내 현황'(전날 기준)이 쌓인 것 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는거")
 window._cpDhPg=function(p){window._cpDhP=p;var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml();};
 function _cpDrvHistHtml(){
-  var H=((window._clD||{}).mh||[]).filter(function(x){return x&&x.date&&x.r;});if(!H.length)return '';
+  var D0=window._clD||{},H=(D0.mh||[]).filter(function(x){return x&&x.date&&x.r;});
+  // 날짜별 기록이 아직 없어도 '내 현황'(전날)에 본인 줄이 있으면 그날은 넣음 (2026-12-10 '배달정보도 지금 나와야')
+  var uid=(window._CU&&_CU.uid)||'',pm=D0.pd&&D0.pd.date&&(D0.pd.riders||[]).filter(function(r){return r&&(!uid||!r.u||r.u===uid);})[0];
+  if(pm&&!H.some(function(x){return x.date===D0.pd.date;}))H=H.concat([{date:D0.pd.date,src:D0.pd.src||'',r:pm}]);
+  if(!H.length)return '';
   H=H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
   // 이번 주(수~화): 가장 최근 날이 든 주
   var L=H[0].date,dw=new Date(Date.UTC(+L.slice(0,4),+L.slice(5,7)-1,+L.slice(8,10))).getUTCDay(),ws=_bmAddDays(L,-((dw+4)%7)),we=_bmAddDays(ws,6);
