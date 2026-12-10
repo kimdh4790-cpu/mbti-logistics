@@ -19633,7 +19633,7 @@ function _cpPrevDayFromPaste(P){
   var hubs={},HO=[],R1=function(x){return Math.round(x*10)/10;},drv=window._cpDrvs||[],dg=function(x){return String(x||'').replace(/\D/g,'');};
   var riders=P.rows.map(function(r){var pk={};(r.parts||[]).forEach(function(x){var H=hubs[x.h];if(!H){H=hubs[x.h]={h:x.h,n:0,riders:0,pk:{},multi:null,rej:0,can:0};HO.push(H);}
       H.n+=x.done;H.riders++;H.rej+=x.rej;H.can+=x.can;Object.keys(x.pk||{}).forEach(function(k){H.pk[k]=R1((H.pk[k]||0)+x.pk[k]);pk[k]=R1((pk[k]||0)+x.pk[k]);});});
-    var o={n:r.n,hs:r.hs.slice(),done:r.done,pk:pk,multi:null,min:null,km:null,rej:R1(r.rej),can:R1(r.can)},d=null;
+    var o={n:r.n,p4:r.ph&&r.ph.length>=10?r.ph.slice(-4):'',hs:r.hs.slice(),done:r.done,pk:pk,multi:null,min:null,km:null,rej:R1(r.rej),can:R1(r.can)},d=null;
     if(r.ph&&r.ph.length>=10)d=drv.filter(function(x){return dg(x.phone).slice(-8)===r.ph.slice(-8);})[0];
     if(!d){var same=drv.filter(function(x){return String(x.name||'').replace(/\d+$/,'')===r.n;});if(same.length===1)d=same[0];}
     if(d&&(d.uid||d.userId))o.u=d.uid||d.userId;return o;});

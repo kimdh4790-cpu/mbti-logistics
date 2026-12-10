@@ -7716,6 +7716,8 @@ service cloud.firestore {
           let _clMeRows = _clRs.filter(r => r.u === _clUid);
           if (!_clMeRows.length && _clNm) {
             _clMeRows = _clRs.filter(r => !r.u && _clP4 && r.n === _clNm + _clP4);
+            // 이름이 한 글자 달라도(가입 '최충현' ↔ 쿠팡 '최충연8448') 연락처 끝 4자리가 그 한 명뿐이면 본인 (2026-12-10)
+            if (!_clMeRows.length && _clP4) { const p4 = _clRs.filter(r => !r.u && ((r.n.match(/(\d{4})$/)||[])[1] === _clP4 || r.p4 === _clP4)); if (p4.length === 1) _clMeRows = p4; }
             if (!_clMeRows.length) { const same = _clRs.filter(r => !r.u && _clBase0(r.n) === _clBase0(_clNm) && (!/\d$/.test(r.n) || !_clP4 || r.n.endsWith(_clP4))); if (same.length === 1) _clMeRows = same; }
           }
           const meR = _clMeRows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
