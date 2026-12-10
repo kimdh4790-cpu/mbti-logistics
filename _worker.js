@@ -7715,10 +7715,11 @@ service cloud.firestore {
           const _clBase0 = n => String(n||'').replace(/\d+$/,'').trim();
           let _clMeRows = _clRs.filter(r => r.u === _clUid);
           if (!_clMeRows.length && _clNm) {
-            _clMeRows = _clRs.filter(r => !r.u && _clP4 && r.n === _clNm + _clP4);
+            // 저장된 연결(u)이 다른 값이어도(관리자 등록 문서의 userId 등) 이름·연락처 끝 4자리로 다시 찾음 (2026-12-10 '내 현황 또 안 보임')
+            _clMeRows = _clRs.filter(r => _clP4 && r.n === _clNm + _clP4);
             // 이름이 한 글자 달라도(가입 '최충현' ↔ 쿠팡 '최충연8448') 연락처 끝 4자리가 그 한 명뿐이면 본인 (2026-12-10)
-            if (!_clMeRows.length && _clP4) { const p4 = _clRs.filter(r => !r.u && ((r.n.match(/(\d{4})$/)||[])[1] === _clP4 || r.p4 === _clP4)); if (p4.length === 1) _clMeRows = p4; }
-            if (!_clMeRows.length) { const same = _clRs.filter(r => !r.u && _clBase0(r.n) === _clBase0(_clNm) && (!/\d$/.test(r.n) || !_clP4 || r.n.endsWith(_clP4))); if (same.length === 1) _clMeRows = same; }
+            if (!_clMeRows.length && _clP4) { const p4 = _clRs.filter(r => ((r.n.match(/(\d{4})$/)||[])[1] === _clP4 || r.p4 === _clP4)); if (p4.length === 1) _clMeRows = p4; }
+            if (!_clMeRows.length) { const same = _clRs.filter(r => _clBase0(r.n) === _clBase0(_clNm) && (!/\d$/.test(r.n) || !_clP4 || r.n.endsWith(_clP4))); if (same.length === 1) _clMeRows = same; }
           }
           const meR = _clMeRows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, cpd:r.cpd, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
