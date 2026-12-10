@@ -5920,7 +5920,12 @@ if(window.location.hash==='#join'){
         window._CU=_CU;
         // ★ companies 문서에서 추가 유료 플랜 필드 병합 (shoppingPaid 등)
         _db.doc('companies/'+_dealerId).get().then(function(cSnap){
-          if(cSnap.exists) Object.assign(_CU, cSnap.data());
+          if(cSnap.exists){
+            // 기사 계정은 회사 문서가 기사 이름·플랫폼 등을 덮지 않게 (2026-12-10)
+            var _keep=_CU.role==='driver'?{name:_CU.name,platform:_CU.platform,role:_CU.role,dealerId:_CU.dealerId,phone:_CU.phone,uid:_CU.uid,email:_CU.email}:null;
+            Object.assign(_CU, cSnap.data());
+            if(_keep)Object.keys(_keep).forEach(function(k){if(_keep[k]!==undefined)_CU[k]=_keep[k];});
+          }
           window._CU=_CU;
         }).catch(function(){});
 
@@ -16868,10 +16873,10 @@ function pageDeliveryInput(){
         if(res.ok&&res.data){
           _dwRenderDriverDash(res.data);
         } else {
-          _dwRenderDriverDash({companyName:(_CU&&_CU.name)||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
+          _dwRenderDriverDash({companyName:(_CU&&(_CU.companyName||_CU.name))||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
         }
       }).catch(function(){
-        _dwRenderDriverDash({companyName:(_CU&&_CU.name)||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
+        _dwRenderDriverDash({companyName:(_CU&&(_CU.companyName||_CU.name))||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
       });
   }
   _dwFetchStats();
@@ -16967,9 +16972,11 @@ function _dwRenderDriverDash(s){
   // 기사 플랫폼(가입·기사 정보의 배민/쿠팡이츠/둘 다)에 맞는 내용만 (사용자 2026-12-07 '기사가입및정보시 이츠.배민또는둘다 해당되는 내용으로')
   var PL=_dwDrvPlat(s),showBm=PL!=='cpe',showCp=PL!=='bm';
   function buildUI(tab){
+    PL=_dwDrvPlat(s);showBm=PL!=='cpe';showCp=PL!=='bm'; // 이츠 실시간이 늦게 와도 다시 그릴 때 맞춤
+    window._dwLastS=s;window._dwPLshown=PL;
     // ── 헤더 (보라색)
     var html='<div style="background:#5b4ff5;border-radius:0 0 24px 24px;padding:16px 16px 20px;color:#fff;margin:-8px -8px 16px">'
-      +'<div style="font-size:17px;font-weight:900;margin-bottom:3px">'+esc(s.companyName||(_CU&&_CU.name)||'기사')+'</div>'
+      +'<div style="font-size:17px;font-weight:900;margin-bottom:3px">'+esc(s.companyName||(_CU&&(_CU.companyName||_CU.name))||'기사')+'</div>'
       +'<div style="font-size:11px;opacity:.75">(계약중) '+esc(_dwPeriodLabel(s.period||''))+'<span style="margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.2);font-weight:800;opacity:1">'+({bm:'배민',cpe:'쿠팡이츠',both:'배민 · 쿠팡이츠'})[PL]+'</span></div>'
     +'</div>';
 
@@ -17125,8 +17132,16 @@ function _dwRenderDriverDash(s){
 function _dwDrvPlat(s){
   var p=String((_CU&&_CU.role==='driver'&&_CU.platform)||'').toLowerCase();
   if(['bm','cpe','both'].indexOf(p)>=0)return p;
-  if(_cpDriverOnly(s))return 'cpe';
-  return (s&&(_cpDriverWeekCard(s.cpDays)||s.cpeStmt))?'both':'bm';
+  // 앱 복귀(새로 불러옴) 때 정산 숫자가 아직 안 오면 '배민'으로 떨어지던 문제 (2026-12-10 사용자 '다른 앱 갔다 다시 들어가니 안 보이네')
+  //  → 이츠 실시간·전날 현황에 본인 줄이 있으면 이츠, 그래도 모르면 이 폰에 기억해 둔 마지막 값
+  var uid=(_CU&&_CU.uid)||'',D=window._clD||{},g='';
+  var cpMe=(D.mine&&D.mine.length)||(D.pd&&uid&&(D.pd.riders||[]).some(function(r){return r.u===uid;}));
+  if(_cpDriverOnly(s))g='cpe';
+  else if(s&&(_cpDriverWeekCard(s.cpDays)||s.cpeStmt))g='both';
+  else if(cpMe)g=(s&&s.bmDays)?'both':'cpe';
+  var k='dwPlat_'+uid;
+  try{if(g&&uid)localStorage.setItem(k,g);else if(!g&&uid)g=localStorage.getItem(k)||'';}catch(e){}
+  return g||'bm';
 }
 function _dwPlatEmpty(pl,what){return '<div style="background:var(--bg2);border-radius:16px;padding:24px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6;margin-bottom:14px">아직 '+pl+' '+(what||'배달 현황')+'이 없어요.<br>대리점이 '+pl+' 엑셀을 올리면 여기에 떠요.</div>';}
 function _dwNotMineHtml(){return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin:14px 0;font-size:13px;line-height:1.6;color:var(--text3)">이번 주 정산서를 다시 확인하고 있어요. 대리점이 정산서를 다시 보내면 여기에 떠요.</div>';}
@@ -19577,6 +19592,7 @@ function _clDrvFetch(did){
     .then(function(r){return r.json();}).then(function(res){
       if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null};
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
+      else if(document.getElementById('dw-driver-dash')&&typeof window._dwRenderTab==='function'&&window._dwLastS&&_dwDrvPlat(window._dwLastS)!==window._dwPLshown)window._dwRenderTab(window._dwDashTab); // 배민으로 잘못 그려진 화면을 이츠로
     }).catch(function(){});
 }
 window._clDrvTab=function(t){window._clDrvT=t;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
