@@ -15221,7 +15221,7 @@ function _cpCi(d,c){return d&&d.bo!=null?Math.floor((+d.bo||0)*(+c.indRate||0)/1
 function _cpDayCalc(r,d,c){
   var g=Math.round(+d.rp||0),ci=_cpCi(d,c),b=g-ci,n=+d.orders||0,tax=Math.round(b*(+c.taxRate||0)),emp=Math.round(b*(+c.empRate||0)),ind=Math.round(b*(+c.indRate||0)),bk=_dwBk(c,b,n),df=_dwDf(c,b,n),pay=b-tax-emp-ind-bk-df;
   var es=(window._dpAll||[]).filter(function(e){return (e.wd||_dpPrevDay(e.date))===d.date&&_dpMatch(e,'cpe',r,null);});
-  return {date:d.date,n:n,g:g,ci:ci,tax:tax,emp:emp,ind:ind,bk:bk,df:df,ded:g-pay,pay:pay,paid:es.reduce(function(s2,e){return s2+e.amount;},0),paidOn:es.map(function(e){return e.date;}).sort()};
+  return {est:!!d.rpEst,date:d.date,n:n,g:g,ci:ci,tax:tax,emp:emp,ind:ind,bk:bk,df:df,ded:g-pay,pay:pay,paid:es.reduce(function(s2,e){return s2+e.amount;},0),paidOn:es.map(function(e){return e.date;}).sort()};
 }
 function _cpDayLbl(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';}
 // 대리점 익일 정산서: 날짜별(최근 날부터) 죽 내려 보기 (사용자 2026-12-09 "대리점은 날짜별, 스크롤해서")
@@ -15236,7 +15236,7 @@ function _cpDayStmtList(results,c){
     var rows=by[D].sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;}),sum=rows.reduce(function(s2,x){return s2+x.pay;},0);
     return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
       +'<table><thead><tr><th>기사</th><th>건수</th><th>실지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th></tr></thead><tbody>'
-      +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
+      +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+(x.est?'<div class="bs-sub" style="font-size:11px">일주일치 기준</div>':'')+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
         +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<button type="button" class="bs-btn" style="min-height:36px;padding:0 10px;font-size:12px;white-space:nowrap" data-k="'+esc(x.k)+'" onclick="_cpDayPaid(this.getAttribute(\'data-k\'))">이체 완료</button>':'-'))+'</td></tr>';}).join('')
       +'</tbody></table></div>';};
   // 금·토·일 근무분(월요일 지급)은 '주말 정산' 한 묶음 + 월요일 이체 합계 (사용자 2026-12-09 "일정산·주말정산·주정산 나눠서 봐도")
@@ -15369,6 +15369,12 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     var totalCan=dailyList.reduce(function(s,d){return s+d.cancelled;},0);
     if(EATS){
       var mdays=_dwEatsMonthDays(dailyList,(window._dwAdjDaily||{})[d.name],ym,ECFG.weekStart);
+      // 하루치 실지급액(rp)이 빠진 날 (예전 일주일치 업로드가 지움): 일주일치 라이더별 실지급액 − 남은 날 합을 그 날 정산액 비율로 나눠 채움 → 익일 정산서에 그 날도 보임 (사용자 2026-12-10 "일정산서가 안 보이네")
+      (function(){var wp0=Object.assign({},((window._dwAdjPay||{})[d.name])||{},d.weekPay||{}),g={};
+        mdays.forEach(function(x){var wk=_dwEatsWeekKey(x.date,ECFG.weekStart);if(!wk||wp0[wk]==null||_cpNoFee(ECFG,wk))return;(g[wk]=g[wk]||[]).push(x);});
+        Object.keys(g).forEach(function(wk){var ms=g[wk].filter(function(x){return x.rp==null&&(+x.orders||+x.amount);});if(!ms.length)return;
+          var rest=Math.round(+wp0[wk]||0)-g[wk].reduce(function(s2,x){return s2+(x.rp!=null?(+x.rp||0)-_cpCi(x,ECFG):0);},0),ta=ms.reduce(function(s2,x){return s2+(+x.amount||0);},0);if(rest<=0)return;
+          var left=rest;ms.forEach(function(x,i){var v=i===ms.length-1?left:Math.round(rest*((ta?(+x.amount||0)/ta:1/ms.length)));left-=v;x.rp=v+_cpCi(x,ECFG);x.rpEst=1;});});})();
       var mOrders=mdays.reduce(function(s,x){return s+(+x.orders||0);},0), mAmt=mdays.reduce(function(s,x){return s+(+x.amount||0);},0);
       // 쿠팡 금액: 엑셀 '종합' 시트의 라이더별 실지급액이 있는 주는 그 값(계산기와 동일), 없는 날은 일자별 금액(부가세 설정 반영)
       var wp=Object.assign({},((window._dwAdjPay||{})[d.name])||{},d.weekPay||{}), cpEx=0, usedWp=false;
