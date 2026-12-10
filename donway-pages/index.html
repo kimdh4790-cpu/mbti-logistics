@@ -7784,7 +7784,32 @@ function doLogin(){
       err.textContent='네트워크 오류 — 인터넷 연결을 확인하세요';err.style.display='block';
     });
 }
+// ★ 로그아웃할 때 이 폰 알림 토큰을 지금 계정에서 뗌 (사용자 2026-12-10: 다른 기사 계정으로 시험 로그인한 폰에 그 기사 알림이 계속 옴)
+function _fcmDetachThisDevice(){
+  var tok='';try{tok=localStorage.getItem('donway_fcm_token')||'';}catch(e){}
+  var u=_auth&&_auth.currentUser;
+  if(!tok||!u||!_db)return Promise.resolve();
+  function strip(ref,data){
+    var arr=(data.fcmTokens||[]).filter(function(t){return t&&t.token&&t.token!==tok;});
+    var hadArr=(data.fcmTokens||[]).length!==arr.length, hadOne=data.fcmToken===tok;
+    if(!hadArr&&!hadOne)return null;
+    var up={fcmTokens:arr,fcmUpdatedAt:new Date().toISOString()};
+    if(hadOne)up.fcmToken=arr.length?arr[arr.length-1].token:'';
+    return ref.update(up).catch(function(){});
+  }
+  var jobs=[];
+  jobs.push(_db.collection('users').doc(u.uid).get().then(function(s){if(s.exists)return strip(s.ref,s.data());}).catch(function(){}));
+  ['userId','uid'].forEach(function(f){
+    jobs.push(_db.collection('drivers').where(f,'==',u.uid).get().then(function(q){return Promise.all(q.docs.map(function(dc){return strip(dc.ref,dc.data());}));}).catch(function(){}));
+  });
+  return Promise.race([Promise.all(jobs),new Promise(function(r){setTimeout(r,2500);})]);
+}
 function doLogout(){
+  var _go=function(){_doLogoutNow();};
+  var _isDrv=_CU&&(_CU.role==='driver'||_CU.role==='member');
+  if(_isDrv){_fcmDetachThisDevice().then(_go,_go);}else{_go();}
+}
+function _doLogoutNow(){
   // ★ 모든 캐시 완전 초기화 (계정 전환 시 데이터 격리)
   _settleCache=null;
   _drvCache=null;
@@ -20323,6 +20348,10 @@ window._ddEdit=function(id){
     +'<div class="bs-sub">기사가 로그인하지 못할 때 새 비밀번호를 정해 알려 주세요. 로그인 계정이 없으면 새로 만들어요.</div>'
     +'<label class="bs-sub" style="display:grid;gap:4px">새 비밀번호 (6자 이상)<input id="dd-newpw" type="password" autocomplete="new-password" style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"></label>'
     +'<div><button type="button" class="bs-btn" onclick="_ddResetPw(\''+esc(id)+'\')">비밀번호 재설정</button></div></div>'
+    // ★ 알림 받는 폰 초기화 (사용자 2026-12-10: 시험으로 이 기사 계정에 로그인한 다른 폰에 알림이 계속 감)
+    +'<div class="bs-card" style="margin-top:12px"><div class="bs-h">알림 받는 폰 초기화</div>'
+    +'<div class="bs-sub">지금 알림 받는 폰: '+((d.fcmTokens&&d.fcmTokens.length)||(d.fcmToken?1:0))+'대. 다른 사람 폰으로 알림이 갈 때 눌러 주세요. 연결된 폰을 모두 떼고, 기사가 본인 폰으로 다시 로그인하면 그 폰으로만 알림이 가요.</div>'
+    +'<div><button type="button" class="bs-btn" onclick="_ddPushReset(\''+esc(id)+'\')">알림 폰 초기화</button></div></div>'
     // ★ 퇴사 기사 삭제 (사용자 2026-12-10)
     +'<div class="bs-card" style="margin-top:12px;border-color:#fca5a5"><div class="bs-h">기사 삭제 (퇴사)</div>'
     +'<div class="bs-sub">퇴사한 기사를 기사 관리 목록에서 지워요. 지난 정산·정산서·세무 자료는 그대로 남고, 이 기사는 더 이상 로그인할 수 없어요.</div>'
@@ -20344,6 +20373,23 @@ window._ddDelete=function(id){
   _db.collection('drivers').doc(id).update({dlvDeleted:true,deletedAt:new Date().toISOString(),deletedBy:(_CU&&_CU.uid)||'',status:'퇴직',is_active:false,fcmToken:firebase.firestore.FieldValue.delete(),fcmTokens:firebase.firestore.FieldValue.delete(),updatedAt:new Date().toISOString()})
     .then(function(){window._ddEditing=null;toast((d.name||'기사')+' 기사를 삭제했어요');_ddRender();})
     .catch(function(e){toast('삭제 실패: '+e.message);});
+};
+window._ddPushReset=function(id){
+  if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
+  var d=(window._ddAll||[]).filter(function(x){return x._id===id;})[0];if(!d)return;
+  if(!confirm((d.name||'이 기사')+' 기사 알림을 받는 폰을 모두 뗄까요?\n\n기사가 본인 폰으로 다시 로그인하면 그 폰으로 알림이 가요.'))return;
+  var del=firebase.firestore.FieldValue.delete(), now=new Date().toISOString();
+  var clear={fcmToken:del,fcmTokens:del,fcmUpdatedAt:now};
+  var uids=[d.userId,d.uid].filter(function(x,i,a){return x&&a.indexOf(x)===i;});
+  _db.collection('drivers').doc(id).update(clear).then(function(){
+    // 기사 로그인 계정(users)에 남은 토큰도 떼기 — 권한 없으면 건너뜀
+    return Promise.all(uids.map(function(u){return _db.collection('users').doc(u).update(clear).then(function(){return true;},function(){return false;});}));
+  }).then(function(r){
+    d.fcmToken='';d.fcmTokens=[];
+    var miss=(r||[]).some(function(x){return x===false;});
+    toast((d.name||'기사')+' 기사 알림 폰을 초기화했어요'+(miss?' (기사 계정 쪽 일부는 권한이 없어 못 뗐어요)':''));
+    _ddEdit(id);
+  }).catch(function(e){toast('초기화 실패: '+e.message);});
 };
 window._ddRestore=function(id){
   _db.collection('drivers').doc(id).update({dlvDeleted:false,deletedAt:firebase.firestore.FieldValue.delete(),status:'재직',is_active:true,updatedAt:new Date().toISOString()})
@@ -29597,6 +29643,7 @@ async function _registerFCM(){
     var messaging = firebase.messaging();
     var token = await messaging.getToken({vapidKey: VAPID_KEY, serviceWorkerRegistration: _fcmSwReg||undefined});
     if(!token) return;
+    try{localStorage.setItem('donway_fcm_token',token);}catch(e){}
     var isAdmin = isSuperAdmin();
     var isDriver = (_owner.role==='driver'||_owner.role==='member');
     if(isDriver){
