@@ -16873,10 +16873,10 @@ function pageDeliveryInput(){
         if(res.ok&&res.data){
           _dwRenderDriverDash(res.data);
         } else {
-          _dwRenderDriverDash({companyName:(_CU&&(_CU.companyName||_CU.name))||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
+          _dwRenderDriverDash({companyName:(_CU&&_CU.name)||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
         }
       }).catch(function(){
-        _dwRenderDriverDash({companyName:(_CU&&(_CU.companyName||_CU.name))||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
+        _dwRenderDriverDash({companyName:(_CU&&_CU.name)||'',period:period,totalCount:0,preTax:0,entries:[],_empty:true});
       });
   }
   _dwFetchStats();
@@ -16976,7 +16976,7 @@ function _dwRenderDriverDash(s){
     window._dwLastS=s;window._dwPLshown=PL;
     // ── 헤더 (보라색)
     var html='<div style="background:#5b4ff5;border-radius:0 0 24px 24px;padding:16px 16px 20px;color:#fff;margin:-8px -8px 16px">'
-      +'<div style="font-size:17px;font-weight:900;margin-bottom:3px">'+esc(s.companyName||(_CU&&(_CU.companyName||_CU.name))||'기사')+'</div>'
+      +'<div style="font-size:17px;font-weight:900;margin-bottom:3px">'+esc((_CU&&_CU.role==='driver'&&_CU.name)||s.driverName||s.companyName||(_CU&&_CU.name)||'기사')+'</div>'
       +'<div style="font-size:11px;opacity:.75">(계약중) '+esc(_dwPeriodLabel(s.period||''))+'<span style="margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.2);font-weight:800;opacity:1">'+({bm:'배민',cpe:'쿠팡이츠',both:'배민 · 쿠팡이츠'})[PL]+'</span></div>'
     +'</div>';
 
