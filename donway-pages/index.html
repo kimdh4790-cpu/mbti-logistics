@@ -19650,10 +19650,14 @@ function _cpPrevDayRebuild(did){
 }
 // 날짜별 현황 중 거점 거절 합과 기사 거절 합이 안 맞는 엑셀 날짜는 다시 만듦 (이름 맞추기 고치기 전에 저장된 것, 2026-12-10). 화면 열 때 한 번
 function _cpPrevDayFix(did,doc){
-  var H=_clPvHist(doc),bad=Object.keys(H).filter(function(D){var p=H[D];if(!p||p.src==='paste')return false;
-    var a=(p.hubs||[]).reduce(function(t,x){return t+(+x.rej||0)+(+x.can||0);},0),b=(p.riders||[]).reduce(function(t,x){return t+(+x.rej||0)+(+x.can||0);},0);return Math.abs(a-b)>0.05;}).sort();
-  if(!bad.length)return;
-  bad.reduce(function(pr,D){return pr.then(function(){var ym=D.slice(0,7);return _dwCpGet(did,ym).then(function(sn){if(!sn.exists)return;var x=sn.data(),o={},z={};o[ym]=x.drivers||[];z[D]=1;return _cpPrevDaySave(did,o,z,x.cpRejH||{},null,x.cpRej||{});});});},Promise.resolve()).catch(function(e){console.warn('[전날 현황 고치기]',e&&e.message);});
+  // 붙여넣기 합계(cpRejH)와 카드 거점·기사 합이 다르면 그 날 다시 만듦 (엑셀이 붙여넣기보다 먼저 올라와 0으로 남은 날 포함)
+  var H=_clPvHist(doc),ds=Object.keys(H).filter(function(D){return H[D]&&H[D].src!=='paste';}).sort(),yms={};ds.forEach(function(D){yms[D.slice(0,7)]=1;});
+  if(!ds.length)return;var S=function(a){return (a||[]).reduce(function(t,x){return t+(+x.rej||0)+(+x.can||0);},0);};
+  Promise.all(Object.keys(yms).map(function(ym){return _dwCpGet(did,ym).then(function(sn){return [ym,sn.exists?sn.data():null];});})).then(function(L){var M={};L.forEach(function(x){M[x[0]]=x[1];});
+    var bad=ds.filter(function(D){var x=M[D.slice(0,7)],p=H[D];if(!x)return false;var rh=(x.cpRejH||{})[D];if(!rh)return Math.abs(S(p.hubs)-S(p.riders))>0.05;
+      var t=Object.keys(rh).reduce(function(a,k){return a+(+rh[k][0]||0)+(+rh[k][1]||0);},0);return Math.abs(t-S(p.hubs))>0.05||Math.abs(t-S(p.riders))>0.05;});
+    return bad.reduce(function(pr,D){return pr.then(function(){var ym=D.slice(0,7),x=M[ym],o={},z={};o[ym]=x.drivers||[];z[D]=1;return _cpPrevDaySave(did,o,z,x.cpRejH||{},null,x.cpRej||{});});},Promise.resolve());
+  }).catch(function(e){console.warn('[전날 현황 고치기]',e&&e.message);});
 }
 function _cpPrevDayWrite(did,ref,pd,D){
   return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_live').get().then(function(qs){
@@ -19750,7 +19754,7 @@ function _clPvDrvHtml(pd,uid){
   var me=(pd.riders||[]).filter(function(r){return !uid||r.u===uid;})[0],hubs=_clPvHubsHtml(pd,null);
   var T=!me?'all':!hubs?'me':window._clPvT==='all'?'all':'me';
   var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._clPvT=\''+k+'\';_clDrvTab(window._clDrvT)" style="flex:1;min-height:44px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+l+'</button>';};
-  return (me&&hubs?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('all','전체 현황')+tb('me','내 현황')+'</div>':'')
+  return (me&&hubs?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('me','내 현황')+tb('all','전체 현황')+'</div>':'')
     +(T==='me'?_clPvMineHtml(me,pd):(hubs||'<div style="background:var(--bg2);border-radius:16px;padding:20px;text-align:center;color:var(--text3);font-size:13px">전날 거점 숫자가 없어요.</div>'));
 }
 

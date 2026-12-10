@@ -7670,13 +7670,15 @@ service cloud.firestore {
         const _clTok = await getAccessToken(env);
         const _clBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
         const _clDealer = !!(await requireDealerOf(request, env, _clDid));
-        let _clOk = _clDealer, _clCamp = '';
+        let _clOk = _clDealer, _clCamp = '', _clNm = '', _clP4 = '';
         if (!_clOk && _clUid) {
           const _clQ = await fetch(`${_clBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_clTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_clUid}}},limit:5}})});
           const _clRows = (await _clQ.json().catch(()=>[])) || [];
           const _clMe = (Array.isArray(_clRows)?_clRows:[]).find(r => (r.document?.fields?.dealerId?.stringValue||'') === _clDid);
           _clOk = !!_clMe;
           _clCamp = (_clMe?.document?.fields?.camp?.stringValue||'').trim();
+          _clNm = (_clMe?.document?.fields?.name?.stringValue||'').trim();
+          _clP4 = String(_clMe?.document?.fields?.phone?.stringValue||'').replace(/\D/g,'').slice(-4);
         }
         if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
         const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay`,{headers:{'Authorization':`Bearer ${_clTok}`}});
@@ -7708,9 +7710,17 @@ service cloud.firestore {
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
         let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
         if (_clPd && !_clDealer) {
-          const meR = (Array.isArray(_clPd.riders)?_clPd.riders:[]).filter(r => r && r.u === _clUid).map(r => ({n:r.n, u:r.u, hs:r.hs||[], done:r.done, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
+          // 본인 줄: 연결된 uid → 없으면 이름+연락처 끝 4자리(쿠팡 엑셀 이름 '이창현8206') → 이름이 하나뿐일 때 이름 (사용자 2026-12-10 "기사용은? 배민처럼")
+          const _clRs = (Array.isArray(_clPd.riders)?_clPd.riders:[]).filter(r => r && r.n);
+          const _clBase0 = n => String(n||'').replace(/\d+$/,'').trim();
+          let _clMeRows = _clRs.filter(r => r.u === _clUid);
+          if (!_clMeRows.length && _clNm) {
+            _clMeRows = _clRs.filter(r => !r.u && _clP4 && r.n === _clNm + _clP4);
+            if (!_clMeRows.length) { const same = _clRs.filter(r => !r.u && _clBase0(r.n) === _clBase0(_clNm) && (!/\d$/.test(r.n) || !_clP4 || r.n.endsWith(_clP4))); if (same.length === 1) _clMeRows = same; }
+          }
+          const meR = _clMeRows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
-          _clPd = {date:_clPd.date, at:_clPd.at, riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
+          _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
         return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
