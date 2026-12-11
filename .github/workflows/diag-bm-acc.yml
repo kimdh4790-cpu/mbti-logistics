@@ -1,0 +1,13 @@
+name: Diag BM acceptance (read-only, 2026-12-11)
+on:
+  push:
+    branches: ['diag/bm-acc-1211']
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only Firestore summary (counts only, no names)
+        env:
+          SA: ${{ secrets.FIREBASE_SA_KEY }}
+        run: node scripts/diag-bm-acc.js
