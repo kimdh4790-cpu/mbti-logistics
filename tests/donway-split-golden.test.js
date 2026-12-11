@@ -107,3 +107,14 @@ test('이츠 익일 정산서(하루치): 정산 예정금액 기준 → 숫자 
   const x = api._cpDayCalc({ name: '테스트기사' }, d, c);
   assert.deepStrictEqual({ g: x.g, tax: x.tax, emp: x.emp, ind: x.ind, bk: x.bk, pay: x.pay }, { g: 120000, tax: 3960, emp: 960, ind: 1056, bk: 8000, pay: 106024 });
 });
+
+// ── 배민 → 이츠 설정 숨은 연결 끊기 (2026-12-11) ─────────────────────────
+test('배민 설정(_bsC)은 주 시작 요일 수요일을 직접 들고 있음 → 이벤트 기간 계산이 이츠 주 시작 요일을 안 읽음', () => {
+  const mk = (eatsWs) => new Function('window', '_COMPANY_CFG', eats + bs + '\nreturn {_bsC,_dwEvPeriods};')({ _bsCfg: Object.assign(bmCfg(), { evSets: [{ from: '2026-12-07', events: [bmEvents[0]] }] }) }, { dwEatsCfg: { weekStart: eatsWs, dedV: 2 } });
+  for (const ws of [0, 1, 3, 6]) {
+    const api = mk(ws), c = api._bsC();
+    assert.strictEqual(c.weekStart, 3);
+    assert.strictEqual(api._dwEvPeriods(c)[1].key, '2026-12-02', '12/7(월)이 든 배민 주는 12/2(수) 시작 — 이츠 주 시작 ' + ws);
+    assert.strictEqual(api._bsC('상당A').weekStart, 3);
+  }
+});

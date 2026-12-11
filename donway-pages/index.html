@@ -17978,7 +17978,9 @@ function _bsC(hub){
   // 정산 방식 (사용자 2026-12-07 "1~200건 주는 방식과 201건부터 추가지급하는 방식 2가지"): tier=도달 구간 보장 단가 × 전체 건수 / over=배달처리비 + ovMin건 넘는 건마다 ovAmt원
   return {mode:c.mode==='over'?'over':'tier',ovMin:Math.max(0,Math.round(nv('ovMin'))),ovAmt:Math.max(0,Math.round(nv('ovAmt'))),tiers:t,acc:c.acc!=null&&c.acc!==''&&isFinite(+c.acc)?+c.acc:_BS_DEF.acc,wh:nv('wh'),emp:nv('emp'),ind:nv('ind'),bkT:c.bkT==='pct'?'pct':'won',bkV:nv('bkV'),dfT:c.dfT==='pct'?'pct':'won',dfV:Math.max(0,nv('dfV')),map:c.map||{},plat:c.plat||{},merge:typeof c.merge==='string'?c.merge:'',
     // 이벤트 (사용자 2026-11-26 "배민에도 이벤트"): 이츠와 같은 3종, 설정은 배민 따로 (bm_cfg.events·evAcc)
-    events:(Array.isArray(c.events)?c.events:[]).filter(function(e){return e&&_DW_EV_TYPES[e.type];}),evAcc:Math.max(0,Math.min(100,+c.evAcc||0)),evAvg:Math.max(0,+c.evAvg||0),evSets:Array.isArray(c.evSets)?c.evSets:[],hub:ho?hub:''};
+    events:(Array.isArray(c.events)?c.events:[]).filter(function(e){return e&&_DW_EV_TYPES[e.type];}),evAcc:Math.max(0,Math.min(100,+c.evAcc||0)),evAvg:Math.max(0,+c.evAvg||0),evSets:Array.isArray(c.evSets)?c.evSets:[],hub:ho?hub:'',
+    // 배민 한 주 = 수~화 고정. 이벤트 엔진(_dwEvPeriods·_dwRefUnion 등)에 이 값을 넘겨, 비어 있을 때 이츠 설정의 주 시작 요일을 대신 읽지 않게 (2026-12-11 배민·이츠 분리)
+    weekStart:3};
 }
 // 화면 표시용: 거점 버튼에서 고른 거점 설정, '전체'면 공통 + 모든 거점 이벤트를 합쳐 칸을 만듦
 function _bsCView(){
