@@ -139,7 +139,9 @@ test('기사 응원 메시지: 초과수당·이벤트 (2026-12-07)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
   const i = src.indexOf('function _blKstDay('), j = src.indexOf('function _blMineHtml(', i);
   const pre = 'function _bsW(n){return Math.round(n||0).toLocaleString("ko-KR");}function _bmAddDays(ds,n){var p=String(ds).split("-");var d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}';
-  const pay = new Function(pre + src.slice(i, j) + '\nreturn _blPayCheer;')();
+  // 2026-12-11 응원 문구는 기본 꺼짐(_DW_CHEER_OFF) → 꺼져 있으면 빈 목록, 문구 계산은 켜서 확인
+  assert.deepStrictEqual(new Function(pre + src.slice(i, j) + '\nreturn _blPayCheer;')()({ week: '2026-12-02', weekEnd: '2026-12-08', latest: '2026-12-06', settle: { n: 190, acc: 0.9, accMin: 80, mode: 'over', ovMin: 200, ovAmt: 500, evItems: [] } }, { done: 5 }, '2026-12-07'), []);
+  const pay = new Function(pre + src.slice(i, j) + '\n_DW_CHEER_OFF=false;return _blPayCheer;')();
   const wk = { week: '2026-12-02', weekEnd: '2026-12-08', latest: '2026-12-06' };
   // 초과 추가지급 방식: 엑셀 190 + 오늘 5 = 195 → 6건 남음
   let L = pay(JSON.stringify({ ...wk, settle: { n: 190, acc: 0.9, accMin: 80, mode: 'over', ovMin: 200, ovAmt: 500, evItems: [] } }), { done: 5 }, '2026-12-07');
@@ -170,7 +172,7 @@ test('쿠팡이츠 응원: 151건째부터 추가·주 6일+200건 (2026-12-07)'
   const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
   const i = src.indexOf('function _blKstDay('), j = src.indexOf('function _blMineHtml(', i);
   const pre = 'function _bsW(n){return Math.round(n||0).toLocaleString("ko-KR");}function _bmAddDays(ds,n){var p=String(ds).split("-");var d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}';
-  const cp = new Function(pre + src.slice(i, j) + '\nreturn _cpPayCheer;')();
+  const cp = new Function(pre + src.slice(i, j) + '\n_DW_CHEER_OFF=false;return _cpPayCheer;')(); // 응원 문구 켠 상태로 계산 확인 (2026-12-11부터 기본 꺼짐)
   const pay = { overMin: 150, overAmt: 1700, evAcc: 0, events: [{ name: '주 6일 + 200건 달성', type: 'week', days: 6, min: 200, amt: 100000 }] };
   const days = [30, 30, 30, 30, 20].map((d, k) => ({ date: '2026-12-0' + (2 + k), done: d, rej: 0 }));
   let L = cp({ week: '2026-12-02', weekEnd: '2026-12-08', days, total: { done: 140, rej: 2 }, pay }, '2026-12-07');

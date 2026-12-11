@@ -17313,11 +17313,11 @@ function _dwCpeDriverCard(c){
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">취소</div><div style="font-size:20px;font-weight:900;color:#b45309">'+W(c.can)+'</div></div>'
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">수락률</div><div style="font-size:20px;font-weight:900;color:'+_accCol(_acc==='-'?null:parseFloat(_acc),'cpe')+'">'+_acc+'</div></div>'
     +'</div>'
-    +(c.next&&_lw&&(!_lw.weekEnd||_lw.weekEnd>=_td)?'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:8px;background:rgba(37,99,235,.1);color:#1d4ed8">이번 주 '+W(c.next.left)+'건 더 타면 '+(c.mode==='margin'?'그 건부터 건당 '+W(c.next.rate)+'원 추가예요':(c.mode==='flat'?'그 주 전체가 건당 ':'그 뒤 배달은 건당 ')+W(c.next.rate)+'원이에요')+'</div>':'')
+    +(!_DW_CHEER_OFF&&c.next&&_lw&&(!_lw.weekEnd||_lw.weekEnd>=_td)?'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:8px;background:rgba(37,99,235,.1);color:#1d4ed8">이번 주 '+W(c.next.left)+'건 더 타면 '+(c.mode==='margin'?'그 건부터 건당 '+W(c.next.rate)+'원 추가예요':(c.mode==='flat'?'그 주 전체가 건당 ':'그 뒤 배달은 건당 ')+W(c.next.rate)+'원이에요')+'</div>':'')
     +(wk?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">주별 정산 ('+(c.mode==='margin'?'주 '+W(c.overMin+1)+'건째부터 건당 '+W(c.overAmt)+'원 추가':c.mode==='flat'?'도달 단가 전체 적용':'주 단위 누진 단가')+')</div>'+wk:'')
     +((c.evs||[]).length?'<div style="font-size:12px;font-weight:800;margin:10px 0 2px">이벤트</div>'+c.evs.map(function(x){
         return '<div data-w="'+esc(x.week||'')+'" style="padding:6px 0;border-bottom:1px solid var(--border)">'+R(esc(x.name)+(x.week?' <span style="color:var(--text3)">'+esc(x.week.slice(5).replace('-','.'))+'~</span>':''),x.ok?'<b style="color:#059669">+'+W(x.amt)+'원</b>':'<span style="color:var(--text3)">미달</span>')
-          +'<div style="font-size:11px;color:var(--text3)">'+esc(x.ex?'':x.note)+(x.hint?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</div></div>';
+          +'<div style="font-size:11px;color:var(--text3)">'+esc(x.ex?'':x.note)+(x.hint&&!_DW_CHEER_OFF?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</div></div>';
       }).join(''):'')
     +'<div style="margin-top:8px">'+wsum+'<div data-wsum="">'
       +(!c.ds&&(c.ev||c.over)?R(c.mode==='margin'?'기본 지급':'단가 지급',W(c.base)+'원','color:var(--text3)')+(c.over?R('추가지급 ('+W(c.overMin+1)+'건째부터)','+'+W(c.over)+'원','color:#059669'):'')+(c.ev?R('이벤트','+'+W(c.ev)+'원','color:#059669'):''):'')
@@ -18435,7 +18435,7 @@ function _bsDedRows(r,R){
 function _bsStmtHtml(r,doc,forDriver){
   if(_dwIsDriverAcct())forDriver=true; // 기사 계정에서는 관리자 보기 불가
   var R=function(a,b,cls){return '<div class="bs-row'+(cls?' '+cls:'')+'"><span>'+a+'</span><span>'+b+'</span></div>';};
-  var h='<div class="bs-cheer '+r.cheer.tone+'">'+esc(r.cheer.text)+'</div>';
+  var h=(_DW_CHEER_OFF&&forDriver)||!r.cheer?'':'<div class="bs-cheer '+r.cheer.tone+'">'+esc(r.cheer.text)+'</div>';
   h+='<div><h4>정산서'+(doc?' · '+doc.week.slice(5)+' ~ '+doc.weekEnd.slice(5):'')+'</h4>'
     +(r.mems&&!forDriver?'<div class="bs-sub" style="margin-bottom:4px">합친 아이디: '+r.mems.map(function(m){return esc(m.name)+(m.userId?' ('+esc(m.userId)+')':'')+' '+_bsW(m.n)+'건 · '+_bsW(m.fee)+'원';}).join(' + ')+'</div>':'')
     +(r.hubs&&r.hubs.length?R('거점'+(r.hubs.length>1?' (합산)':''),_hubTxt(r.hubs)):'')
@@ -18653,7 +18653,7 @@ function _bsMissionLabel(t){
 function _bsEvRows(r,R,forDriver){
   var it=r.evItems||[];if(!it.length)return '';
   return R('<b>이벤트</b>','<b style="color:#15803d">+'+_bsW(r.ev||0)+'원</b>')
-    +it.map(function(x){return R('<span class="bs-sub">'+esc(x.name)+(x.note&&!x.ex?' · '+esc(x.note):'')+(x.hint?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</span>',x.ok?'<span class="bs-sub" style="color:#15803d">+'+_bsW(x.amt)+'원</span>':'<span class="bs-sub">미달</span>','s');}).join('');
+    +it.map(function(x){return R('<span class="bs-sub">'+esc(x.name)+(x.note&&!x.ex?' · '+esc(x.note):'')+(x.hint&&!(_DW_CHEER_OFF&&forDriver)?' · <b style="color:#1d4ed8">'+esc(x.hint)+'</b>':'')+'</span>',x.ok?'<span class="bs-sub" style="color:#15803d">+'+_bsW(x.amt)+'원</span>':'<span class="bs-sub">미달</span>','s');}).join('');
 }
 function _bsMissionRows(r,R){
   if(!r.mission)return '';
@@ -19212,7 +19212,10 @@ function _blPayCheer(bm,today,day){
 }
 // 공용(배민·이츠): 이번 주 건수 N으로 초과수당·구간·이벤트 문구 (최대 3줄)
 // o={N,add(오늘 포함 여부),mode:'over'|'tier',ovMin,ovAmt,tiers,ap(수락률 %),accMin,gate(초과수당에 수락률 조건),evs:[{name,type,from,min,days,wd,unit,ok,amt,hint}],evAcc,wdAdd}
+// 기사 앱 응원 문구 끄기 (사용자 2026-12-11 "일단 응원문구 내용은 넣지마", 배민·이츠 모두). 다시 켜려면 false. 계산은 그대로
+var _DW_CHEER_OFF=true;
 function _payCheerLines(o){
+  if(_DW_CHEER_OFF)return [];
   var W=_bsW,out=[],N=o.N,ap=o.ap,base='이번 주 '+W(N)+'건'+(o.add?'(오늘 포함)':'');
   var off=o.gate&&ap!=null&&ap<(+o.accMin||0);
   if(o.mode==='over'&&+o.ovAmt>0){var oa=W(o.ovAmt),st=W((+o.ovMin||0)+1),k=N-(+o.ovMin||0);
@@ -19288,7 +19291,7 @@ function _blMineHtml(mine){
       +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'+ring
       +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+stat('완료',cu(r.done,0,u('건')))+stat('거절',cu(r.rej,0,u('건')),r.rej?'color:#ff6b6b':'')+stat('취소',cu(r.can,0,u('건')))+'</div></div>'
       +(function(){var B={top:'rgba(61,220,151,.14);color:#86efac',go:'rgba(201,168,76,.16);color:#e9cf8c',warn:'rgba(255,107,107,.15);color:#fca5a5'},st=window._blDrvStats,
-        L=[_blCheer(r)].concat(_blPayCheer(st&&st.bmDays,r));
+        L=_DW_CHEER_OFF?[]:[_blCheer(r)].concat(_blPayCheer(st&&st.bmDays,r));
         return '<div style="display:grid;gap:6px">'+L.map(function(c,i){return '<div style="border-radius:12px;padding:10px 12px;font-size:'+(i?13:14)+'px;font-weight:700;line-height:1.5;background:'+B[c.tone]+'">'+esc(c.text)+'</div>';}).join('')+'</div>';})()
       +'<div style="font-size:12px;color:rgba(255,255,255,.5)">배달의민족 · 수락률 = 완료 ÷ (완료 + 거절) · 30분마다 자동 수집</div></div>';}).join('');
 }
@@ -19869,7 +19872,7 @@ function _clPvRiderCard(r,pd){
 }
 function _clPvMineHtml(r,pd){
   var rej=+r.rej||0,can=+r.can||0,hs=r.hs||[],pk=r.pk||{},best=_CLPV_ORD.concat(Object.keys(pk)).filter(function(l){return pk[l];}).sort(function(a,b){return pk[b]-pk[a];})[0];
-  var dn=_clPvDone(r.done,r.cpd),msg='어제 '+_clF(dn)+'건 수고 많으셨어요!'+(best?' 가장 많이 탄 시간대는 '+best+'('+_clF(pk[best])+'건)예요.':'');
+  var dn=_clPvDone(r.done,r.cpd),msg=_DW_CHEER_OFF?'':'어제 '+_clF(dn)+'건 수고 많으셨어요!'+(best?' 가장 많이 탄 시간대는 '+best+'('+_clF(pk[best])+'건)예요.':'');
   return _clPvCard({title:(r.n?esc(r.n)+' 님':'내 현황'),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+' 내 현황'+_clPvOrdTxt(r.done,r.cpd),acc:_clPvAcc(+dn||0,rej),done:dn,pk:pk,at:pd.at,msg:msg,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
     perfNote:1,stats:[['실적',dn,'건'],['총 건수',_clPvTot(r.done,r.cpd,pd.src==='paste'),'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['총 거리',r.km,'km']]});
 }
@@ -19915,10 +19918,10 @@ function _bsDriverCard(b){
   var R=function(a,v,st){return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;'+(st||'')+'"><span>'+a+'</span><span style="font-variant-numeric:tabular-nums">'+v+'</span></div>';};
   var pct=s.acc==null?'-':(Math.round(s.acc*1000)/10).toFixed(1)+'%';
   var prog='';
-  if(s.next){var base=s.tierMin||0,span=Math.max(1,s.next.min-base),p=Math.max(0,Math.min(100,Math.round((s.n-base)/span*100)));prog='<div style="height:10px;background:var(--bg3);border-radius:6px;overflow:hidden;margin:6px 0 2px"><div style="height:100%;width:'+p+'%;background:#c9a84c"></div></div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3)"><span>'+_bsW(s.n)+'건</span><span>'+_bsW(s.next.min)+'건 → 단가 '+_bsW(s.next.rate)+'원</span></div>';}
+  if(s.next&&!_DW_CHEER_OFF){var base=s.tierMin||0,span=Math.max(1,s.next.min-base),p=Math.max(0,Math.min(100,Math.round((s.n-base)/span*100)));prog='<div style="height:10px;background:var(--bg3);border-radius:6px;overflow:hidden;margin:6px 0 2px"><div style="height:100%;width:'+p+'%;background:#c9a84c"></div></div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3)"><span>'+_bsW(s.n)+'건</span><span>'+_bsW(s.next.min)+'건 → 단가 '+_bsW(s.next.rate)+'원</span></div>';}
   return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px;font-variant-numeric:tabular-nums">'
     +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px"><span style="font-size:14px;font-weight:800"><span style="display:inline-block;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:800;background:#08101f;color:#e9cf8c;margin-right:6px;vertical-align:middle">배민</span>이번 주 내 정산</span><span style="font-size:11px;color:var(--text3)">'+b.week.slice(5).replace('-','.')+'(수) ~ '+b.weekEnd.slice(5).replace('-','.')+'(화)</span></div>'
-    +'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:12px;'+tone+'">'+esc((s.cheer||{}).text||'')+'</div>'
+    +(_DW_CHEER_OFF?'':'<div style="border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;line-height:1.5;margin-bottom:12px;'+tone+'">'+esc((s.cheer||{}).text||'')+'</div>')
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:6px">'
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">이번 주 건수</div><div style="font-size:20px;font-weight:900">'+_bsW(s.n)+'</div></div>'
       +'<div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center"><div style="font-size:11px;color:var(--text3)">수락률</div><div style="font-size:20px;font-weight:900;color:'+(s.acc==null?'var(--text1)':_accCol(s.acc*100,'bm'))+'">'+pct+'</div></div>'
