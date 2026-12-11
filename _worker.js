@@ -7763,7 +7763,9 @@ service cloud.firestore {
           const fsBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
           const docId = `${_dsDid}_${_dsUid}_${_dsPeriod}`;
           const res = await fetch(`${fsBase}/dw_driver_stats/${docId}`,{headers:{'Authorization':`Bearer ${tok}`}});
-          if (!res.ok) return new Response(JSON.stringify({ok:true,data:null}),{headers:_dsH});
+          // 문서가 없을 때(404)만 '자료 없음'. 그 밖의 읽기 실패는 ok:false — 화면이 빈 값으로 알고 다시 저장해 메모·읽음 표시를 지우지 않게 (2026-12-11)
+          if (res.status === 404) return new Response(JSON.stringify({ok:true,data:null}),{headers:_dsH});
+          if (!res.ok) return new Response(JSON.stringify({ok:false,error:'read '+res.status}),{status:502,headers:_dsH});
           const doc = await res.json();
           if (!doc.fields) return new Response(JSON.stringify({ok:true,data:null}),{headers:_dsH});
           const f = doc.fields;
