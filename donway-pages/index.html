@@ -14515,6 +14515,13 @@ function _cpRpAdj(cfg,d){
   var se=d.se!=null?Math.round(+d.se||0):((+d.amount||0)>0?Math.round((+d.amount||0)/(cfg.vatIncl===false?1:1.1)):null);
   if(se!=null){var nf=_cpSeFee(cfg);if(d.se==null)d.seEst=1;d.se1=se;d.rp0=d.rp;d.seFee=cfg.marginType==='won'?Math.round((+d.orders||0)*nf):Math.round(se*nf/100);d.rp=se-d.seFee;return d;}
   if(d.rp!=null){d.rp0=d.rp;d.fee=_cpFeeOf(cfg,d.amount,d.orders);d.rp=d.rp+d.fee;}return d;}
+// 이츠 설정 저장 직전에 회사 문서를 새로 읽어 그 위에 고침. 읽기 실패면 저장 중단 (2026-12-11)
+//  예전: 화면에 들고 있던 설정(못 불러왔으면 기본값) 전체로 dwEatsCfg를 통째로 바꿔 이벤트·친구 초대 등록이 지워질 수 있었음
+function _dwEatsCfgSync(did){
+  return _db.collection('companies').doc(did).get().then(function(d){
+    var x=(d&&d.exists&&d.data())||{};if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=x.dwEatsCfg||{};}
+  },function(){throw new Error('쿠팡이츠 설정을 불러오지 못해 저장을 멈췄어요. 새로고침 후 다시 해 주세요');});
+}
 function _dwEatsCfg(){
   var c=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG&&_COMPANY_CFG.dwEatsCfg)||{};
   var d=_DW_EATS_DEFAULT, o={};
@@ -15110,11 +15117,14 @@ window._dwEatsInlineSave=function(){
   var mg=_dwMarginRead(document.getElementById('dw-in-mt'),document.getElementById('dw-in-mv'),document.getElementById('dw-in-om'),document.getElementById('dw-in-oa'));
   if(mg.err){toast(mg.err);return;}
   var po=_dwPerOut('dw');if(po.err){toast(po.err);return;}
-  var nc=Object.assign({},_dwEatsCfg(),{marginType:mg.marginType,marginVal:mg.marginVal,overMin:mg.overMin,overAmt:mg.overAmt,events:po.events,
+  var did=_CU.dealerId||_CU.uid||'',nc;
+  _dwEatsCfgSync(did).then(function(){
+  nc=Object.assign({},_dwEatsCfg(),{marginType:mg.marginType,marginVal:mg.marginVal,overMin:mg.overMin,overAmt:mg.overAmt,events:po.events,
     evAcc:po.evAcc,evAvg:po.evAvg,overGate:po.overGate,evSets:po.evSets,dedV:2});
-  var nfe=document.getElementById('dw-in-nf');if(nfe)nc.noFeeFrom=nfe.value||'';var pfe=document.getElementById('dw-in-pf');if(pfe)nc.perfFrom=pfe.value||''; // 실적 건수 판정 시작일 (2026-12-11)var nfp=document.getElementById('dw-in-nfp');if(nfp)nc.nfPct=Math.max(0,+nfp.value||0);
-  var did=_CU.dealerId||_CU.uid||'';
-  _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});}).then(function(){
+  var nfe=document.getElementById('dw-in-nf');if(nfe)nc.noFeeFrom=nfe.value||'';var pfe=document.getElementById('dw-in-pf');if(pfe)nc.perfFrom=pfe.value||''; // 실적 건수 판정 시작일 (2026-12-11)
+  var nfp=document.getElementById('dw-in-nfp');if(nfp)nc.nfPct=Math.max(0,+nfp.value||0); // '그 날부터 마진 %' — 2026-12-11 앞줄 주석에 묻혀 저장이 안 되던 것 되살림
+  return _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});});
+  }).then(function(){
     if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
     toast('마진·이벤트를 저장했어요');_dwDeliveryLoad(did,window._dwSettleYm);
   }).catch(function(e){toast('저장 실패: '+e.message);});
@@ -15207,8 +15217,11 @@ function _dwRefSaveEvs(k,fn,msg){
   if(k==='bs'){var pb=putAll(_bsC()),HB=(window._bsCfg||{}).hubs;
     if(HB){var nh={};Object.keys(HB).forEach(function(h){nh[h]=HB[h]&&(HB[h].events||HB[h].evSets)?Object.assign({},HB[h],putAll(_bsC(h))):HB[h];});pb.hubs=nh;} // 거점별 이벤트에도 같은 초대 등록
     return _bsSaveCfgObj(pb).then(function(){toast(msg);_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});}
-  var nc=Object.assign({},_dwEatsCfg(),{dedV:2});nc=Object.assign(nc,putAll(nc));var did=_CU.dealerId||_CU.uid||'';
-  return _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});}).then(function(){
+  var did=_CU.dealerId||_CU.uid||'',nc;
+  return _dwEatsCfgSync(did).then(function(){
+    nc=Object.assign({},_dwEatsCfg(),{dedV:2});nc=Object.assign(nc,putAll(nc));
+    return _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});});
+  }).then(function(){
     if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
     toast(msg);_dwDeliveryLoad(did,window._dwSettleYm);
   }).catch(function(e){toast('저장 실패: '+e.message);});
@@ -15244,8 +15257,11 @@ window._dwEvRefSave=function(k){
     (shown[e.id]||[]).forEach(function(n){delete r[n];}); // 화면에 있는 기사만 덮어씀 (비우면 지움)
     Object.keys(map[e.id]).forEach(function(n){r[n]=map[e.id][n];});return Object.assign({},e,{refs:r});});};
   if(k==='bs'){_bsSaveCfgObj({events:put(_bsC().events)}).then(function(){toast('친구 초대일을 저장했어요');_bsRender();_bsPublish();}).catch(function(e){toast('저장 실패: '+e.message);});return;}
-  var nc=Object.assign({},_dwEatsCfg(),{events:put(_dwEatsCfg().events),dedV:2}),did=_CU.dealerId||_CU.uid||'';
-  _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});}).then(function(){
+  var did=_CU.dealerId||_CU.uid||'',nc;
+  _dwEatsCfgSync(did).then(function(){
+    nc=Object.assign({},_dwEatsCfg(),{events:put(_dwEatsCfg().events),dedV:2});
+    return _db.collection('companies').doc(did).update({dwEatsCfg:nc}).catch(function(){return _db.collection('companies').doc(did).set({dwEatsCfg:nc},{merge:true});});
+  }).then(function(){
     if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=nc;}
     toast('친구 초대일을 저장했어요');_dwDeliveryLoad(did,window._dwSettleYm);
   }).catch(function(e){toast('저장 실패: '+e.message);});
@@ -15412,7 +15428,7 @@ window._cpDayNotify=function(name,kind,ds){
     if(!st.daily.length){toast(lb+' 정산 내역이 없어 보낼 수 없어요');return null;}
     var sent=(window._dwCpeSent||{}).at||'';if(!sent)st.dailyOnly=true;
     st=Object.assign({},st,{sentAt:sent||new Date().toISOString(),updatedAt:new Date().toISOString()});
-    return _dwStatsGet(t.au,did).then(function(res){var cur=(res&&res.data)||{};
+    return _dwStatsGet(t.au,did).then(function(res){var cur=_dwStatsCur(res);
       return _dwStatsPost({cpeOnly:true,dealerId:did,driverUid:t.au,driverName:cur.driverName||t.name,period:_dwPeriodStr(),cpeStmt:JSON.stringify(st),cpeReadAt:''});
     }).then(function(x){if(!x||!x.ok)throw new Error('정산서 저장 실패');return _auth.currentUser.getIdToken();}).then(function(tok){
       return fetch('/api/bm-notify',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
@@ -16035,7 +16051,7 @@ window._dwCpePublish=function(send){
     if(!send&&(window._dwCpeSent||{}).h===hash){_dwCpeLoadReads(T.list);return null;}
     return Promise.all(T.list.map(function(t){
       return _dwStatsGet(t.au,did).then(function(res){
-        var cur=(res&&res.data)||{},old=null;try{old=cur.cpeStmt?JSON.parse(cur.cpeStmt):null;}catch(e){old=null;}
+        var cur=_dwStatsCur(res),old=null;try{old=cur.cpeStmt?JSON.parse(cur.cpeStmt):null;}catch(e){old=null;}
         if(!send&&old&&old.ym&&old.ym>ym)return; // 더 최근 달 정산서를 이미 받은 기사는 덮어쓰지 않음
         var st=Object.assign({},t.stmt,{sentAt:at,updatedAt:new Date().toISOString()});
         var rd=send?'':(old&&old.sentAt===at?(cur.cpeReadAt||''):'');
@@ -17719,6 +17735,8 @@ function _bmDaysJson(doc,sum){
 function _dwStatsGet(uid,did){
   return _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/delivery-driver-stats?uid='+encodeURIComponent(uid)+'&dealerId='+encodeURIComponent(did)+'&period='+encodeURIComponent(_dwPeriodStr()),{headers:{'Authorization':'Bearer '+tok}});}).then(function(r){return r.json();});
 }
+// 기사 앱 자료 읽기 결과 → 지금 값. 읽기 실패(ok:false)면 멈춤: 빈 값으로 알고 다시 저장하면 메모·읽음 표시·선정산 줄이 지워짐 (2026-12-11)
+function _dwStatsCur(res){if(!res||res.ok===false)throw new Error('기사 앱 자료를 읽지 못했어요'+(res&&res.error?' ('+res.error+')':''));return res.data||{};}
 function _dwStatsPost(body){
   return _auth.currentUser.getIdToken().then(function(tok){
     return fetch('/api/delivery-driver-stats',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify(body)});
@@ -17784,7 +17802,7 @@ window._bmUpload=function(files){
       var drv=_bmMatchDriver(latest.riders[k]);
       if(!drv){miss.push(latest.riders[k].name);return Promise.resolve();}
       return _dwStatsGet(drv.uid,did).then(function(res){
-        var cur=(res&&res.data)||{};
+        var cur=_dwStatsCur(res);
         var sum=_bmRiderSummary(latest,k,null,cur.peakTargets);
         var sla=cur.sla||{acceptRate:0,weeklyDone:0,weeklyTotal:28};
         var anyTg=_DA_SLOTS.some(function(s){return (+((cur.peakTargets||{})[s.key])||0)>0;});
@@ -17799,7 +17817,7 @@ window._bmUpload=function(files){
           settlements:cur.settlements||[],totalPayout:cur.totalPayout||0,memo:cur.memo||'',
           bmDays:_bmDaysJson(latest,sum)};
         return _dwStatsPost(body).then(function(r){if(r&&r.ok)done++;});
-      });
+      }).catch(function(){miss.push(latest.riders[k].name+' (기사 앱 자료 읽기 실패, 다시 올려 주세요)');});
     });
     return Promise.all(jobs).then(function(){
       say('<b>'+tot.rows.toLocaleString()+'건</b> 등록'+(tot.dup?' · 중복 '+tot.dup+'건 제외':'')
@@ -18103,7 +18121,7 @@ function pageBaeminSettle(){
     _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){var seen={};snap.forEach(function(doc){var d=doc.data(),u=d.userId||d.uid||doc.id;if(seen[u])return;seen[u]=1;window._bsDrivers.push({uid:u,au:d.uid||u,name:d.name||d.driverName||'',bmId:d.bmUserId||d.baeminId||'',platform:d.platform||d.deliveryPlatform||'',bank:[d.bankName||'',d.accountNumber||d.bankAccount||'',d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' '),sm:_bsSsnMask(d.ssn),ph4:String(d.phone||'').replace(/[^0-9]/g,'').slice(-4),camp:d.camp||'',docId:doc.id});});}).catch(function(){}),
     _dhLoad(did),
     _dpLoad(did),
-    _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){}),
+    _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;window._bsCfgErr=0;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){window._bsCfgErr=1;}),
     _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_week').get().then(function(snap){window._bmDocs={};snap.forEach(function(d){var x=d.data();if(x.week)window._bmDocs[x.week]=x;});})
   ]).then(function(){
     var ws=Object.keys(window._bmDocs||{}).sort();
@@ -18556,6 +18574,8 @@ function _bsSettingsHtml(){
 }
 function _bsCfgRef(){return _db.collection('delivery_sessions').doc(window._bsDid+'_bmcfg');}
 function _bsSaveCfgObj(patch){
+  // 설정을 못 불러온 채로 저장하면 기본값으로 문서 전체를 덮어써 이벤트·거점 단가·기사 연결이 사라짐 → 멈춤 (2026-12-11)
+  if(window._bsCfgErr)return Promise.reject(new Error('배민 설정을 불러오지 못해 저장을 멈췄어요. 새로고침 후 다시 해 주세요'));
   var cur=window._bsCfg||{},c=_bsC();
   var nd=Object.assign({dealerId:window._bsDid,type:'bm_cfg',tiers:c.tiers,acc:c.acc,wh:c.wh,emp:c.emp,ind:c.ind,bkT:c.bkT,bkV:c.bkV,dfT:c.dfT,dfV:c.dfV,map:c.map,plat:c.plat},cur,patch,{dealerId:window._bsDid,type:'bm_cfg',updatedAt:new Date().toISOString()});
   window._bsCfg=nd;return _bsCfgRef().set(nd);
@@ -18696,11 +18716,11 @@ window._bsPublish=function(verbose,send){
   return Promise.all(Object.keys(O.own).map(function(au){
     var r=O.row[au];
     if(!r){
-      if(!cleared[au]){cleared[au]=1;return _dwStatsGet(au,did).then(function(res){var cur=res&&res.data;if(!cur||!cur.bmDays)return;return _dwStatsPost(Object.assign({},cur,{dealerId:did,driverUid:au,bmDays:'',bmReadAt:''}));}).catch(function(){});}
+      if(!cleared[au]){cleared[au]=1;return _dwStatsGet(au,did).then(function(res){var cur=_dwStatsCur(res);if(!cur.bmDays)return;return _dwStatsPost(Object.assign({},cur,{dealerId:did,driverUid:au,bmDays:'',bmReadAt:''}));}).catch(function(){});}
       return Promise.resolve();
     }
     return _dwStatsGet(au,did).then(function(res){
-      var cur=(res&&res.data)||{};
+      var cur=_dwStatsCur(res);
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
       bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,na:!!r.na,noG:!!r.noG,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
@@ -20175,7 +20195,7 @@ function pageDeliveryDrivers(){
   var did=_CU.dealerId||_CU.uid||'';window._bsDid=did;
   window._ddEditing=null; // 기사 상세를 열어 둔 채 메뉴·뒤로가기로 다시 들어오면 목록이 안 그려지고 '불러오는 중'에 멈추던 문제 (2026-12-07)
   c.innerHTML=_bsStyle()+'<div class="bs" id="dd-root"><div class="bs-empty">불러오는 중…</div></div>';
-  _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){}).then(function(){
+  _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bm_cfg').get().then(function(qs){window._bsCfg=null;window._bsCfgErr=0;qs.forEach(function(x){window._bsCfg=x.data();});}).catch(function(){window._bsCfgErr=1;}).then(function(){
     return _db.collection('companies').doc(did).get().then(function(cs){window._ddHubs=((cs.exists&&cs.data().dlvHubs)||[]).filter(Boolean);}).catch(function(){window._ddHubs=window._ddHubs||[];});
   }).then(function(){
     if(window._ddUnsub)window._ddUnsub();
