@@ -19836,6 +19836,7 @@ function _clPvCard(o){
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);'+(bars?'border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0':'padding-top:12px')+'">'+ring
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px;flex:1;min-width:0">'+o.stats.map(function(x){return stat(x[0],x[1]==null?'-':cu(x[1],x[2]),x[3]);}).join('')+'</div></div>'
     +bars+(o.msg?'<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:rgba(61,220,151,.14);color:#86efac">'+esc(o.msg)+'</div>':'')
+    +(o.perfNote?'<div style="font-size:12px;line-height:1.5;color:rgba(255,255,255,.72)">'+_CLPV_PERF_NOTE+(o.paste?' · 총 건수·묶음배달은 정산 엑셀이 올라오면 보여요':'')+'</div>':'')
     +'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · '+(o.paste?'라이더 현황'+(o.upd?' '+o.upd:'')+' 기준':'하루치 정산 파일 기준')+'이라 실시간 숫자가 아니에요'+(o.rejNote&&!o.paste?' · 거절·취소는 대리점 입력':'')+(o.at?' · 올린 시각 '+_blHm(o.at):'')+'</div></div>';
 }
 // 거점 카드 (only: 이 거점들만, 기사 앱은 본인 거점)
@@ -19851,23 +19852,26 @@ function _clPvHubsHtml(pd,only,adm){
 }
 // 전날 현황 큰 숫자: 쿠팡 실적 건수(cpd)가 있으면 그것, 없으면 엑셀 주문 수. 주문 수는 작게 (2026-12-11)
 function _clPvDone(n,cpd){return cpd!=null&&cpd!==''&&isFinite(+cpd)?Math.round(+cpd*10)/10:n;}
-function _clPvOrdTxt(n,cpd){return cpd!=null&&cpd!==''&&isFinite(+cpd)&&Math.round(+cpd*10)/10!==+n?' · 정산 주문 '+_clF(+n||0)+'건':'';}
+// 총 건수(실제 배달한 주문 수 = 정산 엑셀): 붙여넣기만 있는 날은 아직 없음(null) (사용자 2026-12-11 "총건수랑 묶음배달건수는 보이게, 신뢰를 잃지 않게")
+function _clPvTot(n,cpd,paste){return paste?null:n;}
+var _CLPV_PERF_NOTE='실적 = 쿠팡이 인정하는 건수(묶음배달은 나눠서 셈, 프로모션 기준) · 총 건수 = 실제 배달한 주문 수';
+function _clPvOrdTxt(n,cpd){return '';} // 총 건수는 칸으로 보여 줌 (2026-12-11)
 function _clPvHubCard(x,pd,sub){
   var rej=+x.rej||0,can=+x.can||0,dn=_clPvDone(x.n,x.cpd); // 큰 숫자 = 쿠팡 실적 건수 (사용자 2026-12-11 "쿠팡에서 인정하는 건수로", 12/10 '엑셀 주문 수' 결정 대체)
   return _clPvCard({title:esc(x.h),sub:_clPvDate(pd.date)+' '+(sub||'하루 현황')+_clPvOrdTxt(x.n,x.cpd),badge:'기사 '+x.riders+'명',acc:_clPvAcc(+dn||0,rej),done:dn,pk:x.pk,at:pd.at,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
-      stats:[['완료',dn,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['기사',x.riders,'명'],['1인 평균',Math.round(dn/Math.max(1,x.riders)*10)/10,'건'],['묶음배달',pd.src==='paste'?null:(x.multi||0),'건']]});
+      perfNote:1,stats:[['실적',dn,'건'],['총 건수',_clPvTot(x.n,x.cpd,pd.src==='paste'),'건'],['묶음배달',pd.src==='paste'?null:(x.multi||0),'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['기사',x.riders,'명']]});
 }
 // 대리점 기사별 그래프 카드 (사용자 2026-12-10 "기사별로 보는 것도 그래프로")
 function _clPvRiderCard(r,pd){
   var rej=+r.rej||0,can=+r.can||0,hs=r.hs||[],dn=_clPvDone(r.done,r.cpd);
   return _clPvCard({title:esc(r.n),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+_clPvOrdTxt(r.done,r.cpd),acc:_clPvAcc(+dn||0,rej),done:dn,pk:r.pk||{},at:pd.at,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
-    stats:[['완료',dn,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['평균 소요',r.min,'분'],['총 거리',r.km,'km']]});
+    perfNote:1,stats:[['실적',dn,'건'],['총 건수',_clPvTot(r.done,r.cpd,pd.src==='paste'),'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['총 거리',r.km,'km']]});
 }
 function _clPvMineHtml(r,pd){
   var rej=+r.rej||0,can=+r.can||0,hs=r.hs||[],pk=r.pk||{},best=_CLPV_ORD.concat(Object.keys(pk)).filter(function(l){return pk[l];}).sort(function(a,b){return pk[b]-pk[a];})[0];
   var dn=_clPvDone(r.done,r.cpd),msg='어제 '+_clF(dn)+'건 수고 많으셨어요!'+(best?' 가장 많이 탄 시간대는 '+best+'('+_clF(pk[best])+'건)예요.':'');
   return _clPvCard({title:(r.n?esc(r.n)+' 님':'내 현황'),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+' 내 현황'+_clPvOrdTxt(r.done,r.cpd),acc:_clPvAcc(+dn||0,rej),done:dn,pk:pk,at:pd.at,msg:msg,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
-    stats:[['완료',dn,'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['평균 소요',r.min,'분'],['총 거리',r.km,'km']]});
+    perfNote:1,stats:[['실적',dn,'건'],['총 건수',_clPvTot(r.done,r.cpd,pd.src==='paste'),'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['총 거리',r.km,'km']]});
 }
 // 날짜 고르기: pdHist(날짜별) + prevDay. 고른 날짜(window._clPvD)가 없으면 가장 최근 날
 function _clPvHist(d){var h={};try{h=JSON.parse((d&&d.pdHist)||'{}')||{};}catch(e){}var c=null;try{c=JSON.parse((d&&d.prevDay)||'null');}catch(e){}if(c&&c.date&&!h[c.date])h[c.date]=c;return h;}
@@ -20052,16 +20056,16 @@ function _cpDrvHistHtml(){
   var sep='<div style="border-top:1px solid var(--border);margin-top:10px"></div>',md=function(D){return (+D.slice(5,7))+'.'+(+D.slice(8,10))+'('+_bmDow(D)+')';};
   var h='<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:15px;font-weight:900">쿠팡이츠 배달정보</span><span style="font-size:11px;color:var(--text3)">'+md(ws)+' ~ '+md(we)+' · '+W.length+'일</span></div>';
   S.done=Math.round(S.done*10)/10;
-  h+=head('배달완료','총 '+_clF(S.done)+'건')+(S.hasCpd&&S.ord!==S.done?sub('정산 주문 수',_clF(S.ord)+'건'):'')+(S.hasMulti?sub('묶음배달',_clF(S.multi)+'건'):'')+(S.km?sub('총 거리',_clF(S.km,1)+'km'):'');
+  h+=head('실적 (쿠팡 인정)',_clF(S.done)+'건')+(S.hasCpd?sub('총 건수 (실제 배달 주문)',_clF(S.ord)+'건'):'')+(S.hasMulti?sub('묶음배달',_clF(S.multi)+'건'):'')+(S.km?sub('총 거리',_clF(S.km,1)+'km'):'');
   var pks=_CLPV_ORD.concat(Object.keys(S.pk).filter(function(k){return _CLPV_ORD.indexOf(k)<0;})).filter(function(k){return S.pk[k];});
   if(pks.length){h+=sep+head('시간대별','');pks.forEach(function(k){h+=sub(esc(k),_clF(S.pk[k])+'건');});}
   h+=sep+head('수락률',A==null?'-':A+'%',A==null?'':_accCol(A,'cpe'))+sub('거절',_clF(S.rej)+'건')+sub('취소',_clF(S.can)+'건');
   // 날짜별 (최근 날 먼저, 7일씩)
   var per=7,np=Math.ceil(H.length/per),pg=Math.min(window._cpDhP||0,np-1),th='padding:6px 4px;font-size:11px;color:var(--text3);font-weight:600;text-align:right',td='padding:7px 4px;font-size:13px;text-align:right;border-top:1px solid var(--border);font-variant-numeric:tabular-nums';
   var rows=H.slice(pg*per,pg*per+per).map(function(x){var r=x.r,dn=_clPvDone(+r.done||0,r.cpd),a=acc(+dn||0,+r.rej||0);return '<tr><td style="'+td+';text-align:left">'+md(x.date)+'</td><td style="'+td+';font-weight:800">'+_clF(dn)+'</td><td style="'+td+((+r.rej)?';color:#dc2626':'')+'">'+_clF(+r.rej||0)+'</td><td style="'+td+'">'+_clF(+r.can||0)+'</td><td style="'+td+'">'+(a==null?'-':a+'%')+'</td></tr>';}).join('');
-  h+=sep+'<table style="width:100%;border-collapse:collapse;margin-top:8px"><thead><tr><th style="'+th+';text-align:left">날짜</th><th style="'+th+'">완료</th><th style="'+th+'">거절</th><th style="'+th+'">취소</th><th style="'+th+'">수락률</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  h+=sep+'<table style="width:100%;border-collapse:collapse;margin-top:8px"><thead><tr><th style="'+th+';text-align:left">날짜</th><th style="'+th+'">실적</th><th style="'+th+'">거절</th><th style="'+th+'">취소</th><th style="'+th+'">수락률</th></tr></thead><tbody>'+rows+'</tbody></table>';
   if(np>1)h+='<div style="display:flex;gap:6px;justify-content:center;margin-top:8px">'+Array.apply(null,{length:np}).map(function(_,i){return '<button type="button" onclick="_cpDhPg('+i+')" style="min-width:44px;min-height:44px;border-radius:999px;border:1px solid '+(i===pg?'#08101f':'var(--border)')+';background:'+(i===pg?'#08101f':'var(--bg)')+';color:'+(i===pg?'#fff':'var(--text)')+';font-weight:700;font-family:inherit;cursor:pointer">'+(i+1)+'</button>';}).join('')+'</div>';
-  h+='<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">실시간 현황의 \'내 현황\'(전날 기준)이 날마다 쌓인 거예요. 완료는 쿠팡 실적 건수(묶음배달을 나눠 셈, 프로모션 기준), 거절·취소도 쿠팡 라이더 현황 기준이에요.</div>';
+  h+='<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">실시간 현황의 \'내 현황\'(전날 기준)이 날마다 쌓인 거예요. '+_CLPV_PERF_NOTE+'. 거절·취소도 쿠팡 라이더 현황 기준이에요.</div>';
   return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px">'+h+'</div>';
 }
 function _cpDriverDeliveryInfo(raw){
