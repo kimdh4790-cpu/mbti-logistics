@@ -19730,7 +19730,7 @@ function _clDrvFetch(did){
   if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._clDrvAt&&now-window._clDrvAt<60000)return;window._clDrvAt=now;
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/cp-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
-      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null,mh:Array.isArray(res.myHist)?res.myHist:[]};
+      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null,mh:Array.isArray(res.myHist)?res.myHist:[],hd:+res.hd||0};
       var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
       else if(document.getElementById('dw-driver-dash')&&typeof window._dwRenderTab==='function'&&window._dwLastS&&_dwDrvPlat(window._dwLastS)!==window._dwPLshown)window._dwRenderTab(window._dwDashTab); // 배민으로 잘못 그려진 화면을 이츠로
@@ -20065,6 +20065,12 @@ function _cpDrvHistHtml(){
   // 날짜별 기록이 아직 없어도 '내 현황'(전날)에 본인 줄이 있으면 그날은 넣음 (2026-12-10 '배달정보도 지금 나와야')
   var uid=(window._CU&&_CU.uid)||'',pm=D0.pd&&D0.pd.date&&(D0.pd.riders||[]).filter(function(r){return r&&(!uid||!r.u||r.u===uid);})[0];
   if(pm&&!H.some(function(x){return x.date===D0.pd.date;}))H=H.concat([{date:D0.pd.date,src:D0.pd.src||'',r:pm}]);
+  // 이 폰에도 날짜별로 모아 둠 — 서버 날짜별 기록이 빠져도 본 날은 계속 쌓이게 (2026-12-11 '데이타 쌓이는 거 맞어?')
+  if(uid){var LK='dwCpH_'+uid,L={};try{L=JSON.parse(localStorage.getItem(LK)||'{}')||{};}catch(e){L={};}
+    H.forEach(function(x){L[x.date]={date:x.date,src:x.src||'',r:x.r};});
+    Object.keys(L).sort().reverse().slice(62).forEach(function(k){delete L[k];});
+    try{localStorage.setItem(LK,JSON.stringify(L));}catch(e){}
+    H=Object.keys(L).map(function(k){return L[k];}).filter(function(x){return x&&x.date&&x.r;});}
   if(!H.length)return '';
   H=H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
   // 이번 주(수~화): 가장 최근 날이 든 주
@@ -20088,7 +20094,7 @@ function _cpDrvHistHtml(){
   var rows=H.slice(pg*per,pg*per+per).map(function(x){var r=x.r,dn=_clPvDone(+r.done||0,r.cpd),a=acc(+dn||0,+r.rej||0);return '<tr><td style="'+td+';text-align:left">'+md(x.date)+'</td><td style="'+td+';font-weight:800">'+_clF(dn)+'</td><td style="'+td+((+r.rej)?';color:#dc2626':'')+'">'+_clF(+r.rej||0)+'</td><td style="'+td+'">'+_clF(+r.can||0)+'</td><td style="'+td+'">'+(a==null?'-':a+'%')+'</td></tr>';}).join('');
   h+=sep+'<table style="width:100%;border-collapse:collapse;margin-top:8px"><thead><tr><th style="'+th+';text-align:left">날짜</th><th style="'+th+'">실적</th><th style="'+th+'">거절</th><th style="'+th+'">취소</th><th style="'+th+'">수락률</th></tr></thead><tbody>'+rows+'</tbody></table>';
   if(np>1)h+='<div style="display:flex;gap:6px;justify-content:center;margin-top:8px">'+Array.apply(null,{length:np}).map(function(_,i){return '<button type="button" onclick="_cpDhPg('+i+')" style="min-width:44px;min-height:44px;border-radius:999px;border:1px solid '+(i===pg?'#08101f':'var(--border)')+';background:'+(i===pg?'#08101f':'var(--bg)')+';color:'+(i===pg?'#fff':'var(--text)')+';font-weight:700;font-family:inherit;cursor:pointer">'+(i+1)+'</button>';}).join('')+'</div>';
-  h+='<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">실시간 현황의 \'내 현황\'(전날 기준)이 날마다 쌓인 거예요. '+_CLPV_PERF_NOTE+'. 거절·취소도 쿠팡 라이더 현황 기준이에요.</div>';
+  h+='<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">실시간 현황의 \'내 현황\'(전날 기준)이 날마다 쌓인 거예요. '+_CLPV_PERF_NOTE+'. 거절·취소도 쿠팡 라이더 현황 기준이에요.'+(D0.hd?' (대리점 저장 '+D0.hd+'일)':'')+'</div>';
   return '<div style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px">'+h+'</div>';
 }
 function _cpDriverDeliveryInfo(raw){

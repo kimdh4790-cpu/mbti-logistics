@@ -7729,11 +7729,12 @@ service cloud.firestore {
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
         let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
         // 날짜별 본인 기록 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는 거") — 기사에게만, 본인 줄만
-        let _clMyHist = [];
+        let _clMyHist = [], _clHd = 0;
         if (!_clDealer) {
           let _clH = {}; try { _clH = JSON.parse(_clF.pdHist?.stringValue||'{}') || {}; } catch(e) { _clH = {}; }
           if (_clPd && _clPd.date && !_clH[_clPd.date]) _clH[_clPd.date] = _clPd;
           Object.keys(_clH).sort().reverse().slice(31).forEach(k => delete _clH[k]);
+          _clHd = Object.keys(_clH).length;
           Object.keys(_clH).sort().reverse().forEach(D => { const pd = _clH[D]; if (!pd || !pd.date) return; const me = _clFindMe(pd.riders)[0]; if (me) _clMyHist.push({date:pd.date, src:pd.src||'', r:me}); });
         }
         if (_clPd && !_clDealer) {
@@ -7741,7 +7742,7 @@ service cloud.firestore {
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist}),{headers:_clH});
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hd:_clHd}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 
