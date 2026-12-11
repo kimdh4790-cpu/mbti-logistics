@@ -19485,7 +19485,7 @@ function _blDrvFetch(did){
 // 연결 키는 배민과 같은 키 하나({did}_bmlive.pushKeyHash). 기사에게는 협력사 전체 수치 + 본인 줄만(서버 /api/cp-live 가 걸러 줌)
 function _clF(x,d){if(x==null||x===''||isNaN(+x))return '-';x=+x;return d||x%1?String(Math.round(x*10)/10):Math.round(x).toLocaleString();}
 function _clAcc(r){return r&&r.done!=null&&r.rej!=null&&(+r.done+(+r.rej))>0?Math.round(r.done/(+r.done+(+r.rej))*1000)/10:(r&&r.done?100:null);}
-function _clCss(){return _blBotCss()+'<style>.cl-pk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}@media(max-width:700px){.cl-pk{grid-template-columns:repeat(2,minmax(0,1fr))}}'
+function _clCss(){return _blBotCss()+'<style>.cl-fs11 .cl-u{font-size:11px!important}.cl-pk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}@media(max-width:700px){.cl-pk{grid-template-columns:repeat(2,minmax(0,1fr))}}'
   +'.cl-pc{background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:6px;min-width:0}.cl-pc.on{border-color:#08101f;box-shadow:0 0 0 1px #08101f}'
   +'.cl-pc .t{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:13px;font-weight:700}.cl-pc .p{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}.cl-pc .r{display:flex;justify-content:space-between;font-size:12px;color:var(--text3)}.cl-pc .r b{color:var(--text);font-variant-numeric:tabular-nums}'
   +'.cl-bar{height:6px;border-radius:999px;background:var(--bg2);overflow:hidden}.cl-bar>i{display:block;height:100%;border-radius:999px;background:#c9a84c;transform-origin:left;animation:blbGrow .9s cubic-bezier(.2,.8,.2,1) both}'
@@ -19796,10 +19796,11 @@ function _clPvHead(pd,sub){return '<div style="display:flex;align-items:center;g
 // 엑셀엔 목표·수락률이 없어서: 원형 게이지 = 수락률(대리점이 거절을 입력했을 때만), 없으면 완료 건수. 시간대 막대 = 그날 완료 중 비중
 function _clPvAcc(done,rej){return rej>0?Math.round(done/(done+rej)*1000)/10:null;}
 function _clPvCard(o){
-  var cu=function(x,suf){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>'+(suf?'<i style="font-style:normal;font-size:13px">'+suf+'</i>':'');};
-  var stat=function(l,x,c){return '<div style="display:grid;gap:2px;min-width:0"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;'+(c||'')+'">'+x+'</b></div>';};
+  var cu=function(x,suf){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>'+(suf?'<i class="cl-u" style="font-style:normal;font-size:13px">'+suf+'</i>':'');};
+  // 숫자가 길면(101.2건 등) 글자를 줄여 옆 칸과 안 겹치게 (사용자 2026-12-11 "숫자 안겹치게해")
+  var stat=function(l,x,c){var n=String(x).replace(/<[^>]*>/g,'').length,fs=n>=7?13:n>=6?15:n>=5?17:20,us=n>=6?11:13;return '<div style="display:grid;gap:2px;min-width:0;overflow:hidden"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b class="cl-fs'+us+'" style="font-size:'+fs+'px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;'+(c||'')+'">'+x+'</b></div>';};
   var acc=o.acc,C=2*Math.PI*44,fill=acc==null?100:Math.max(0,Math.min(100,acc)),off=C*(1-fill/100),col=acc==null?'#c9a84c':_accCol(acc,'cpe',true);
-  var ring='<div style="position:relative;width:112px;height:112px;flex:none"><svg viewBox="0 0 100 100" width="112" height="112" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
+  var ring='<div style="position:relative;width:104px;height:104px;flex:none"><svg viewBox="0 0 100 100" width="104" height="104" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
     +'<circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
     +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:22px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums">'+(acc==null?cu(o.done,'건'):cu(acc,'%'))+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">'+(acc==null?'완료':'수락률')+'</span></div></div>';
   var pk=o.pk||{},ks=_CLPV_ORD.filter(function(l){return pk[l];}).concat(Object.keys(pk).filter(function(l){return _CLPV_ORD.indexOf(l)<0&&pk[l];})),tot=ks.reduce(function(a,k){return a+(+pk[k]||0);},0),mx=Math.max.apply(null,ks.map(function(k){return +pk[k]||0;}).concat([1]));
@@ -19811,7 +19812,7 @@ function _clPvCard(o){
     +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+o.title+'<span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:#c9a84c;color:#08101f">전날 기준</span></div>'
     +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+o.sub+'</div></div>'+(o.badge?'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,.1);color:rgba(255,255,255,.75);white-space:nowrap">'+o.badge+'</span>':'')+'</div>'
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);'+(bars?'border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0':'padding-top:12px')+'">'+ring
-    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+o.stats.map(function(x){return stat(x[0],x[1]==null?'-':cu(x[1],x[2]),x[3]);}).join('')+'</div></div>'
+    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px;flex:1;min-width:0">'+o.stats.map(function(x){return stat(x[0],x[1]==null?'-':cu(x[1],x[2]),x[3]);}).join('')+'</div></div>'
     +bars+(o.msg?'<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:rgba(61,220,151,.14);color:#86efac">'+esc(o.msg)+'</div>':'')
     +'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · '+(o.paste?'라이더 현황'+(o.upd?' '+o.upd:'')+' 기준':'하루치 정산 파일 기준')+'이라 실시간 숫자가 아니에요'+(o.rejNote&&!o.paste?' · 거절·취소는 대리점 입력':'')+(o.at?' · 올린 시각 '+_blHm(o.at):'')+'</div></div>';
 }
