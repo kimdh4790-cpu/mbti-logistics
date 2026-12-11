@@ -18440,11 +18440,12 @@ function _bsStmtHtml(r,doc,forDriver){
     +(r.mems&&!forDriver?'<div class="bs-sub" style="margin-bottom:4px">합친 아이디: '+r.mems.map(function(m){return esc(m.name)+(m.userId?' ('+esc(m.userId)+')':'')+' '+_bsW(m.n)+'건 · '+_bsW(m.fee)+'원';}).join(' + ')+'</div>':'')
     +(r.hubs&&r.hubs.length?R('거점'+(r.hubs.length>1?' (합산)':''),_hubTxt(r.hubs)):'')
     +R('총 배달처리비 '+_bsW(r.n)+'건 (할증 포함)',_bsW(r.fee)+'원')
+    +(r.on&&r.hasFb&&forDriver&&r.over>0?R('└ 그중 초과분 ('+_bsW(r.high)+'건) · 배달처리비에 포함',_bsW(r.over)+'원','s'):'')
     +R('수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' (기준 '+r.accMin+'%)',r.na?'<span class="bs-badge chk">'+(r.acc==null?'미입력':'확인 필요')+' · 보장 미적용</span>':r.off?'<span class="bs-badge off">보장 미적용</span>':'<span class="bs-badge on">보장 적용</span>','s');
   // 미만 건 부족액·초과분 메꿈은 대리점만 (사용자 2026-11-25 대리점 요청: 기사에겐 실제 추가 지급만)
   if(r.on&&r.hasFb&&!forDriver)h+=R(_bsW(r.rate)+'원 미만 건 부족액 ('+_bsW(r.low)+'건)',_bsW(r.gap)+'원','s')+R('초과분으로 메꿈 ('+_bsW(r.high)+'건) <span class="bs-badge na">관리자만</span>','−'+_bsW(r.over)+'원','s');
-  // 초과분 금액: 대리점은 마이너스(위), 기사용 정산서는 플러스로 표시 (사용자 2026-12-07). 계산은 그대로
-  if(r.on&&r.hasFb&&forDriver&&r.over>0)h+=R('초과분 ('+_bsW(r.high)+'건)','+'+_bsW(r.over)+'원','s');
+  // 초과분 금액: 대리점은 마이너스(위), 기사용 정산서에도 보여 줌 (사용자 2026-12-07). 계산은 그대로
+  // 초과분은 이미 총 배달처리비 안에 들어 있는 돈 → '+'로 쓰면 세전에 또 더해지는 것처럼 보여 오해 (2026-12-11 배민 대리점 지적). 포함 표시로 바꿈
   // 기사용 보기: 추가 지급이 마이너스면 0원으로 표시 (사용자 2026-11-20). 계산·대리점 보기는 그대로
   var _ex=forDriver?Math.max(0,r.extra):r.extra;
   if(r.mode==='over'){if(r.on)h+='<div class="bs-extra"><span>추가 지급 ('+_bsW(r.ovMin+1)+'건째부터 '+_bsW(r.ovN)+'건 × '+_bsW(r.ovAmt)+'원)</span><b>+'+_bsW(r.extra)+'원</b></div>';}
