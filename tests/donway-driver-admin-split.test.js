@@ -26,7 +26,9 @@ test('대리점 정산 화면·정산서·페이지 이동 모두 기사 계정�
 });
 test('기사에게 보내는 정산 값에 메꿈액·메꿈 건수·일자별 내역이 없음', () => {
   const pub = cut('bm.settle={', '};');
-  for (const k of ['over:', 'high:', 'days:', 'margin:']) assert.ok(!pub.includes(k), k + ' 가 기사 데이터에 들어감');
+  // 2026-12-07 사용자: 기사용 정산서에 '초과분 (n건) +금액'을 보여 줌(PR #280) → over·high는 보냄. 부족액(gap·low)·일자별·마진은 여전히 안 보냄
+  //   (이벤트 줄의 days = 출근 조건 일수라 괜찮음 → 정산 결과 r.의 값을 보내는지만 봄)
+  for (const k of ['gap:', 'low:', 'days:', 'margin:']) assert.ok(!new RegExp('[{,]' + k + 'r\\.').test(pub), k + ' 가 기사 데이터에 들어감');
 });
 test('역할이 비어 있는 다른 회사 소속 계정은 대리점으로 보지 않음', () => {
   assert.match(src, /if\(!d\.role&&d\.dealerId!==user\.uid\)\{/);
@@ -69,7 +71,7 @@ test('배민 세무사용 엑셀: 주별 합산·기사별 묶음·소득세/지
                              { key: 'b', name: '미연결', drv: null, n: 5, gross: 16000, mission: 0, inc: 528, emp: 128, ind: 141, bk: 1000, net: 14203 }],
               '2026-11-11': [{ key: 'a', name: '홍길동', drv: { uid: 'u1', name: '홍길동' }, n: 50, gross: 160000, mission: 0, inc: 5280, emp: 1280, ind: 1408, bk: 10000, net: 142032 }] };
   const win = { _bmWeekSel: '2026-11-11' };
-  const f = new Function('window', '_bsWeekCalc', code + '\nreturn _bsTaxRows;')(win, () => W[win._bmWeekSel] || []);
+  const f = new Function('window', '_bsWeekCalc', '_dhFilter', '_bsCampOf', code + '\nreturn _bsTaxRows;')(win, () => W[win._bmWeekSel] || [], rows => rows, () => ''); // 거점 필터(2026-12-07)는 '전체'로
   const rows = f(['2026-11-04', '2026-11-11'], { u1: { ssn: '8501011234567' } });
   assert.strictEqual(win._bmWeekSel, '2026-11-11', '선택한 주는 원래대로');
   assert.strictEqual(rows.length, 2);
@@ -135,7 +137,7 @@ test('쿠팡이츠 기사 정산서: 기사 앱은 본인 것만, 화면에 쿠�
   assert.match(tab, /if\(!c\|\|!c\.sentAt\)return ''/);
   const card = cut('function _dwCpeDriverCard(', 'function _dwCpeMarkRead(');
   for (const k of ['coupang', 'company', '마진', 'days']) assert.ok(!card.includes(k), k);
-  assert.ok(src.includes("html+=_dwCpeSettleTab(s)+(s._notMine?_dwNotMineHtml():_dwBmSettleTab(s))+_shDrvBlock(s);"));
+  assert.ok(src.includes("html+=(showCp?_dwCpeSettleTab(s):'')+(s._notMine?_dwNotMineHtml():_dwBmSettleTab(s))+_shDrvBlock(s);"));
   assert.ok(!cut('function write(ref,ym,drivers){', 'var jobs=').includes('merge:false'));
 });
 

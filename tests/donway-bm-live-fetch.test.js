@@ -115,8 +115,10 @@ test('월 누적: 날짜마다 마지막 값을 더함, 거점 필터 (2026-12-0
   const all = sum(days, '');
   assert.deepStrictEqual(all.tot, { done: 65, rej: 3, can: 2, acc: 95.6 });
   assert.strictEqual(all.nd, 2);
-  const k = all.list.find(o => o.site === '서원A' && o.n === '김민규');
-  assert.deepStrictEqual([k.done, k.rej, k.can, k.days], [50, 2, 2, 2]);
+  // 전체 보기: 두 거점을 오간 기사는 한 사람으로 합산 (2026-12-08)
+  const k = all.list.find(o => o.n === '김민규');
+  assert.strictEqual(k.site, '서원A · 상당A');
+  assert.deepStrictEqual([k.done, k.rej, k.can, k.days], [55, 3, 2, 2]);
   const s = sum(days, '상당A');
   assert.deepStrictEqual([s.tot.done, s.list.length, s.nd], [5, 1, 1]);
 });
