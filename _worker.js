@@ -7527,7 +7527,10 @@ service cloud.firestore {
             const _bmDoc = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bpDid}_bmmonth_${_bmMon}`;
             const _bmR = await fetch(`${_bmDoc}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
             let _bmDays = {};
-            if (_bmR.ok) { try { _bmDays = JSON.parse(((await _bmR.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { _bmDays = {}; } }
+            // 읽기 실패(404 = 이 달 첫 기록 제외)면 저장 안 함: 빈 값으로 덮어 그동안 쌓인 날짜가 사라지는 것 방지 (2026-12-11 '수락률 전원 미적용')
+            if (!_bmR.ok && _bmR.status !== 404) throw 0;
+            if (_bmR.ok) { _bmDays = JSON.parse(((await _bmR.json()).fields||{}).days?.stringValue||'{}') || {}; }
+            if (typeof _bmDays !== 'object' || Array.isArray(_bmDays)) throw 0;
             const _bmL = ((JSON.parse(_bpF.siteRiders.stringValue)||{})[(_bpB.site==null?'':String(_bpB.site).replace(/[<>]/g,'').slice(0,20).trim()) || '기본'] || {}).list || [];
             // 06시 전은 전날 칸: 배민 화면이 자정에 새 날로 바뀌었으면 숫자가 줄어듦 → 전날 기록을 작은 값으로 덮지 않음
             const _bmOld = ((_bmDays[_bmDay]||{})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본']) || [];

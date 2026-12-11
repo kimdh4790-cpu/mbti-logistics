@@ -18063,7 +18063,7 @@ function pageBaeminSettle(){
     +'<div class="bs-up">'
       +'<div class="bs-card" data-s="settle"><div class="bs-h">① 배민 배달처리비 엑셀</div><div class="bs-sub">하루치 파일을 매일 올리면 주간(수~화)으로 쌓여요. 같은 날짜를 다시 올리면 그 날짜만 바뀌고, 같은 배달번호는 한 번만 셉니다.</div>'
         +'<label class="bs-btn">엑셀 올리기<input id="bs-xl" type="file" accept=".xlsx,.xls" multiple hidden onchange="_bsUpload(this.files);this.value=\'\'"></label><div id="bs-xl-st" class="bs-st"></div></div>'
-      +'<div class="bs-card" data-s="off" hidden><div class="bs-h">② SLA 수락률</div><div class="bs-sub">배민 SLA 화면 캡처를 올리면 기사별 완료·거절 건수와 수락률이 아래 칸에 채워져요. 표를 복사해 붙여넣어도 돼요.</div>'
+      +'<div class="bs-card" data-s="sla"><div class="bs-h">SLA 수락률 넣기 (자동 수집 전 주·빠진 기사)</div><div class="bs-sub">자동 수집(30분)이 없는 주는 수락률이 비어 보장이 빠져요. 배민 SLA 화면 캡처를 올리거나 표를 복사해 붙여넣으면 기사별 완료·거절이 채워져 다시 계산돼요. 넣은 값이 자동값보다 우선이에요.</div>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="bs-btn">SLA 캡처 올리기<input id="bs-img" type="file" accept="image/*" hidden onchange="_bsOcr(this.files[0]);this.value=\'\'"></label>'
         +'<button class="bs-btn ghost" type="button" onclick="var t=document.getElementById(\'bs-paste-box\');t.hidden=!t.hidden">표 붙여넣기</button></div>'
         +'<div id="bs-paste-box" hidden><textarea id="bs-paste" rows="5" placeholder="SLA 표를 붙여넣으세요 (이름 · 아이디 · 휴대폰 · 총 배달완료 · SLA 배달완료 푸드/비마트/배민스토어/합계 · SLA 거절 … · SLA 배차취소 …)"></textarea><button class="bs-btn" type="button" onclick="_bsPasteApply()">적용</button></div>'
