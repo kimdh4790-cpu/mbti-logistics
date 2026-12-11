@@ -21,6 +21,7 @@ vm.runInContext(cut('var _DW_DOW=', 'function _dwEatsMonthDays('), ctx);
 vm.runInContext('var _BM_DOW=["일","월","화","수","목","금","토"];' + cut('function _bmAddDays(', 'function _bmNormName(') + cut('function _bmNormName(', '\n') + cut('function _bmMatchDriver(', 'function _bmFindRiderKey('), ctx);
 vm.runInContext(cut('function _daCpWeekOf(', 'function _daCpRender('), ctx);
 vm.runInContext(cut('function _cpDriverWeekCard(', '// 기사 화면: 이번 주(수~화) 누적 카드'), ctx);
+vm.runInContext('function _cpPayCheer(){return [];}', ctx); // 응원 문구는 이 점검 대상 아님 (2026-12-11 숨김 중)
 const opt = { skip: !XLSX && 'xlsx 패키지 없음' };
 
 test('잠긴 하루치 일별 리포트 → 기사별 날짜·건수 (정산 화면과 같은 파서)', opt, async () => {
@@ -29,7 +30,8 @@ test('잠긴 하루치 일별 리포트 → 기사별 날짜·건수 (정산 화
   const R = ctx._dwCpParseWb(wb);
   assert.strictEqual(R.daily, true);
   const hong = R.parsed.find((p) => p.name === '홍길동1234');
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(hong.days)), { '2026-12-05': { orders: 10, amount: 11000 } });
+  // 2026-12-08~10: 라이더별 실지급액(rp)·정산 예정금액(se)도 같이 읽음
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(hong.days)), { '2026-12-05': { orders: 10, amount: 11000, rp: 9100, se: 10000 } });
 });
 
 test('쿠팡이츠 파일이 아니면 이유를 담은 오류', opt, () => {
@@ -43,7 +45,7 @@ test('한 주(수~화) 요약: 그 주 날짜만, 완료·거절 합계', () => 
   const s = ctx._daCpWeekOf(r, '2026-12-02');
   assert.strictEqual(s.weekEnd, '2026-12-08');
   assert.strictEqual(s.latest, '2026-12-04');
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(s.total)), { done: 35, rej: 3 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(s.total)), { done: 35, rej: 3, can: 0 }); // 취소 칸 (2026-12-10)
   assert.strictEqual(s.days.length, 2);
   assert.strictEqual(ctx._dwEatsWeekKey('2026-12-08'), '2026-12-02');
 });

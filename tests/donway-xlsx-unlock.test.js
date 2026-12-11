@@ -10,7 +10,7 @@ let XLSX = null;
 try { XLSX = require('xlsx'); } catch (e) {}
 const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
 const a = src.indexOf('// ── 비밀번호 걸린 엑셀');
-const b = src.indexOf('function _dwDeliveryFileLoad(file)');
+const b = src.indexOf('function _dwDeliveryFileLoad(file', a); // 2026-12 인자(kind) 추가로 이름만 찾음
 const ctx = { XLSX, crypto: globalThis.crypto, atob, TextDecoder, Uint8Array, Int32Array, Math, String, Error, Promise, parseInt, parseFloat, window: {}, localStorage: null, toast() {}, esc: (s) => String(s) };
 vm.createContext(ctx);
 vm.runInContext(src.slice(a, b), ctx);
@@ -37,7 +37,8 @@ test('틀린 비밀번호 → WRONG_PASSWORD, 맞으면 xlsx(zip)로 풀림', op
   assert.strictEqual(wb.SheetNames.join(','), '종합,오더별 상세 내역서');
   // 일별 리포트 → 일자별 모양 (날짜·성함·총 정산 오더수·정산금액(부가세 포함, 병합칸 오른쪽 값))
   const rows = ctx._dwCpDailyRows(wb);
-  assert.strictEqual(JSON.stringify(rows.slice(1)), JSON.stringify([['', 46361, '', '홍길동1234', 10, 11000], ['', 46361, '', '김테스트5678', 2, 2200]]));
+  //   2026-12-08~10 뒤 칸 추가: 라이더별 실지급액(rp) · 시간제보험(bo, 없으면 '') · 정산 예정금액(부가세 제외, se)
+  assert.strictEqual(JSON.stringify(rows.slice(1)), JSON.stringify([['', 46361, '', '홍길동1234', 10, 11000, 9100, '', 10000], ['', 46361, '', '김테스트5678', 2, 2200, 1820, '', 2000]]));
 });
 
 test('주간 파일(일자별 정산내역 시트 있음)은 일별 변환 안 함', opt, () => {
