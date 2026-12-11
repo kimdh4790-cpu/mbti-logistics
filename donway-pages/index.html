@@ -17108,7 +17108,7 @@ function _dwRenderDriverDash(s){
       if(showBm&&showCp)html+='<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+[['bm','배민'],['cp','쿠팡이츠']].map(function(x){var on=LP===x[0];return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._dwLiveP=\''+x[0]+'\';window._dwRenderTab(\'live\')" style="flex:1;min-height:44px;border-radius:10px;border:1px solid '+(on?'#5b4ff5':'var(--border)')+';background:'+(on?'#5b4ff5':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+x[1]+'</button>';}).join('')+'</div>';
       html+=LP==='cp'?'<div id="dw-cl">'+_clDrvInner()+'</div>':'<div id="dw-bl">'+_blDrvInner()+'</div>';
     } else if(tab==='main'&&!showBm){
-      html+=_cpDriverWeekCard(s.cpDays)||_dwPlatEmpty('쿠팡이츠'); // 쿠팡이츠만 하는 기사 (2026-12-06)
+      html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays)||_dwPlatEmpty('쿠팡이츠'))+'</div>'; // 쿠팡이츠만 하는 기사 (2026-12-06), 배달정보 누적 카드 (2026-12-11)
     } else if(tab==='main'){
       // 2×2 피크 카드 — 배민 엑셀 기준이면 어느 날짜 숫자인지 표시 (배달정보 탭은 주간 합계)
       var _lt='';try{_lt=s.bmDays?(JSON.parse(s.bmDays).latest||''):'';}catch(e){_lt='';}
@@ -17128,7 +17128,7 @@ function _dwRenderDriverDash(s){
         +'<span style="font-size:15px;font-weight:800">'+pc.etc+'<span style="font-size:12px;font-weight:400">건</span></span>'
       +'</div>';
       html+=_bmDriverWeekCard(s.bmDays,s);
-      if(showCp)html+=_cpDriverWeekCard(s.cpDays); // 배민·쿠팡이츠 둘 다 하는 기사
+      if(showCp)html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays))+'</div>'; // 배민·쿠팡이츠 둘 다 하는 기사
       // SLA 현황
       // 수락률: 배민 정산서(SLA 완료÷(완료+거절)) → 관리자 입력 수락률 → 없으면 '-' (2026-11-20)
       var accept=null,_bmS=null;try{_bmS=s.bmDays?(JSON.parse(s.bmDays).settle||null):null;}catch(e){_bmS=null;}
@@ -19731,7 +19731,7 @@ function _clDrvFetch(did){
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/cp-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
       if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null,mh:Array.isArray(res.myHist)?res.myHist:[],hd:+res.hd||0};
-      var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;
+      var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;var dm=document.getElementById('dw-cpmain');if(dm)dm.innerHTML=_cpDrvMainHtml()||dm.innerHTML;
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
       else if(document.getElementById('dw-driver-dash')&&typeof window._dwRenderTab==='function'&&window._dwLastS&&_dwDrvPlat(window._dwLastS)!==window._dwPLshown)window._dwRenderTab(window._dwDashTab); // 배민으로 잘못 그려진 화면을 이츠로
     }).catch(function(){});
@@ -19854,13 +19854,13 @@ function _clPvCard(o){
       +'<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;position:relative"><div class="blb-bar'+(top?' ok':'')+'" style="width:'+Math.round(v/mx*100)+'%;animation-delay:'+(0.25+i*0.15)+'s"></div></div><b style="min-width:56px;text-align:right;font-size:14px;color:'+(top?'#c9a84c':'#fff')+'">'+cu(sh,'%')+'</b></div></div>';}).join('');
   setTimeout(_blBotAnim,30);
   return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
-    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+o.title+'<span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:#c9a84c;color:#08101f">전날 기준</span></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+o.title+'<span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:#c9a84c;color:#08101f">'+(o.tag||'전날 기준')+'</span></div>'
     +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+o.sub+'</div></div>'+(o.badge?'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,.1);color:rgba(255,255,255,.75);white-space:nowrap">'+o.badge+'</span>':'')+'</div>'
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);'+(bars?'border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0':'padding-top:12px')+'">'+ring
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px;flex:1;min-width:0">'+o.stats.map(function(x){return stat(x[0],x[1]==null?'-':cu(x[1],x[2]),x[3]);}).join('')+'</div></div>'
     +bars+(o.msg?'<div style="border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;background:rgba(61,220,151,.14);color:#86efac">'+esc(o.msg)+'</div>':'')
     +(o.perfNote?'<div style="font-size:12px;line-height:1.5;color:rgba(255,255,255,.72)">'+_CLPV_PERF_NOTE+(o.paste?' · 총 건수·묶음배달은 정산 엑셀이 올라오면 보여요':'')+'</div>':'')
-    +'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · '+(o.paste?'라이더 현황'+(o.upd?' '+o.upd:'')+' 기준':'하루치 정산 파일 기준')+'이라 실시간 숫자가 아니에요'+(o.rejNote&&!o.paste?' · 거절·취소는 대리점 입력':'')+(o.at?' · 올린 시각 '+_blHm(o.at):'')+'</div></div>';
+    +(o.foot!=null?'<div style="font-size:12px;color:rgba(255,255,255,.5)">'+o.foot+'</div></div>':'<div style="font-size:12px;color:rgba(255,255,255,.5)">쿠팡이츠 · '+(o.paste?'라이더 현황'+(o.upd?' '+o.upd:'')+' 기준':'하루치 정산 파일 기준')+'이라 실시간 숫자가 아니에요'+(o.rejNote&&!o.paste?' · 거절·취소는 대리점 입력':'')+(o.at?' · 올린 시각 '+_blHm(o.at):'')+'</div></div>');
 }
 // 거점 카드 (only: 이 거점들만, 기사 앱은 본인 거점)
 function _clPvHubsHtml(pd,only,adm){
@@ -20060,7 +20060,20 @@ var _CP_PK=[[/break/i,'아침'],[/lunch/i,'점심 피크'],[/dinner/i,'저녁 �
 function _cpPkLabel(k){return _clPvPk(k);} // 실제 파일 피크타임 글자(Dinner_Peak, Post_Lunch 등) — Post_Lunch 가 점심 피크로 잘못 묶이던 것 고침 (2026-12-09)
 // 기사 앱 배달정보(이츠): 날마다 '내 현황'(전날 기준)이 쌓인 것 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는거")
 window._cpDhPg=function(p){window._cpDhP=p;var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml();};
-function _cpDrvHistHtml(){
+// 기사 앱 메인(이츠): 배달정보에 쌓인 이번 주 기록을 실시간 현황 카드 모양으로 (사용자 2026-12-11 "메인칸에는 실시간처럼 배달정보 데이타 쌓이는 걸 보여줘")
+function _cpDrvMainHtml(){
+  var H=_cpDrvHistRows();if(!H.length)return '';
+  var WK=_cpDrvWeekSum(H),S=WK.S,W=WK.W,md=function(D){return (+D.slice(5,7))+'.'+(+D.slice(8,10))+'('+_bmDow(D)+')';};
+  var dn=Math.round(S.done*10)/10,A=dn+S.rej>0?Math.round(dn/(dn+S.rej)*1000)/10:null;
+  var card=_clPvCard({title:'이번 주 내 배달',tag:W.length+'일 쌓임',sub:md(WK.ws)+' ~ '+md(WK.we)+' · 배달정보 누적',acc:A,done:dn,pk:S.pk,perfNote:1,
+    stats:[['실적',dn,'건'],['총 건수',S.hasCpd?S.ord:null,'건'],['묶음배달',S.hasMulti?S.multi:null,'건'],['거절',Math.round(S.rej*10)/10,'건',S.rej?'color:#ff6b6b':''],['취소',S.can,'건'],['총 거리',S.km?Math.round(S.km*10)/10:null,'km']],
+    foot:'쿠팡이츠 · 날마다 전날 기록이 쌓여요. 자세한 건 배달정보 탭에서 볼 수 있어요'});
+  // 날짜별 막대 (이번 주)
+  var mx=Math.max.apply(null,W.map(function(x){return +_clPvDone(+x.r.done||0,x.r.cpd)||0;}).concat([1]));
+  var rows=W.slice().reverse().map(function(x){var v=+_clPvDone(+x.r.done||0,x.r.cpd)||0;return '<div style="display:grid;grid-template-columns:64px 1fr 52px;align-items:center;gap:8px;font-size:13px"><span style="color:var(--text3)">'+md(x.date)+'</span><div style="height:10px;border-radius:999px;background:var(--border);overflow:hidden"><div style="width:'+Math.round(v/mx*100)+'%;height:100%;background:#c9a84c"></div></div><b style="text-align:right;font-variant-numeric:tabular-nums">'+_clF(v)+'건</b></div>';}).join('');
+  return _clCss()+card+(W.length?'<div style="background:var(--bg2);border-radius:16px;padding:14px 16px;display:grid;gap:8px;margin-bottom:14px"><div style="font-size:13px;font-weight:800">날짜별 실적</div>'+rows+'</div>':'');
+}
+function _cpDrvHistRows(){
   var D0=window._clD||{},H=(D0.mh||[]).filter(function(x){return x&&x.date&&x.r;});
   // 날짜별 기록이 아직 없어도 '내 현황'(전날)에 본인 줄이 있으면 그날은 넣음 (2026-12-10 '배달정보도 지금 나와야')
   var uid=(window._CU&&_CU.uid)||'',pm=D0.pd&&D0.pd.date&&(D0.pd.riders||[]).filter(function(r){return r&&(!uid||!r.u||r.u===uid);})[0];
@@ -20071,14 +20084,20 @@ function _cpDrvHistHtml(){
     Object.keys(L).sort().reverse().slice(62).forEach(function(k){delete L[k];});
     try{localStorage.setItem(LK,JSON.stringify(L));}catch(e){}
     H=Object.keys(L).map(function(k){return L[k];}).filter(function(x){return x&&x.date&&x.r;});}
-  if(!H.length)return '';
-  H=H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
+  return H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
+}
+function _cpDrvWeekSum(H){
   // 이번 주(수~화): 가장 최근 날이 든 주
   var L=H[0].date,dw=new Date(Date.UTC(+L.slice(0,4),+L.slice(5,7)-1,+L.slice(8,10))).getUTCDay(),ws=_bmAddDays(L,-((dw+4)%7)),we=_bmAddDays(ws,6);
   var W=H.filter(function(x){return x.date>=ws&&x.date<=we;});
   var S={done:0,ord:0,rej:0,can:0,multi:0,km:0,hasCpd:false,hasMulti:false,pk:{}};
   // 완료 = 쿠팡 실적 건수(있는 날), 없으면 정산 엑셀 주문 수 (사용자 2026-12-11 "쿠팡에서 인정하는 건수로")
   W.forEach(function(x){var r=x.r;S.done+=+_clPvDone(+r.done||0,r.cpd)||0;S.ord+=+r.done||0;S.rej+=+r.rej||0;S.can+=+r.can||0;if(r.cpd!=null)S.hasCpd=true;if(x.src!=='paste'&&r.multi!=null){S.multi+=+r.multi||0;S.hasMulti=true;}S.km+=+r.km||0;Object.keys(r.pk||{}).forEach(function(k){S.pk[k]=(S.pk[k]||0)+(+r.pk[k]||0);});});
+  return {ws:ws,we:we,W:W,S:S};
+}
+function _cpDrvHistHtml(){
+  var D0=window._clD||{},H=_cpDrvHistRows();if(!H.length)return '';
+  var WK=_cpDrvWeekSum(H),ws=WK.ws,we=WK.we,W=WK.W,S=WK.S;
   var acc=function(d,j){return d+j>0?Math.round(d/(d+j)*1000)/10:null;},A=acc(S.done,S.rej);
   var head=function(l,v,c){return '<div style="display:flex;justify-content:space-between;margin:14px 0 6px"><span style="font-size:14px;font-weight:800">'+l+'</span><span style="font-size:14px;font-weight:800'+(c?';color:'+c:'')+'">'+v+'</span></div>';};
   var sub=function(l,v){return '<div style="display:flex;justify-content:space-between;padding:4px 0"><span style="font-size:13px;color:var(--text3)">'+l+'</span><span style="font-size:13px;font-weight:700">'+v+'</span></div>';};
