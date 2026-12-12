@@ -7753,7 +7753,7 @@ service cloud.firestore {
           return rows.map(r => ({n:r.n, u:_clUid, hs:r.hs||[], done:r.done, cpd:r.cpd, pk:r.pk||{}, multi:r.multi, min:r.min, km:r.km, rej:r.rej, can:r.can}));
         };
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
-        let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
+        // (위에서 이미 _clPd를 선언함 — 같은 줄이 두 번 들어가 Worker 빌드가 깨졌던 것 제거, 2026-12-12)
         // 날짜별 본인 기록 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는 거") — 기사에게만, 본인 줄만
         let _clMyHist = [], _clHd = 0;
         if (!_clDealer) {
