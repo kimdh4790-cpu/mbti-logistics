@@ -1869,6 +1869,7 @@ function calcNet(x){
   var totalAmt=income;
   // ★ 사업자 여부 구분 (isBiz: 사업자번호 있음 → VAT포함/고용산재, 없음 → 원천세 3.3%만)
   var _isBiz = x.isBiz!==undefined ? !!x.isBiz : !!(x.bizNum||x.bizNumber||'').replace(/-/g,'').replace(/\s/g,'');
+  if(x.campFromRows) _isBiz = true;  // ★ 누리 전용: 기사 정산서(편집 화면)처럼 고용·산재 모두 적용 → 기사 알림 화면과 같게
   var supplyAmt, expenseAmt, monthlyWage, empCalc, workCalc;
   if(_isBiz){
     // 개인사업자: VAT포함, 고용·산재 적용

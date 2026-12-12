@@ -3097,7 +3097,9 @@ async function acceptExchange(){
           // 추가 항목
           let addRows = '';
           addRows += `<tr><td class="item">③ 프레시백 회수금액</td><td class="amt green">+₩${fresh.toLocaleString()}</td></tr>`;
-          addRows += `<tr><td class="item">④ 프레시백 인센티브${fincPer>0?' <small>('+dcnt+'건 × '+fincPer+'원)</small>':''}</td><td class="amt green">+₩${finc.toLocaleString()}</td></tr>`;
+          // ★ 누리 전용: 인센 제외 캠프만 탄 기사(인센 0원)는 ④ 줄 자체를 숨김 (대리점 정산서 화면과 같게)
+          const _nuriNoFinc = !(finc > 0) && rdArr.some(rv => { const rf = rv.mapValue?.fields || {}; return parseFloat(rf.incExCnt?.integerValue || rf.incExCnt?.doubleValue || 0) > 0; });
+          if (!_nuriNoFinc) addRows += `<tr><td class="item">④ 프레시백 인센티브${fincPer>0?' <small>('+dcnt+'건 × '+fincPer+'원)</small>':''}</td><td class="amt green">+₩${finc.toLocaleString()}</td></tr>`;
           if(incReason) addRows += `<tr><td class="item" style="padding-left:16px;color:#6b7280;font-size:11px">└ 가중요인: ${incReason}</td><td class="amt green" style="font-size:11px"></td></tr>`;
           addRows += `<tr><td class="item">⑤ 미계약건</td><td class="amt green">+₩${nocont.toLocaleString()}</td></tr>`;
           if(etcPlus>0)  addRows += `<tr><td class="item">⑦ 기타(+)${etcPlusReason?' <small style="color:#94a3b8">('+etcPlusReason+')</small>':''}</td><td class="amt green">+₩${etcPlus.toLocaleString()}</td></tr>`;
