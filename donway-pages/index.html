@@ -1658,6 +1658,29 @@ function _nuriNocontW2(x){
   return d>=n;
 }
 function _nocontIsW2Of(x){var v=_nuriNocontW2(x);return v===null?((x&&x.camp)||'').includes('부산'):v;}
+// ★ 누리 전용(사용자 2026-12-12 "캠프별로 단가등록, 주간·심야 분리"): 캠프×시간대 미계약 단가 {'부산5|주간':800}
+//   settings/{dealerId}_nocontCamp.prices 에 따로 저장 (라우트 단가표와 섞이지 않게)
+var _NOCONT_CS={};  // 전역 (window._NOCONT_CS)
+function _loadNocontCS(did){
+  if(!window._db||!did)return Promise.resolve();
+  return window._db.collection('settings').doc(did+'_nocontCamp').get().then(function(snap){
+    Object.keys(_NOCONT_CS).forEach(function(k){delete _NOCONT_CS[k];});
+    var pr=snap&&snap.exists&&snap.data().prices||{};
+    Object.keys(pr).forEach(function(k){if(+pr[k]>0)_NOCONT_CS[k]=+pr[k];});
+  }).catch(function(){});
+}
+// 기사가 가장 많이 탄 캠프×시간대 ('부산5|심야'), 기록 없으면 ''
+function _nuriMainCS(x){
+  var m=x&&x.campShiftCnt;if(!m)return '';
+  var best='',bn=-1;Object.keys(m).forEach(function(k){if((m[k]||0)>bn){bn=m[k]||0;best=k;}});
+  return best;
+}
+// 미계약 단가: 누리는 캠프×시간대 단가 → 없으면 주간/야간 기본 단가(시간대 기준), 다른 업체는 예전 그대로
+function _nocontUnitOf(x){
+  var cs=_nuriMainCS(x);
+  if(cs&&+_NOCONT_CS[cs]>0)return +_NOCONT_CS[cs];
+  return _nocontIsW2Of(x)?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
+}
 // ★ 누리 전용: 기사들의 서브 아이디 → 본 아이디 표 {서브(소문자): 본 아이디}. 서브 아이디 없는 업체는 {} → 무영향
 function _nuriSubIdMap(drivers){
   var m={};
@@ -1901,8 +1924,7 @@ function calcNet(x){
   var inc=+x.inc||0;
   // ★ 미계약건: 항상 RPRICE['nocont_w1/w2'] × 건수 재계산 (저장값·엑셀금액 무시)
   var _nocontCnt=+x.nocontCnt||0;
-  var _nocontIsW2=_nocontIsW2Of(x);  // ★ 누리는 시간대 기준
-  var _nocontUnit=_nocontIsW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
+  var _nocontUnit=_nocontUnitOf(x);  // ★ 누리는 캠프×시간대 → 시간대 기준
   // ★ RPRICE에 미계약 단가 없으면 저장된 엑셀 금액 사용 (fallback)
   var nocont=_nocontCnt>0
     ? (_nocontUnit>0 ? _nocontCnt*_nocontUnit : (+x.nocont||+x.nocontAmt||0))
@@ -2195,7 +2217,7 @@ function parseCoupangExcel(inp){
         }
       }).catch(function(){})
     :Promise.resolve();
-  Promise.all([driversPromise, settingsPromise]).then(function(results){
+  Promise.all([driversPromise, settingsPromise, _loadNocontCS(did)]).then(function(results){
     _parseCoupangExcelInner(file, results[0], month);
   });
 }
@@ -4603,6 +4625,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             var _shRaw=String(row[rColShift]||'').replace(/\s/g,'');
             var _shK=(_shRaw.indexOf('심야')>=0||_shRaw.indexOf('야간')>=0)?'심야':(_shRaw.indexOf('주간')>=0?'주간':'');
             if(_shK){
+              if(campName&&campName!=='기타'){if(!drvMap[cleanId].rowCSCnt)drvMap[cleanId].rowCSCnt={};var _csK=campName+'|'+_shK;drvMap[cleanId].rowCSCnt[_csK]=(drvMap[cleanId].rowCSCnt[_csK]||0)+dcnt+rcnt;}  // ★ 누리 전용
               var _rr=drvMap[cleanId].routes[route];
               if(!_rr.shift)_rr.shift={};
               if(!_rr.shift[_shK])_rr.shift[_shK]={cnt:0,ret:0,ex:0};
@@ -4966,6 +4989,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           var _isW2=_nocontCamp.includes('부산');
           var _nuriW2=_nuriNocontW2({rowCampCnt:dm.rowCampCnt,routeDetails:routeDetails});if(_nuriW2!==null)_isW2=_nuriW2;  // ★ 누리 전용: 시간대 기준
           var nocontUnit=_isW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
+          var _nuriCS=_nuriMainCS({campShiftCnt:dm.rowCSCnt});if(_nuriCS&&+_NOCONT_CS[_nuriCS]>0)nocontUnit=+_NOCONT_CS[_nuriCS];  // ★ 누리 전용: 캠프×시간대 단가
           var nocontAmtCalc=nocontCntVal>0 ? nocontCntVal*nocontUnit : 0;
           // (RPRICE 단가 미설정 시 0 — 엑셀금액 fallback 없음)
 
@@ -4988,7 +5012,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             camp:(function(){var m=dm.rowCampCnt;if(!m)return dm.camp||drvObj.camp||'';  // ★ 누리 전용: 엑셀 줄 캠프 중 건수 많은 곳
               return Object.keys(m).sort(function(a,b){return m[b]-m[a];})[0];})(),
             campFromRows:!!dm.rowCampCnt,
-            campDcnt:dm.rowCampDcnt||null,  // ★ 누리 전용: 캠프별 배송건수 (두 캠프 오간 기사는 나눠 셈)
+            campDcnt:dm.rowCampDcnt||null,
+            campShiftCnt:dm.rowCSCnt||null,  // ★ 누리 전용: 캠프×시간대 건수 (미계약 단가 고를 때)  // ★ 누리 전용: 캠프별 배송건수 (두 캠프 오간 기사는 나눠 셈)
             coupangTotal:coupangRawTotal,  // 쿠팡→대리점 원본금액(VAT제외)
             seasonDetails:seasonDetails,  // 재계약 시즌 기간별 상세
             jobsub:'쿠팡', month:month,
@@ -6648,6 +6673,7 @@ function showApp(){
   if(typeof _loadTeamLeaderPrices==="function")_loadTeamLeaderPrices(null);  // 팀장 수수료 로드
   _dwLoadSettings();    // ★ 배달대행 + 택배 계산 설정 로드
   // ★ RPRICE 로드 (로그인/리로드 후에도 단가표 유지)
+  if(_db&&_CU&&_CU.dealerId)_loadNocontCS(_CU.dealerId);  // ★ 누리 전용 캠프×시간대 미계약 단가
   if(_db&&_CU&&_CU.dealerId){
     _db.collection('settings').doc(_CU.dealerId+'_routePrices').get().then(function(snap){
       if(snap.exists){
@@ -32724,8 +32750,7 @@ function _showSEModal(s){
         if(s.nocontManual) return +s.nocont||0;
         // RPRICE 기반 재계산 우선, 없으면 저장값
         var _cnt=+s.nocontCnt||0;
-        var _isW2=_nocontIsW2Of(s);
-        var _unit=_isW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
+        var _unit=_nocontUnitOf(s);
         return _cnt>0&&_unit>0 ? _cnt*_unit : (+s.nocont||+s.nocontAmt||0);
       })(),
       sign:'+',editable:true,
@@ -33069,8 +33094,7 @@ function _saveSECurrent(){
   // 계산값과 다르면 수동 수정으로 표시
   var _nocontCalc=(function(){
     var _cnt=+(cached&&cached.nocontCnt)||0;
-    var _isW2=cached?_nocontIsW2Of(cached):false;
-    var _unit=_isW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
+    var _unit=cached?_nocontUnitOf(cached):(RPRICE['nocont_w1']||0);
     return _cnt>0&&_unit>0?_cnt*_unit:0;
   })();
   var nocontManual=(_nocontCalc>0&&nocont!==_nocontCalc)||!!(cached&&cached.nocontManual&&nocont===(cached&&cached.nocont));
@@ -35588,7 +35612,7 @@ function pagePrices(tabMode){
   el.appendChild(_routeInfo);
     var _noContCard=document.createElement('div');
     _noContCard.id='nocont-price-card';
-    var _nocontNuriLbl=!!(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;}));  // ★ 누리 전용 설명 글
+    var _nocontNuriLbl=_isNuriCo(null)||!!(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;}));  // ★ 누리 전용 설명 글
     _noContCard.className='card';
     _noContCard.style.cssText='margin-bottom:14px';
     _noContCard.innerHTML='<div class="ch"><span class="ct">📦 미계약건 단가 설정</span>'
@@ -35609,6 +35633,10 @@ function pagePrices(tabMode){
     // 미계약건 단가 — 드라이버 제외 (관리자는 모두 표시)
     var _isDriverUser=_CU&&(_CU.role==='driver'||_CU.isDriver===true||(_CU.dealerId&&_CU.dealerId!==_CU.uid&&!isSuperAdmin()&&!_CU.isAdmin));
     if(!_isDriverUser) el.appendChild(_noContCard);
+    if(!_isDriverUser&&_nocontNuriLbl){  // ★ 누리 전용: 캠프×시간대 단가 칸
+      var _csBox=document.createElement('div');_csBox.id='nocont-cs-box';_noContCard.appendChild(_csBox);
+      _loadNocontCS(did).then(function(){_renderNocontCS();});
+    }
     var _rpDiv=document.createElement('div');_rpDiv.id='rp-main-area';
     el.appendChild(_rpDiv);
 
@@ -36003,7 +36031,31 @@ function _openSeasonModal(p,idx){
   document.getElementById('modals').appendChild(mo);
 }
 
+// ★ 누리 전용: 캠프×시간대 미계약 단가 칸 그리기 (엑셀에 나온 캠프·시간대 + 저장된 값 + 기본 목록)
+function _renderNocontCS(){
+  var box=document.getElementById('nocont-cs-box');if(!box)return;
+  var keys={};
+  ['부산1|주간','부산5|주간','창원1|주간','청주1|주간','울산2|심야','부산5|심야','제주1|심야'].forEach(function(k){keys[k]=1;});
+  Object.keys(_NOCONT_CS).forEach(function(k){keys[k]=1;});
+  (window._settleCache||[]).forEach(function(x){if(x&&x.campShiftCnt)Object.keys(x.campShiftCnt).forEach(function(k){keys[k]=1;});});
+  var list=Object.keys(keys).sort(function(a,b){var A=a.split('|'),B=b.split('|');return A[1]===B[1]?A[0].localeCompare(B[0]):(A[1]==='주간'?-1:1);});
+  box.innerHTML='<div style="font-size:12px;font-weight:800;margin:12px 0 4px">캠프별 단가 (주간·심야)</div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-bottom:8px">비워 두면 위 주간/야간 단가로 계산해요. 엑셀 미계약 줄에는 캠프가 없어서, 기사가 가장 많이 탄 캠프·시간대 단가를 써요.</div>'
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px">'
+    +list.map(function(k){var p=k.split('|'),night=p[1]==='심야';
+      return '<label style="background:var(--bg3);border-radius:8px;padding:8px;border:1px solid '+(night?'rgba(139,92,246,.3)':'rgba(249,115,22,.3)')+';display:block">'
+        +'<div style="font-size:11px;font-weight:700;color:'+(night?'#7c3aed':'#ea580c')+';margin-bottom:4px">'+esc(p[0])+' '+esc(p[1])+'</div>'
+        +'<input class="nc-cs" data-cs="'+esc(k)+'" type="number" min="0" step="10" value="'+(_NOCONT_CS[k]||'')+'" placeholder="기본" style="width:100%;padding:6px;border:1px solid var(--border);border-radius:6px;text-align:center;font-weight:700;background:var(--bg)"></label>';
+    }).join('')+'</div>';
+}
 function saveNocontPrice(){
+  var _csEls=document.querySelectorAll('.nc-cs');  // ★ 누리 전용: 캠프×시간대 단가 저장
+  if(_csEls.length&&_db&&_CU){
+    var _pr={};_csEls.forEach(function(el){var v=+el.value||0;if(v>0)_pr[el.dataset.cs]=v;});
+    Object.keys(_NOCONT_CS).forEach(function(k){delete _NOCONT_CS[k];});Object.assign(_NOCONT_CS,_pr);
+    var _did=window._adminViewDealerId||_CU.dealerId;
+    _db.collection('settings').doc(_did+'_nocontCamp').set({dealerId:_did,prices:_pr}).catch(function(e){toast('❌ '+e.message);});
+  }
   var w1=+(document.getElementById('rp-nocont-w1')||{value:0}).value||0;
   var w2=+(document.getElementById('rp-nocont-w2')||{value:0}).value||0;
   RPRICE['nocont_w1']=w1; RPRICE['nocont_w2']=w2;
