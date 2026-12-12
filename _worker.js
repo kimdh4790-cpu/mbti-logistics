@@ -3045,7 +3045,8 @@ async function acceptExchange(){
                 const c = parseFloat(rf2.cnt?.integerValue || rf2.cnt?.doubleValue || 0);
                 const rr = parseFloat(rf2.ret?.integerValue || rf2.ret?.doubleValue || 0);
                 dayDcnt += c; dayRcnt += rr;
-                routeParts.push(rt + '(' + c + (rr ? '/반' + rr : '') + ')');
+                const _sub = String(rf2.sub?.stringValue || '').replace(/[<>&"]/g, '');  // ★ 누리 전용: 서브 아이디로 탄 라우트
+                routeParts.push(rt + '(' + c + (rr ? '/반' + rr : '') + ')' + (_sub ? ' [서브 ' + _sub + ']' : ''));
               });
               const dayFresh = parseFloat(dfFields[dt]?.integerValue || dfFields[dt]?.doubleValue || 0);
               rows += `<tr>
