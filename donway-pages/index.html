@@ -30949,8 +30949,19 @@ function _loadRouteCampMap(cb){
 // ── filterSettleM / filterSettleC 정의 (누락됐던 함수)
 // ★ 누리 전용(사용자 2026-12-12): 정산서 관리 목록을 주간/심야로 나눠 보기 (routeDetails.shift 있는 정산만 버튼 보임)
 var _settle_shift='all';
-function _settleHasShift(x,k){
-  return (x.routeDetails||[]).some(function(rd){var v=rd&&rd.shift&&rd.shift[k];return v&&((v.cnt||0)+(v.ret||0))>0;});
+function _settleHasShift(x,k,camp){
+  // ★ 누리 전용(사용자 2026-12-12 "주간·심야 중복으로 잡혔어 심야꺼 빼"): 기사 한 명은 한 시간대에만 → 건수 많은 쪽
+  //   캠프를 골랐으면 그 캠프에서 탄 건수로만 비교 (campShiftCnt 없는 예전 정산은 라우트 shift 건수로)
+  var t={주간:0,심야:0},cs=x&&x.campShiftCnt,cc=camp&&camp!=='all'?String(camp).replace('캠프','').trim():'';
+  if(cs&&Object.keys(cs).length){
+    Object.keys(cs).forEach(function(key){var p=key.split('|');if(t[p[1]]===undefined)return;
+      if(cc&&String(p[0]).replace('캠프','').trim()!==cc)return;t[p[1]]+=(+cs[key]||0);});
+  } else {
+    (x.routeDetails||[]).forEach(function(rd){var sh=rd&&rd.shift;if(!sh)return;
+      ['주간','심야'].forEach(function(kk){var v=sh[kk];if(v)t[kk]+=(v.cnt||0)+(v.ret||0);});});
+  }
+  if(!t.주간&&!t.심야)return false;
+  return k==='주간'?t.주간>=t.심야:t.심야>t.주간;
 }
 function filterSettleShift(k){
   _settle_shift=(_settle_shift===k)?'all':k;
@@ -31239,14 +31250,14 @@ function _renderSettlePage(settles,c){
   var _hasShiftData=filteredForCamp.some(function(x){return (x.routeDetails||[]).some(function(rd){return rd&&rd.shift;});});
   if(!_hasShiftData)_settle_shift='all';
   if(_hasShiftData){
-    var _shCnt={};['주간','심야'].forEach(function(k){_shCnt[k]=filtered.filter(function(x){return _settleHasShift(x,k);}).length;});
+    var _shCnt={};['주간','심야'].forEach(function(k){_shCnt[k]=filtered.filter(function(x){return _settleHasShift(x,k,filterCamp);}).length;});
     campTabs+='<div style="display:flex;gap:5px;padding:0 0 10px;flex-wrap:wrap;align-items:center">'
       +'<span style="font-size:10px;color:var(--text3);font-weight:700;margin-right:4px">시간대</span>'
       +['all','주간','심야'].map(function(k){var on=(_settle_shift===k);var lb=k==='all'?'전체':k;
         var cnt=k==='all'?filtered.length:_shCnt[k];
         return '<button onclick="filterSettleShift(\''+k+'\')" style="padding:5px 14px;border-radius:100px;border:1.5px solid #475569;background:'+(on?'#475569':'transparent')+';color:'+(on?'#fff':'#475569')+';font-size:12px;font-weight:700;cursor:pointer;min-height:32px">'+lb+' ('+cnt+')</button>';
       }).join('')+'</div>';
-    if(_settle_shift!=='all') filtered=filtered.filter(function(x){return _settleHasShift(x,_settle_shift);});
+    if(_settle_shift!=='all') filtered=filtered.filter(function(x){return _settleHasShift(x,_settle_shift,filterCamp);});
   }
   var mmap={};
   filtered.forEach(function(x){var mo=x.month||'—';if(!mmap[mo])mmap[mo]=[];mmap[mo].push(x);});
