@@ -38564,10 +38564,12 @@ function _renderTeamLeaderSection(container){
 function saveRprice(){
   if(!_db){toast('❌ Firebase 미연결');return;}
   var newPrices={};
+  var _nuriKeep0=_isNuriCo(null);  // 누리: 0원 라우트를 지우면 단가표에서 사라져 다른 노선 칸이 없어짐(2026-12-12 사용자 제보)
   Object.keys(RPRICE).forEach(function(r){
     var el=document.getElementById('rp-'+r);
     var v=el?+el.value:RPRICE[r];
     if(v>0)newPrices[r]=v;
+    else if(_nuriKeep0&&v===0)newPrices[r]=0;  // ★ 누리 전용: 단가 아직 없는(0원) 라우트도 목록에 남김
   });
   Object.keys(RPRICE).forEach(function(k){delete RPRICE[k];});
   Object.assign(RPRICE,newPrices);
