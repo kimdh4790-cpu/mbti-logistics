@@ -1643,6 +1643,21 @@ function _nuriIncSplitNote(rds){
   if(!has)return '';
   return '주간 인센 '+d+'건 · 심야 인센 '+n+'건'+(ex>0?' · 인센 제외 '+ex+'건':'');
 }
+// ★ 누리 전용(사용자 2026-12-12): 미계약건 단가를 캠프 이름(부산이면 W2)이 아니라 기사가 실제 탄 시간대로 고름
+//   주간(부산1·부산5·창원1 등) → W2 주간 단가, 심야(울산2·부산5·제주1 등) → W1 야간 단가. 엑셀 '미계약 라우트' 줄엔 캠프·시간대가 없어서
+//   같은 기사의 배송 줄 주간/심야 건수 중 많은 쪽으로 정함. 누리가 아니거나 시간대 기록이 없으면 null → 기존 방식 그대로
+function _nuriNocontW2(x){
+  if(!x||!(x.campFromRows||x.rowCampCnt))return null;
+  var d=0,n=0;
+  (x.routeDetails||[]).forEach(function(rd){
+    var sh=rd&&rd.shift;if(!sh)return;
+    if(sh['주간'])d+=(sh['주간'].cnt||0)+(sh['주간'].ret||0);
+    if(sh['심야'])n+=(sh['심야'].cnt||0)+(sh['심야'].ret||0);
+  });
+  if(d+n<=0)return null;
+  return d>=n;
+}
+function _nocontIsW2Of(x){var v=_nuriNocontW2(x);return v===null?((x&&x.camp)||'').includes('부산'):v;}
 // 인센 계산용 건수 = 배송건수 − 누리 제외 건수 (누리 아니면 incExCnt 없음 → 그대로)
 function _incCntOf(rd){return Math.max(0,(rd&&rd.cnt||0)-(rd&&rd.incExCnt||0));}
 function _getIncSetting(driver,route){
@@ -1869,7 +1884,7 @@ function calcNet(x){
   var inc=+x.inc||0;
   // ★ 미계약건: 항상 RPRICE['nocont_w1/w2'] × 건수 재계산 (저장값·엑셀금액 무시)
   var _nocontCnt=+x.nocontCnt||0;
-  var _nocontIsW2=(x.camp||'').includes('부산');
+  var _nocontIsW2=_nocontIsW2Of(x);  // ★ 누리는 시간대 기준
   var _nocontUnit=_nocontIsW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
   // ★ RPRICE에 미계약 단가 없으면 저장된 엑셀 금액 사용 (fallback)
   var nocont=_nocontCnt>0
@@ -4919,6 +4934,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           var nocontCntVal=dm.nocontCnt||0;
           var _nocontCamp=dm.camp||'';
           var _isW2=_nocontCamp.includes('부산');
+          var _nuriW2=_nuriNocontW2({rowCampCnt:dm.rowCampCnt,routeDetails:routeDetails});if(_nuriW2!==null)_isW2=_nuriW2;  // ★ 누리 전용: 시간대 기준
           var nocontUnit=_isW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
           var nocontAmtCalc=nocontCntVal>0 ? nocontCntVal*nocontUnit : 0;
           // (RPRICE 단가 미설정 시 0 — 엑셀금액 fallback 없음)
@@ -32678,7 +32694,7 @@ function _showSEModal(s){
         if(s.nocontManual) return +s.nocont||0;
         // RPRICE 기반 재계산 우선, 없으면 저장값
         var _cnt=+s.nocontCnt||0;
-        var _isW2=(s.camp||'').includes('부산');
+        var _isW2=_nocontIsW2Of(s);
         var _unit=_isW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
         return _cnt>0&&_unit>0 ? _cnt*_unit : (+s.nocont||+s.nocontAmt||0);
       })(),
@@ -33023,7 +33039,7 @@ function _saveSECurrent(){
   // 계산값과 다르면 수동 수정으로 표시
   var _nocontCalc=(function(){
     var _cnt=+(cached&&cached.nocontCnt)||0;
-    var _isW2=(cached&&(cached.camp||'').includes('부산'))||false;
+    var _isW2=cached?_nocontIsW2Of(cached):false;
     var _unit=_isW2?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
     return _cnt>0&&_unit>0?_cnt*_unit:0;
   })();
@@ -35537,6 +35553,7 @@ function pagePrices(tabMode){
   el.appendChild(_routeInfo);
     var _noContCard=document.createElement('div');
     _noContCard.id='nocont-price-card';
+    var _nocontNuriLbl=!!(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;}));  // ★ 누리 전용 설명 글
     _noContCard.className='card';
     _noContCard.style.cssText='margin-bottom:14px';
     _noContCard.innerHTML='<div class="ch"><span class="ct">📦 미계약건 단가 설정</span>'
@@ -35546,12 +35563,12 @@ function pagePrices(tabMode){
       +'<div style="font-size:12px;font-weight:700;color:#7c3aed;margin-bottom:6px">🌙 WAVE1 야간 단가</div>'
       +'<input id="rp-nocont-w1" type="number" value="'+(RPRICE['nocont_w1']||0)+'" step="50" min="0"'
       +' style="width:100%;padding:8px;border:1.5px solid rgba(139,92,246,.4);border-radius:8px;font-size:16px;font-weight:800;text-align:center;background:var(--bg);color:#7c3aed">'
-      +'<div style="font-size:10px;color:var(--text3);margin-top:4px;text-align:center">진주M·대구2 야간</div></div>'
+      +'<div style="font-size:10px;color:var(--text3);margin-top:4px;text-align:center">'+(_nocontNuriLbl?'울산2·부산5·제주1 심야':'진주M·대구2 야간')+'</div></div>'
       +'<div style="background:var(--bg3);border-radius:10px;padding:12px;border:1px solid rgba(249,115,22,.3)">'
       +'<div style="font-size:12px;font-weight:700;color:#ea580c;margin-bottom:6px">☀️ WAVE2 주간 단가</div>'
       +'<input id="rp-nocont-w2" type="number" value="'+(RPRICE['nocont_w2']||0)+'" step="50" min="0"'
       +' style="width:100%;padding:8px;border:1.5px solid rgba(249,115,22,.4);border-radius:8px;font-size:16px;font-weight:800;text-align:center;background:var(--bg);color:#ea580c">'
-      +'<div style="font-size:10px;color:var(--text3);margin-top:4px;text-align:center">부산1·2·3 주간</div></div>'
+      +'<div style="font-size:10px;color:var(--text3);margin-top:4px;text-align:center">'+(_nocontNuriLbl?'부산1·부산5·창원1 주간':'부산1·2·3 주간')+'</div></div>'
       +'</div>';
     el.innerHTML='';
     // 미계약건 단가 — 드라이버 제외 (관리자는 모두 표시)
