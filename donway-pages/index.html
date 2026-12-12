@@ -35775,9 +35775,7 @@ function pagePrices(tabMode){
     if(!_isDriverUser) el.appendChild(_noContCard);
     if(!_isDriverUser&&_nocontNuriLbl){  // ★ 누리 전용: 캠프×시간대 단가 칸
       var _csBox=document.createElement('div');_csBox.id='nocont-cs-box';_noContCard.appendChild(_csBox);
-      _loadNocontCS(did).then(function(){_renderNocontCS();_renderRpriceCS(did);});
-      var _rcsCard=document.createElement('div');_rcsCard.className='card';_rcsCard.style.marginBottom='14px';_rcsCard.id='rp-cs-card';
-      el.appendChild(_rcsCard);
+      _loadNocontCS(did).then(function(){_renderNocontCS();});  // 라우트 주간/심야 단가는 아래 '라우트별 단가 수정' 캠프 패널에서 (PR 410 '나눠 넣기' 카드 대체)
     }
     var _rpDiv=document.createElement('div');_rpDiv.id='rp-main-area';
     el.appendChild(_rpDiv);
@@ -36313,6 +36311,7 @@ function _renderPrices(c){
       +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;padding:8px 12px;background:'+cg.color+'22;border-left:4px solid '+cg.color+';border-radius:0 8px 8px 0">'
       +'<span style="font-size:13px;font-weight:800;color:'+cg.color+'">🏭 '+cg.name+'</span>'
       +'<span style="font-size:10px;color:var(--text3)">'+cg.routes.length+'개 라우트</span></div>';
+    editHTML+='<div id="rpgrid-'+cid+'">';  // ★ 누리 전용: 주간/심야로 다시 그림 (_nuriRpShiftRender)
     if(cg.routes.length){
       editHTML+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;margin-bottom:12px">';
       cg.routes.forEach(function(r){
@@ -36327,6 +36326,7 @@ function _renderPrices(c){
       });
       editHTML+='</div>';
     }
+    editHTML+='</div>';
     editHTML+='<div style="display:flex;gap:5px;margin-bottom:4px">'
       +'<input id="rp-nk-'+cid+'" type="text" placeholder="신규 라우트 코드" maxlength="8"'
       +' style="flex:1;padding:6px 10px;border:1.5px solid var(--border);border-radius:var(--r);font-size:12px;text-transform:uppercase;background:var(--bg);color:var(--text)" oninput="this.value=this.value.toUpperCase()">'
@@ -36338,6 +36338,72 @@ function _renderPrices(c){
   editHTML+='</div>';
   c.innerHTML=nocontHTML+viewHTML+editHTML;
   if(campGroups.length)setTimeout(function(){showRpCampTab(campGroups[0].name);},10);
+  if(_isNuriCo(null))_nuriRpShiftRender(campGroups);  // ★ 누리 전용: 캠프 안 주간/심야 나눠 단가 등록
+}
+// ★ 누리 전용(사용자 2026-12-12 "단가등록 주간.심야 분리해 단가가 틀려"):
+//   캠프 패널 안에 주간/심야 버튼 → 그 캠프·시간대 라우트만 보이고 단가를 따로 넣음.
+//   저장: settings/{did}_routePricesCS.prices['라우트|캠프|시간대'] (PR 410과 같은 곳), 그 라우트가 한 캠프·시간대뿐이면 RPRICE에도.
+var _nuriRpShiftSel={},_nuriRpCombos=null;
+function _nuriCampKey(c){return String(c||'').replace(/캠프/g,'').replace(/\s/g,'');}
+function _nuriRpShiftRender(campGroups){
+  var did=window._adminViewDealerId||(_CU&&_CU.dealerId);
+  if(!did||!window._db)return;
+  _loadNocontCS(did).then(function(){  // 저장된 주간/심야 단가 먼저 (안 읽고 저장하면 덮어씀)
+    return window._db.collection('settlements').where('dealerId','==',did).where('campFromRows','==',true).get();
+  }).then(function(snap){
+    var m={};  // '라우트|캠프|시간대' → 1
+    snap.docs.forEach(function(d){
+      var x=d.data();
+      (x.routeDetails||[]).forEach(function(rd){
+        if(!rd||!rd.route)return;
+        if(rd.cs){Object.keys(rd.cs).forEach(function(k){m[rd.route+'|'+k]=1;});return;}
+        if(rd.shift){var c=_nuriCampKey(_getRouteCamp(rd.route));if(c&&c!=='기타')Object.keys(rd.shift).forEach(function(sh){m[rd.route+'|'+c+'|'+sh]=1;});}
+      });
+    });
+    Object.keys(_RPRICE_CS).forEach(function(k){if(k.split('|').length===3)m[k]=1;});
+    _nuriRpCombos=Object.keys(m).sort();
+    campGroups.forEach(function(cg){_nuriRpDrawCamp(cg);});
+  }).catch(function(){});
+}
+function _nuriRpDrawCamp(cg){
+  var cid=cg.name.replace(/\s/g,'_');
+  var box=document.getElementById('rpgrid-'+cid);if(!box||!_nuriRpCombos)return;
+  var ck=_nuriCampKey(cg.name);
+  var by={주간:[],심야:[]};
+  _nuriRpCombos.forEach(function(k){var p=k.split('|');if(p[1]===ck&&by[p[2]])by[p[2]].push(p[0]);});
+  if(!by.주간.length&&!by.심야.length)return;  // 시간대 기록 없으면 예전 그대로
+  var sel=_nuriRpShiftSel[cid]||(by.주간.length?'주간':'심야');_nuriRpShiftSel[cid]=sel;
+  var tab=function(sh){var on=sh===sel,n=by[sh].length,col=sh==='심야'?'#7c3aed':'#ea580c';
+    return '<button type="button" onclick="_nuriRpShiftSel[\''+cid+'\']=\''+sh+'\';_nuriRpDrawCamp({name:\''+esc(cg.name)+'\',color:\''+cg.color+'\'})" style="min-height:40px;padding:6px 16px;border-radius:20px;font-size:13px;font-weight:800;cursor:pointer;border:2px solid '+col+';background:'+(on?col:'transparent')+';color:'+(on?'#fff':col)+'"'+(n?'':' disabled')+'>'+(sh==='심야'?'🌙 ':'☀️ ')+sh+' '+n+'개</button>';};
+  var html='<div style="display:flex;gap:8px;margin-bottom:10px">'+tab('주간')+tab('심야')+'</div>'
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;margin-bottom:12px">';
+  by[sel].sort().forEach(function(r){
+    var k=r+'|'+ck+'|'+sel,v=+_RPRICE_CS[k]||RPRICE[r]||0;
+    html+='<div style="display:flex;flex-direction:column;align-items:center;background:var(--bg3);border-radius:8px;padding:8px 4px;border:1px solid '+cg.color+'44">'
+      +'<div style="font-size:10px;font-weight:700;color:'+cg.color+';margin-bottom:3px">'+esc(r)+'</div>'
+      +'<input class="rpcs-inp" data-k="'+esc(k)+'" type="number" value="'+v+'" oninput="_nuriRpCsInput()"'
+      +' style="width:100%;text-align:center;padding:5px;border:1px solid var(--border);border-radius:5px;font-size:13px;font-weight:700;background:var(--bg);color:var(--teal)">'
+      +'<div style="font-size:9px;color:var(--text3);margin-top:2px">'+sel+'</div></div>';
+  });
+  html+='</div>';
+  box.innerHTML=html;
+  var hd=box.parentNode&&box.parentNode.querySelector('span[style*="font-size:10px"]');
+  if(hd)hd.textContent='주간 '+by.주간.length+'개 · 심야 '+by.심야.length+'개 라우트';
+}
+function _nuriRpCsInput(){
+  _debounce('rpcs-autosave',function(){
+    var did=window._adminViewDealerId||(_CU&&_CU.dealerId);if(!did||!window._db)return;
+    var cnt={};(_nuriRpCombos||[]).forEach(function(k){var r=k.split('|')[0];cnt[r]=(cnt[r]||0)+1;});
+    var rpUpd={};
+    document.querySelectorAll('.rpcs-inp').forEach(function(el){
+      var k=el.dataset.k,r=k.split('|')[0],v=+el.value||0;
+      if(v>0)_RPRICE_CS[k]=v;else delete _RPRICE_CS[k];
+      if(cnt[r]===1&&v>0&&RPRICE[r]!==v){RPRICE[r]=v;rpUpd[r]=v;}  // 한 캠프·시간대뿐인 라우트는 단가표에도
+    });
+    var ps=[window._db.collection('settings').doc(did+'_routePricesCS').set({dealerId:did,prices:Object.assign({},_RPRICE_CS)})];
+    if(Object.keys(rpUpd).length)ps.push(window._db.collection('settings').doc(did+'_routePrices').set(rpUpd,{merge:true}));
+    Promise.all(ps).then(function(){_showAutoSaved('주간·심야 단가 저장됨');}).catch(function(e){toast('❌ '+e.message);});
+  },1200);
 }
 function toggleRpCamp(gid){
   var b=document.getElementById(gid);var a=document.getElementById(gid+'_a');
