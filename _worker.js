@@ -2983,6 +2983,7 @@ async function acceptExchange(){
           let routeRows = '';
           let totalDcnt = 0, totalRcnt = 0, totalAmt = 0;
           const rdArr = f['routeDetails']?.arrayValue?.values || [];
+          let _nuriHasShift = false;
           rdArr.forEach(rv => {
             const rf = rv.mapValue?.fields || {};
             const route = rf.route?.stringValue || '';
@@ -3000,6 +3001,22 @@ async function acceptExchange(){
               <td class="num">₩${price.toLocaleString()}</td>
               <td class="num bold blue">₩${amt.toLocaleString()}</td>
             </tr>`;
+            // ★ 누리 전용: 주간/심야 건수·인센 제외 표시 (대리점 정산서와 같게)
+            const _sh = rf.shift?.mapValue?.fields;
+            if (_sh) {
+              _nuriHasShift = true;
+              const _np = (v, k) => parseFloat(v?.[k]?.integerValue || v?.[k]?.doubleValue || 0);
+              const _parts = [];
+              ['주간', '심야'].forEach(k => {
+                const v = _sh[k]?.mapValue?.fields; if (!v) return;
+                const c = _np(v, 'cnt'), r = _np(v, 'ret'), ex = _np(v, 'ex');
+                if (!(c || r)) return;
+                let t = k + ' ' + c + '건' + (r ? '·반품 ' + r : '');
+                if (ex > 0) t += (ex >= c ? ' (인센 제외)' : ' (인센 제외 ' + ex + '건)');
+                _parts.push(t);
+              });
+              if (_parts.length) routeRows += `<tr><td colspan="5" style="padding:2px 8px 6px 16px;font-size:10px;color:#64748b;border-top:none">${_parts.join(' / ')}</td></tr>`;
+            }
           });
 
           // 일일 상세 내역 (5일씩 show/hide 페이지네이션)
@@ -3098,7 +3115,8 @@ async function acceptExchange(){
           let addRows = '';
           addRows += `<tr><td class="item">③ 프레시백 회수금액</td><td class="amt green">+₩${fresh.toLocaleString()}</td></tr>`;
           // ★ 누리 전용: 인센 제외 캠프만 탄 기사(인센 0원)는 ④ 줄 자체를 숨김 (대리점 정산서 화면과 같게)
-          const _nuriNoFinc = !(finc > 0) && rdArr.some(rv => { const rf = rv.mapValue?.fields || {}; return parseFloat(rf.incExCnt?.integerValue || rf.incExCnt?.doubleValue || 0) > 0; });
+          // (대리점 정산서 _hideRow와 같은 기준: 주간/심야 기록이 있는 누리 정산 + 인센 0원)
+          const _nuriNoFinc = !(finc > 0) && (_nuriHasShift || rdArr.some(rv => { const rf = rv.mapValue?.fields || {}; return parseFloat(rf.incExCnt?.integerValue || rf.incExCnt?.doubleValue || 0) > 0; }));
           if (!_nuriNoFinc) addRows += `<tr><td class="item">④ 프레시백 인센티브${fincPer>0?' <small>('+dcnt+'건 × '+fincPer+'원)</small>':''}</td><td class="amt green">+₩${finc.toLocaleString()}</td></tr>`;
           if(incReason) addRows += `<tr><td class="item" style="padding-left:16px;color:#6b7280;font-size:11px">└ 가중요인: ${incReason}</td><td class="amt green" style="font-size:11px"></td></tr>`;
           addRows += `<tr><td class="item">⑤ 미계약건</td><td class="amt green">+₩${nocont.toLocaleString()}</td></tr>`;
