@@ -1630,7 +1630,7 @@ function _nuriIncRouteNote(rds,uid){
     var n=_incCntOf(rd);if(!(n>0))return;
     var st=(typeof _getIncSetting==='function')?_getIncSetting(uid||'',rd.route):{on:true,rate:1};
     if(!st||!st.on||!(st.rate>0))return;
-    parts.push(rd.route+' '+n.toLocaleString()+'건');
+    parts.push(rd.route+' '+n.toLocaleString()+'건×'+st.rate+'원='+(n*st.rate).toLocaleString()+'원');  // 라우트별 인센 금액
   });
   return parts.join(' · ');
 }
