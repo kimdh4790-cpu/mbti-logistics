@@ -1658,6 +1658,23 @@ function _nuriNocontW2(x){
   return d>=n;
 }
 function _nocontIsW2Of(x){var v=_nuriNocontW2(x);return v===null?((x&&x.camp)||'').includes('부산'):v;}
+// ★ 누리 전용: 기사들의 서브 아이디 → 본 아이디 표 {서브(소문자): 본 아이디}. 서브 아이디 없는 업체는 {} → 무영향
+function _nuriSubIdMap(drivers){
+  var m={};
+  (drivers||[]).forEach(function(d){
+    var main=String((d&&(d.userId||d.coupangId))||'').replace(/@[a-z0-9@._-]+$/i,'').trim();
+    if(!main||!d.subIds||!d.subIds.length)return;
+    d.subIds.forEach(function(x){
+      var k=String(x||'').replace(/@[a-z0-9@._-]+$/i,'').trim().toLowerCase();
+      if(k&&k!==main.toLowerCase())m[k]=main;
+    });
+  });
+  return m;
+}
+function _parseSubIds(v){
+  var seen={};
+  return String(v||'').split(/[,\s]+/).map(function(x){return x.replace(/@[a-z0-9@._-]+$/i,'').trim();}).filter(function(x){var k=x.toLowerCase();if(!x||seen[k])return false;seen[k]=1;return true;});
+}
 // 인센 계산용 건수 = 배송건수 − 누리 제외 건수 (누리 아니면 incExCnt 없음 → 그대로)
 function _incCntOf(rd){return Math.max(0,(rd&&rd.cnt||0)-(rd&&rd.incExCnt||0));}
 function _getIncSetting(driver,route){
@@ -4371,6 +4388,9 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         else if(cn3.indexOf('배송유형')===0)rColShift=c3;
       }
 
+      // ★ 누리 전용(사용자 2026-12-12): 기사 관리 '서브 아이디' → 본 아이디로 합산. 엑셀 업체명에 '누리'가 있는 줄만 바꿈
+      var _nuriSubMap=_nuriSubIdMap(fbDrivers);
+      var _nuriSubUsed=false;
       // ── Raw 시트 파싱 → drvMap 구성
       var drvMap={};  // cleanId → {camp, routes, dcnt, rcnt, ...}
       var _rawEcoAmt=0; // 에코백 회수 인센티브 합산
@@ -4384,6 +4404,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         var cleanId=userId.replace(/@[a-z0-9@._-]+$/i,'').trim();  // @df 등 제거
         // 유효하지 않은 ID 스킵 (한글 포함, 공백, 특수단어)
         if(!cleanId||/[ㄱ-ㅎ가-힣]/.test(cleanId)||cleanId.length>30)continue;
+        if(rColCo>=0&&_nuriSubMap[cleanId.toLowerCase()]&&String(row[rColCo]||'').indexOf('누리')>=0){cleanId=_nuriSubMap[cleanId.toLowerCase()];_nuriSubUsed=true;}  // ★ 누리 전용: 서브 아이디 → 본 아이디
         var divVal=String(row[rColDiv]||'').trim();
         var rowDateRaw=row[rColDate];
         var rowDate='';
@@ -4648,6 +4669,14 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             var tr=total[tj];if(!tr||!tr[tID])continue;
             var tid=String(tr[tID]).replace(/@[a-z0-9@._-]+$/i,'').trim();
             if(!tid||tid==='ID')continue;
+            if(_nuriSubUsed&&_nuriSubMap[tid.toLowerCase()]){  // ★ 누리 전용: 서브 아이디 금액은 본 아이디에 더함
+              var _mt=_nuriSubMap[tid.toLowerCase()],_o=totalMap[_mt]||{freshAmt:0,incAmt:0,dmgAmt:0,totalAmt:0};
+              _o.freshAmt+=Number(tr[tFresh])||0;_o.incAmt+=Number(tr[tInc])||0;_o.dmgAmt+=Number(tr[tDmg])||0;_o.totalAmt+=Number(tr[tTotal])||0;
+              totalMap[_mt]=_o;continue;
+            }
+            if(_nuriSubUsed&&totalMap[tid]){  // ★ 누리 전용: 본 아이디가 서브보다 뒤에 나와도 합산 유지
+              totalMap[tid].freshAmt+=Number(tr[tFresh])||0;totalMap[tid].incAmt+=Number(tr[tInc])||0;totalMap[tid].dmgAmt+=Number(tr[tDmg])||0;totalMap[tid].totalAmt+=Number(tr[tTotal])||0;continue;
+            }
             // ★ 정산총괄 = VAT제외 기준 → ×1.1 해서 VAT포함으로 저장
             // ★ raw값 저장 (VAT제외) — display/calcNet에서 ×1.1 처리
             totalMap[tid]={
@@ -4729,6 +4758,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         for(var di=1;di<dmgRows.length;di++){
           var dr=dmgRows[di];if(!dr||!dr[dID])continue;
           var did=String(dr[dID]).replace(/@[a-z0-9@._-]+$/i,'').trim();
+          if(_nuriSubUsed&&_nuriSubMap[did.toLowerCase()])did=_nuriSubMap[did.toLowerCase()];  // ★ 누리 전용: 서브 아이디 분실·파손도 본 아이디로
           var dname=String(dr[dName]||'').trim();
           var damt=Number(dr[dAmt])||0;
           // ★ 날짜 파싱 (아이디지원 날짜별 분실 계산용)
@@ -34632,10 +34662,13 @@ function editDriver(id){
       :['기타']);
 
     // 본문 HTML (입력필드 — onclick 없음, 안전)
+    // ★ 누리 전용: 서브 아이디 칸 (누리 업체이거나 이미 등록된 기사만)
+    var _showSub=!!((d.subIds&&d.subIds.length)||String((_CU&&_CU.companyName)||'').indexOf('누리')>=0||(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;})));
     var body=document.createElement('div');
     body.innerHTML=
       '<div class="gr"><div class="fg"><label>성함</label><input id="edr-name" value="'+esc(d.name||'')+'"></div>'+
-      '<div class="fg"><label>쿠팡 ID</label><input id="edr-uid" value="'+esc(d.userId||'')+'" style="font-family:monospace"></div></div>'+
+      '<div class="fg"><label>쿠팡 ID'+(_showSub?' (본 아이디)':'')+'</label><input id="edr-uid" value="'+esc(d.userId||'')+'" style="font-family:monospace"></div></div>'+
+      (_showSub?'<div class="fg"><label>서브 아이디 <span style="font-weight:400;color:var(--text3);font-size:11px">(쉼표로 여러 개, 엑셀 정산 때 본 아이디로 합산)</span></label><input id="edr-subids" value="'+esc((d.subIds||[]).join(', '))+'" placeholder="abc123, def456" style="font-family:monospace"></div>':'')+
       '<div class="gr">'+
         '<div class="fg"><label>보험유형</label><select id="edr-instype">'+
           '<option value="contractor"'+(d.insType==='contractor'?' selected':'')+'>사업자(고용·산재)</option>'+
@@ -35234,6 +35267,8 @@ function saveDriver(id){
     if(r&&valEl){var v=parseFloat(valEl.value);if(v>0)priceOverride[r]=v;}
   });
   payload.priceOverride=priceOverride;
+  var _subEl=document.getElementById('edr-subids');  // ★ 누리 전용: 칸이 있을 때만 저장
+  if(_subEl)payload.subIds=_parseSubIds(_subEl.value).filter(function(x){return x.toLowerCase()!==String(payload.userId||'').toLowerCase();});
   _db.collection('drivers').doc(id).update(payload).then(function(){
     var mo=document.getElementById('mo-edit-dr');if(mo)mo.remove();
     _drvCache=null;
