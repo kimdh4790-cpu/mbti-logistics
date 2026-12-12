@@ -31283,6 +31283,7 @@ async function _sendAlimtalkWithStmt(x,r,name,month,net,phone,coName){
       etcMinusReason:x.etcMinusReason||'', dmgReason:x.dmgReason||'',
       etcPlusReason:x.etcPlusReason||'',
       etcPlusTL:x.etcPlusTL||0, etcPlusTLReason:x.etcPlusTLReason||'',
+      etcPlus2:+x.etcPlus2||0, etcPlus2Reason:x.etcPlus2Reason||'', etcMinus2:+x.etcMinus2||0, etcMinus2Reason:x.etcMinus2Reason||'',  // ★ 누리: 기타 두 번째 칸
       deduct:x.deduct||0,
       dcnt:x.dcnt||x.totalCount||0,
       fincPerUnit:x._fincPerUnit||r._fincPerUnit||0,
@@ -32670,8 +32671,10 @@ function _showSEModal(s){
       note:(s.nocontCnt?s.nocontCnt+'건'+(s.nocontManual?' (수동수정)':''):' 사유 입력'),
       hasReason:true,reasonId:'se-nocont-reason',reasonVal:s.nocontReason||''},
     {ic:'⚠️',n:'⑥ 분실/파손 공제',id:'se-dmg',val:s.dmg||0,sign:'-',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-dmg-reason',reasonVal:s.dmgReason||''},
-    {ic:'➕',n:'⑦ 기타(+)'+(s.etcPlusTL?'<span style="font-size:9px;color:#7c3aed;margin-left:4px">+팀장수수료 '+(s.etcPlusTL).toLocaleString()+'원</span>':''),id:'se-etc-plus',val:(s.etcPlus||0)+(s.etcPlusTL||0),sign:'+',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-plus-reason',reasonVal:(s.etcPlusTL?(s.etcPlusReason?s.etcPlusReason+' / ':'')+s.etcPlusTLReason:s.etcPlusReason||'')},
-    {ic:'➖',n:'⑧ 기타(-)',id:'se-etc-minus',val:s.etcMinus||0,sign:'-',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-minus-reason',reasonVal:s.etcMinusReason||''},
+    {ic:'➕',n:'⑦ 기타(+)'+(s.etcPlusTL?'<span style="font-size:9px;color:#7c3aed;margin-left:4px">+팀장수수료 '+(s.etcPlusTL).toLocaleString()+'원</span>':''),id:'se-etc-plus',val:Math.max(0,(s.etcPlus||0)-(s.campFromRows?(+s.etcPlus2||0):0))+(s.etcPlusTL||0),sign:'+',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-plus-reason',reasonVal:(s.etcPlusTL?(s.etcPlusReason?s.etcPlusReason+' / ':'')+s.etcPlusTLReason:s.etcPlusReason||'')},
+    s.campFromRows?{ic:'➕',n:'⑦ 기타(+) 2',id:'se-etc-plus2',val:+s.etcPlus2||0,sign:'+',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-plus2-reason',reasonVal:s.etcPlus2Reason||''}:null,  // ★ 누리 전용: 기타(+) 두 번째 칸
+    {ic:'➖',n:'⑧ 기타(-)',id:'se-etc-minus',val:Math.max(0,(s.etcMinus||0)-(s.campFromRows?(+s.etcMinus2||0):0)),sign:'-',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-minus-reason',reasonVal:s.etcMinusReason||''},
+    s.campFromRows?{ic:'➖',n:'⑧ 기타(-) 2',id:'se-etc-minus2',val:+s.etcMinus2||0,sign:'-',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-minus2-reason',reasonVal:s.etcMinus2Reason||''}:null,  // ★ 누리 전용: 기타(-) 두 번째 칸
     {ic:'💸',n:'⑨ 가불 공제',id:'se-adv',val:s.adv||0,sign:'-',editable:true,note:'가불 금액'}
   ];
   var itemSec=document.createElement('div');
@@ -32890,7 +32893,7 @@ function updSECalc(){
   if(vR)vR.textContent='₩'+fmt(totalRamt);
   // 항목별 합산
   var fresh=gv('se-fresh'),finc=gv('se-finc'),inc=gv('se-inc'),nocont=gv('se-nocont');
-  var dmg=gv('se-dmg'),etcP=gv('se-etc-plus'),etcM=gv('se-etc-minus'),adv=gv('se-adv');
+  var dmg=gv('se-dmg'),etcP=gv('se-etc-plus')+gv('se-etc-plus2'),etcM=gv('se-etc-minus')+gv('se-etc-minus2'),adv=gv('se-adv');  // ★ 누리: 2번째 칸 포함(없으면 0)
   var taxBase=totalDamt+totalRamt+fresh+finc+nocont+etcP;  // ★ inc 제외 (세금계산서 base 아님)
   var supplyAmt=Math.round(taxBase/1.1);
   var vatAmt=taxBase-supplyAmt;
@@ -32995,6 +32998,10 @@ function _saveSECurrent(){
   var _etcPlusTLVal=+(cached&&cached.etcPlusTL)||0;
   var etcPlus=Math.max(0,_etcPlusRaw-_etcPlusTLVal);  // ★ 팀장수수료는 etcPlusTL로 별도 저장 → etcPlus에서 제거
   var etcMinus=gv('se-etc-minus'),adv=gv('se-adv');
+  // ★ 누리 전용: 기타(+)·기타(-) 두 번째 칸 — 합계는 etcPlus/etcMinus에 넣고 따로도 저장
+  var _hasEtc2=!!document.getElementById('se-etc-plus2');
+  var etcPlus2=gv('se-etc-plus2'),etcMinus2=gv('se-etc-minus2');
+  etcPlus+=etcPlus2;etcMinus+=etcMinus2;
   var finc=gv('se-finc');
   var nocont=gv('se-nocont');
   var nocontReason=(document.getElementById('se-nocont-reason')||{value:''}).value.trim();
@@ -33048,6 +33055,10 @@ function _saveSECurrent(){
     camp:cached?cached.camp||'':'',
     updatedAt:new Date().toISOString()
   };
+  if(_hasEtc2){
+    payload.etcPlus2=etcPlus2;payload.etcPlus2Reason=(document.getElementById('se-etc-plus2-reason')||{value:''}).value.trim();
+    payload.etcMinus2=etcMinus2;payload.etcMinus2Reason=(document.getElementById('se-etc-minus2-reason')||{value:''}).value.trim();
+  }
   var bizNum=(document.getElementById('se-biznum')||{value:''}).value.trim();
   var bizName=(document.getElementById('se-bizname')||{value:''}).value.trim();
   var bizRep=(document.getElementById('se-bizrep')||{value:''}).value.trim();
