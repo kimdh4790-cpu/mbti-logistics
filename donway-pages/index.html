@@ -4536,6 +4536,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           if(rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0&&campName&&campName!=='기타'){
             if(!drvMap[cleanId].rowCampCnt)drvMap[cleanId].rowCampCnt={};
             drvMap[cleanId].rowCampCnt[campName]=(drvMap[cleanId].rowCampCnt[campName]||0)+dcnt+rcnt;
+            if(!drvMap[cleanId].rowCampDcnt)drvMap[cleanId].rowCampDcnt={};
+            drvMap[cleanId].rowCampDcnt[campName]=(drvMap[cleanId].rowCampDcnt[campName]||0)+dcnt;  // 캠프별 배송건수(엑셀 줄 그대로)
           }
           drvMap[cleanId].routes[route].ret+=rcnt;
           drvMap[cleanId].routes[route].delAmt+=delAmt;
@@ -4922,6 +4924,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             camp:(function(){var m=dm.rowCampCnt;if(!m)return dm.camp||drvObj.camp||'';  // ★ 누리 전용: 엑셀 줄 캠프 중 건수 많은 곳
               return Object.keys(m).sort(function(a,b){return m[b]-m[a];})[0];})(),
             campFromRows:!!dm.rowCampCnt,
+            campDcnt:dm.rowCampDcnt||null,  // ★ 누리 전용: 캠프별 배송건수 (두 캠프 오간 기사는 나눠 셈)
             coupangTotal:coupangRawTotal,  // 쿠팡→대리점 원본금액(VAT제외)
             seasonDetails:seasonDetails,  // 재계약 시즌 기간별 상세
             jobsub:'쿠팡', month:month,
@@ -30507,7 +30510,8 @@ function pageSettle(){
       var mbv2=cTotalVat2-taxBase2-ins2;
       var campProfit2=mbv2-Math.round(mbv2*0.1);
       if(!byCamp[cc])byCamp[cc]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};
-      byCamp[cc].cnt++;byCamp[cc].net+=r.net||0;byCamp[cc].dcnt+=(s.dcnt||0);
+      byCamp[cc].cnt++;byCamp[cc].net+=r.net||0;
+      _addCampDcnt(byCamp,s,cc,function(){return {cnt:0,net:0,dcnt:0,totalVat:0,profit:0};});
       byCamp[cc].totalVat+=cTotalVat2;byCamp[cc].profit+=campProfit2;
     });
     var byMonth={};
@@ -30533,7 +30537,7 @@ function pageSettle(){
           var mbv3=ctv3-tb3-ins3;
           var cp3=mbv3-Math.round(mbv3*0.1);
           if(!prevCamp[cc])prevCamp[cc]={dcnt:0,profit:0};
-          prevCamp[cc].dcnt+=(s.dcnt||0);prevCamp[cc].profit+=cp3;
+          _addCampDcnt(prevCamp,s,cc,function(){return {dcnt:0,profit:0};});prevCamp[cc].profit+=cp3;
         });
       }
     }
@@ -30730,6 +30734,13 @@ function _dynCampList(items,keyFn){
 }
 var CAMP_LIST_S=[];  // 동적 (pageSettlements 시 갱신)
 var CAMP_COL_S={};   // 동적
+// ★ 누리 전용: 캠프별 배송건수를 엑셀 줄 캠프대로 나눠 더함 (campDcnt 없으면 기존처럼 한 캠프에 전부)
+function _addCampDcnt(map,s,cc,init){
+  var cd=s&&s.campDcnt;
+  if(cd&&Object.keys(cd).length){
+    Object.keys(cd).forEach(function(k){var kk=String(k).replace('캠프','').trim();if(!map[kk])map[kk]=init();map[kk].dcnt+=(cd[k]||0);});
+  } else { if(!map[cc])map[cc]=init(); map[cc].dcnt+=(s.dcnt||0); }
+}
 function _getSettleCamp(x){
   // ★ 누리 전용(2026-12-12): 라우트 번호가 캠프끼리 겹쳐서 라우트로 캠프를 고르면 틀림 → 엑셀 줄 캠프로 저장한 값 사용
   if(x&&x.campFromRows&&x.camp)return String(x.camp).replace('캠프','').trim();
