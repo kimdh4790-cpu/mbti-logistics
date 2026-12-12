@@ -32697,6 +32697,7 @@ function _showSEModal(s){
 
   (s.routeDetails||[]).sort(function(a,b){return (a.route||'').localeCompare(b.route||'');}).forEach(function(rd,idx){
     var price=rd.unitPrice||RPRICE[rd.route]||0;
+    if(s.campFromRows)price=_nuriRouteUnit(s,rd);  // ★ 누리 전용: 개별 단가 > 라우트 단가표 > 엑셀 단가 (calcNet과 같은 순서)
     var dAmt=(rd.cnt||0)*price;var rAmt=(rd.ret||0)*price;
     var tr=document.createElement('tr');
     var _shN=_nuriShiftNote(rd);
@@ -33108,6 +33109,7 @@ function _saveSECurrent(){
   var newDamt=0,newRamt=0;
   rds.forEach(function(rd){
     var price=RPRICE[rd.route]>0?RPRICE[rd.route]:(rd.unitPrice||0);
+    if(cached&&cached.campFromRows)price=_nuriRouteUnit(cached,rd);  // ★ 누리 전용: 저장 때도 개별 단가 우선
     newDamt+=(rd.cnt||0)*price;newRamt+=(rd.ret||0)*price;
   });
   if(!newDamt&&cached)newDamt=cached.damt||0;
@@ -33401,6 +33403,16 @@ function _saveSE(id){
 }
 // ══ 자동화 액션 함수 ══
 
+// ★ 누리 전용: 라우트 단가 순서 — 기사 개별 단가 > 라우트 단가표 > 엑셀 단가 (calcNet과 같음)
+function _nuriRouteUnit(x,rd){
+  var ov=(x&&x.priceOverride)||null;
+  if(!ov||!Object.keys(ov).length){  // 정산에 없으면 기사 관리(_drvCache)의 개별 단가
+    var uid=String((x&&x.userId)||'').trim().toLowerCase();
+    var dv=uid&&(window._drvCache||[]).find(function(d){return [d.userId,d.coupangId,d.driverId].filter(Boolean).some(function(v){return String(v).trim().toLowerCase()===uid;});});
+    ov=(dv&&dv.priceOverride)||{};
+  }
+  return (+ov[rd.route]>0?+ov[rd.route]:0)||RPRICE[rd.route]||rd.unitPrice||0;
+}
 // ★ 누리 전용: 기사 '라우트 개별 단가' 저장 시 그 기사의 누리 정산(campFromRows)에 바로 반영
 function _nuriApplyPriceOverride(uid,ov,field){
   uid=String(uid||'').replace(/@df$/i,'').trim();field=field||'userId';
