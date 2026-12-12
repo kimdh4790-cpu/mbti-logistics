@@ -15588,7 +15588,7 @@ function _cpDayLbl(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('
 // 대리점 익일 정산서: 날짜별(최근 날부터) 죽 내려 보기 (사용자 2026-12-09 "대리점은 날짜별, 스크롤해서")
 function _cpDayStmtList(results,c){
   var W=_bsW,by={};
-  var pc={},dd={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){if(x.d){pc[x.r.name]=x.d.dlvPayCycle==='day'?'day':'week';dd[x.r.name]=x.d;}});
+  var pc={},dd={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){if(x.note){pc[x.r.name]='chk';return;}if(x.d){pc[x.r.name]=x.d.dlvPayCycle==='day'?'day':'week';dd[x.r.name]=x.d;}});
   window._cpPayQ={};
   (results||[]).forEach(function(r){(r.days||[]).forEach(function(d){if(d.rp==null||!(d.orders||d.rp))return;var x=_cpDayCalc(r,d,c);x.name=r.name;x.cy=pc[r.name]||'';x.k=d.date+'|'+r.name;window._cpPayQ[x.k]={wd:d.date,name:r.name,amt:x.pay,drv:dd[r.name]||null};(by[d.date]=by[d.date]||[]).push(x);});});
   var dl=Object.keys(by).sort().reverse();
@@ -15602,13 +15602,13 @@ function _cpDayStmtList(results,c){
   var rates={wh:Math.round((+c.taxRate||0)*10000)/100,emp:Math.round((+c.empRate||0)*10000)/100,ind:Math.round((+c.indRate||0)*10000)/100};
   var drvCard=function(D){var rows=by[D].slice().sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;});
     return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급</div></div><div style="display:grid;gap:8px">'
-      +rows.map(function(x){return '<details class="st"><summary><div><b>'+esc(x.name)+'</b>'+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'<div class="bs-sub">'+W(x.n)+'건</div></div><div style="text-align:right;flex-shrink:0"><div class="bs-sub">받을 금액</div><b style="font-size:17px;color:#a07d22;white-space:nowrap">'+W(x.paid||x.pay)+'원</b></div></summary><div class="bs-sb">'+_dwCpeDailyHtml({daily:[x],rates:rates,all:!!c.all||c.taxType==='all'}).replace('익일 정산서 (그날그날)','익일 정산서')+'<div style="text-align:right">'+_cpNotiBtn(x.name,'day',[D])+'</div></div></details>';}).join('')
+      +rows.map(function(x){return '<details class="st"><summary><div><b>'+esc(x.name)+'</b>'+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':x.cy==='chk'?'off':'na')+'"'+(x.cy==='chk'?' title="배달 기사 관리에서 같은 이름 기사를 찾지 못했거나 여러 명이에요"':'')+'>'+(x.cy==='day'?'일정산':x.cy==='chk'?'기사 연결 확인':'주급')+'</span>':'')+'<div class="bs-sub">'+W(x.n)+'건</div></div><div style="text-align:right;flex-shrink:0"><div class="bs-sub">받을 금액</div><b style="font-size:17px;color:#a07d22;white-space:nowrap">'+W(x.paid||x.pay)+'원</b></div></summary><div class="bs-sb">'+_dwCpeDailyHtml({daily:[x],rates:rates,all:!!c.all||c.taxType==='all'}).replace('익일 정산서 (그날그날)','익일 정산서')+'<div style="text-align:right">'+_cpNotiBtn(x.name,'day',[D])+'</div></div></details>';}).join('')
       +'</div></div>';};
   var card=function(D){if(dv)return drvCard(D);
     var rows=by[D].sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;}),sum=rows.reduce(function(s2,x){return s2+x.pay;},0);
     return '<div class="bs-box" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px"><div class="bs-h" style="margin:0">'+_cpDayLbl(D)+' 근무분</div><div class="bs-sub">'+_cpDayLbl(_dpPayDay(D))+' 지급 · 합계 <b>'+W(sum)+'원</b></div></div>'
       +'<table><thead><tr><th>기사</th><th>건수</th><th>세전 지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th><th>기사 알림</th></tr></thead><tbody>'
-      +rows.map(function(x){var did='cpd_'+(x.k||'').replace(/[^0-9a-zA-Z가-힣]/g,'_');return '<tr><td class="nm" style="cursor:pointer;text-decoration:underline dotted" onclick="var e=document.getElementById(\''+did+'\');if(e)e.style.display=e.style.display===\'none\'?\'\':\'none\'">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+(x.est?'<div class="bs-sub" style="font-size:11px">'+(x.est==='se'?'정산예정 추정':'일주일치 기준')+'</div>':'')+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
+      +rows.map(function(x){var did='cpd_'+(x.k||'').replace(/[^0-9a-zA-Z가-힣]/g,'_');return '<tr><td class="nm" style="cursor:pointer;text-decoration:underline dotted" onclick="var e=document.getElementById(\''+did+'\');if(e)e.style.display=e.style.display===\'none\'?\'\':\'none\'">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':x.cy==='chk'?'off':'na')+'"'+(x.cy==='chk'?' title="배달 기사 관리에서 같은 이름 기사를 찾지 못했거나 여러 명이에요"':'')+'>'+(x.cy==='day'?'일정산':x.cy==='chk'?'기사 연결 확인':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+(x.est?'<div class="bs-sub" style="font-size:11px">'+(x.est==='se'?'정산예정 추정':'일주일치 기준')+'</div>':'')+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
         +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700;white-space:nowrap">'+_DP_CHK+W(x.paid)+'원</span>':(x.cy==='day'?'<div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap"><span style="color:#b45309;font-weight:700;font-size:12px">아직 안 보냄</span><button type="button" style="min-height:36px;padding:0 10px;font-size:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);cursor:pointer" data-k="'+esc(x.k)+'" onclick="_cpDayPaid(this.getAttribute(\'data-k\'))">보냈으면 누르기</button></div>':'-'))+'</td><td>'+_cpNotiBtn(x.name,'day',[D])+'</td></tr><tr id="'+did+'" style="display:none"><td colspan="7" style="text-align:left">'+_cpDayAdmDet(x)+'</td></tr>';}).join('')
       +'</tbody></table></div>';};
   // 금·토·일 근무분(월요일 지급)은 '주말 정산' 한 묶음 + 월요일 이체 합계 (사용자 2026-12-09 "일정산·주말정산·주정산 나눠서 봐도")
@@ -15708,7 +15708,7 @@ function _cpDayHtml(results,c){
   var dl=Object.keys(dates).sort();
   if(!dl.length)return '<div class="bs-box" data-s="settle" style="padding:12px"><div class="bs-h">익일 정산</div><div class="bs-sub">하루치 리포트를 올리면 그날 기사별 보낼 금액이 여기 나와요.</div></div>';
   var D=window._cpDay&&dates[window._cpDay]?window._cpDay:dl[dl.length-1];
-  var pc={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){if(x.d)pc[x.r.name]=x.d.dlvPayCycle==='day'?'day':'week';});
+  var pc={};_dwTaxMatch(results,window._cpDrvs||[]).forEach(function(x){if(x.note){pc[x.r.name]='chk';return;}if(x.d)pc[x.r.name]=x.d.dlvPayCycle==='day'?'day':'week';});
   var rows=[];(results||[]).forEach(function(r){var d=(r.days||[]).find(function(x){return x.date===D;});if(!d||d.rp==null)return;
     var x=_cpDayCalc(r,d,c);x.name=r.name;x.cy=pc[r.name]||'';rows.push(x);});
   rows.sort(function(a,b){return (a.cy==='day'?0:1)-(b.cy==='day'?0:1)||b.pay-a.pay;});
@@ -15720,7 +15720,7 @@ function _cpDayHtml(results,c){
     +'<select aria-label="근무한 날" onchange="window._cpDay=this.value;_cpRerender()" style="min-height:40px;border:1px solid var(--border);border-radius:8px;padding:0 8px;background:var(--bg);color:var(--text)">'+dl.slice().reverse().map(function(x){return '<option value="'+x+'"'+(x===D?' selected':'')+'>'+lbl(x)+'</option>';}).join('')+'</select></div>'
     +'<div class="bs-sub">쿠팡 라이더별 실지급액에서 공제를 뺀 금액이에요. 달력에 '+(nx?esc(nx.slice(5).replace('-','.'))+'(지급일)로 ':'')+'일정산 등록하면 주 정산에서 빠져요. 추가지급·이벤트는 주 정산 때 더해져요.'+(dayN.length?' · 일정산 '+dayN.length+'명 합계 <b>'+W(sumDay)+'원</b>':'')+'</div>'
     +'<table><thead><tr><th>기사</th><th>건수</th><th>실지급액</th><th>공제</th><th>보낼 금액</th><th>보냄</th></tr></thead><tbody>'
-    +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':'na')+'">'+(x.cy==='day'?'일정산':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
+    +rows.map(function(x){return '<tr><td class="nm">'+esc(x.name)+(x.cy?' <span class="bs-badge '+(x.cy==='day'?'chk':x.cy==='chk'?'off':'na')+'"'+(x.cy==='chk'?' title="배달 기사 관리에서 같은 이름 기사를 찾지 못했거나 여러 명이에요"':'')+'>'+(x.cy==='day'?'일정산':x.cy==='chk'?'기사 연결 확인':'주급')+'</span>':'')+'</td><td>'+W(x.n)+'</td><td>'+W(x.g)+'</td><td>−'+W(x.ded)+'</td><td><b>'+W(x.pay)+'</b></td>'
       +'<td>'+(x.paid?'<span style="color:#059669;font-weight:700">'+_DP_CHK+' '+W(x.paid)+'원</span>':(x.cy==='day'?'<span style="color:#b45309">아직</span>':'-'))+'</td></tr>';}).join('')
     +'</tbody></table></div>';
 }
@@ -16186,7 +16186,14 @@ function _dwTaxMatch(results,drvs){
   var isCpe=function(d){var x=String(d.platform||d.deliveryPlatform||'').toLowerCase();return /both|모두|둘|cpe|coupang|쿠팡|이츠/.test(x);};
   return results.map(function(r){
     var c=drvs.filter(function(d){return N(d.name||d.driverName)===N(r.name);}),note='';
+    // 같은 이름 문서가 여럿이면 '같은 이름 n명'으로 빠져 지급 방식이 기본값(주급)으로 보이던 문제 (사용자 2026-12-12 신우철4978 캡처)
+    //  ① 삭제한 기사(dlvDeleted)는 살아 있는 기사가 있으면 뺌(없으면 지난 정산 기록용으로 그대로 씀)
+    //  ② 한 사람(같은 계정 uid)의 중복 문서는 하나로 — 배달 기사 관리 목록과 같은 기준(삭제 빼고, 먼저 나온 문서)
+    //  ③ 그래도 여럿이면 쿠팡 이름 끝 4자리 = 연락처 끝 4자리로 고름
+    if(c.length>1){var cA=c.filter(function(d){return !d.dlvDeleted;});if(cA.length)c=cA;}
+    if(c.length>1){var sn={};c=c.filter(function(d){var u=d.uid||d.userId||d._id;if(!u)return true;if(sn[u])return false;sn[u]=1;return true;});}
     if(c.length>1){var c2=c.filter(isCpe);if(c2.length)c=c2;}
+    if(c.length>1){var t4=(String(r.name||'').match(/(\d{4})\s*$/)||[])[1];if(t4){var c3=c.filter(function(d){return String(d.phone||'').replace(/\D/g,'').slice(-4)===t4;});if(c3.length)c=c3;}}
     var d=c.length===1?c[0]:{};
     if(!c.length)note='가입 기사 이름 없음';else if(c.length>1)note='같은 이름 '+c.length+'명 — 직접 확인';
     var tax=Math.round(r.tax33||0),it=r.incomeTax!=null&&(r.incomeTax||r.localTax)?Math.round(r.incomeTax):Math.round(tax*10/11);
