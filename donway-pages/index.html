@@ -1621,7 +1621,17 @@ function _nuriShiftNote(rd,opt){
 }
 // 정산 한 건의 주간/심야 인센 건수 합 → '주간 인센 a건 · 심야 인센 b건 · 제외 c건' (누리만, 아니면 '')
 // ★ 누리 전용: 인센이 붙는 라우트와 건수 → '410C 6,058건 · 410D 1,981건' (인센 0이거나 누리 아니면 '')
-function _nuriIncRouteNote(rds,uid){
+// ★ 누리 전용(사용자 2026-12-12 "강희식만 인센 ④ 안 보이게, 돈도 안 줘"): 기사 관리 '인센 안 줌' → 인센 0원·④ 줄 숨김
+function _nuriIncOffOf(x){
+  if(!x||!x.campFromRows)return false;
+  if(x.incOff===true)return true;
+  if(x.incOff===false)return false;
+  var uid=String(x.userId||'').trim().toLowerCase();
+  var dv=uid&&(window._drvCache||[]).find&&(window._drvCache||[]).find(function(d){return [d.userId,d.coupangId,d.driverId].filter(Boolean).some(function(v){return String(v).trim().toLowerCase()===uid;});});
+  return !!(dv&&dv.incOff);
+}
+function _nuriIncRouteNote(rds,uid,off){
+  if(off)return '';
   var hasShift=(rds||[]).some(function(rd){return rd&&rd.shift;});
   if(!hasShift)return '';
   var parts=[];
@@ -1978,6 +1988,7 @@ function calcNet(x){
   }
   addInc=Math.round(addInc);
   var finc=isCoupang?(_fincStored>0?_fincStored:0):0; // 프레시백 인센: 엑셀값만
+  if(_nuriIncOffOf(x)){finc=0;addInc=0;_addIncNote='';}  // ★ 누리 전용: 인센 안 주는 기사
   var _fincPerUnit=dcnt>0?Math.round(finc/dcnt):0;
   var inc=+x.inc||0;
   // ★ 미계약건: 항상 RPRICE['nocont_w1/w2'] × 건수 재계산 (저장값·엑셀금액 무시)
@@ -5015,6 +5026,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
               if(s.on&&s.rate>0)fincVal+=_incCntOf(rv)*s.rate;
             });
           }
+          if(dm.rowCampCnt&&drvObj.incOff)fincVal=0;  // ★ 누리 전용: 인센 안 주는 기사
           // routeDetails (엑셀 단가 기준 - 첫 업로드)
           // 시즌 라우트와 일반 라우트 분리
             var allRouteKeys=Object.keys(dm.routes);
@@ -5089,6 +5101,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             damt:damt, ramt:ramt,
             fresh:freshAmt,        // 프레시백 회수금액 (VAT제외 원본 저장 - calcNet에서 ×1.1)
             finc:fincVal,          // 프레시백 인센티브
+            incOff:!!(dm.rowCampCnt&&drvObj.incOff),  // ★ 누리 전용: 인센 안 주는 기사
             inc:addIncAmt,         // 추가인센티브(가중요인)
             nocont:nocontAmtCalc,nocontCnt:nocontCntVal,
             promoAmt:_dmPromoEntry.promoAmt||0,
@@ -31467,7 +31480,7 @@ async function _sendAlimtalkWithStmt(x,r,name,month,net,phone,coName){
       etcMinusReason:x.etcMinusReason||'', dmgReason:x.dmgReason||'',
       etcPlusReason:x.etcPlusReason||'',
       etcPlusTL:x.etcPlusTL||0, etcPlusTLReason:x.etcPlusTLReason||'',
-      fincNote:(typeof _nuriIncRouteNote==='function'?_nuriIncRouteNote(x.routeDetails,x.userId||x.driver):''),  // ★ 누리: ④ 인센 라우트·건수
+      fincNote:(typeof _nuriIncRouteNote==='function'?_nuriIncRouteNote(x.routeDetails,x.userId||x.driver,_nuriIncOffOf(x)):''),  // ★ 누리: ④ 인센 라우트·건수
       etcPlus2:+x.etcPlus2||0, etcPlus2Reason:x.etcPlus2Reason||'', etcMinus2:+x.etcMinus2||0, etcMinus2Reason:x.etcMinus2Reason||'',  // ★ 누리: 기타 두 번째 칸
       deduct:x.deduct||0,
       dcnt:x.dcnt||x.totalCount||0,
@@ -32842,7 +32855,7 @@ function _showSEModal(s){
   // ── 항목별 입력
   var items=[
     {ic:'🧊',n:'③ 프레시백 회수금액',id:'se-fresh',val:s.fresh||0,sign:'+',editable:true,note:''},
-    {ic:'⭐',n:'④ 프레시백 인센티브',id:'se-finc',_hideRow:(!!_nuriIncSplitNote(s.routeDetails)&&!((_cn&&_cn.finc>0?_cn.finc:s.finc)>0)),val:(_cn&&_cn.finc>0?_cn.finc:s.finc)||0,sign:'+',editable:false,note:_nuriIncRouteNote(s.routeDetails,s.userId||s.driver)||_nuriIncSplitNote(s.routeDetails)||(_cn&&_cn._addIncNote)||((s.dcnt||0)+'건 × '+(s._fincPerUnit||Math.round((s.finc||0)/(s.dcnt||1)))+'원')},
+    {ic:'⭐',n:'④ 프레시백 인센티브',id:'se-finc',_hideRow:(!!_nuriIncSplitNote(s.routeDetails)&&!((_cn&&_cn.finc>0?_cn.finc:s.finc)>0)),val:(_cn&&_cn.finc>0?_cn.finc:s.finc)||0,sign:'+',editable:false,note:_nuriIncRouteNote(s.routeDetails,s.userId||s.driver,_nuriIncOffOf(s))||_nuriIncSplitNote(s.routeDetails)||(_cn&&_cn._addIncNote)||((s.dcnt||0)+'건 × '+(s._fincPerUnit||Math.round((s.finc||0)/(s.dcnt||1)))+'원')},
     {ic:'➕',n:'⑤ 미계약건',id:'se-nocont',
       val:(function(){
         // 수동 수정값 우선 사용
@@ -33572,28 +33585,36 @@ function _nuriNoPriceRoutes(x){
   return out;
 }
 // ★ 누리 전용: 기사 '라우트 개별 단가' 저장 시 그 기사의 누리 정산(campFromRows)에 바로 반영
-function _nuriApplyPriceOverride(uid,ov,field){
+//   off(true/false)를 주면 '인센 안 줌'도 같이 반영 (인센 0원 ↔ 인센 설정대로 다시 계산), 개별 단가가 비면 단가는 그대로
+function _nuriApplyPriceOverride(uid,ov,field,off){
   uid=String(uid||'').replace(/@df$/i,'').trim();field=field||'userId';
-  if(!uid||!_db||!_CU||!ov||!Object.keys(ov).length)return;
+  var hasOv=!!(ov&&Object.keys(ov).length),hasOff=(typeof off==='boolean');
+  if(!uid||!_db||!_CU||(!hasOv&&!hasOff))return;
   _db.collection('settlements').where('dealerId','==',_CU.dealerId).where(field,'==',uid).get().then(function(sSnap){
     var batch=_db.batch(),n=0;
     sSnap.docs.forEach(function(sd){
       var x=sd.data();
       if(!x.campFromRows||!(x.routeDetails||[]).length)return;
-      var nrds=x.routeDetails.map(function(rd){
+      if(!hasOv&&!!x.incOff===off)return;
+      var nrds=hasOv?x.routeDetails.map(function(rd){
         var u=_rdUnit(ov,rd);
         return Object.assign({},rd,{unitPrice:u,amt:(rd.cnt||0)*u,retAmt:(rd.ret||0)*u});
-      });
-      var y=Object.assign({},x,{routeDetails:nrds,priceOverride:ov});
+      }):x.routeDetails;
+      var y=Object.assign({},x,{routeDetails:nrds,priceOverride:hasOv?ov:(x.priceOverride||{})});
+      if(hasOff&&!!x.incOff!==off){  // 인센 안 줌이 바뀐 정산만 인센 다시 계산
+        var _finc=0;
+        if(!off)nrds.forEach(function(rd){var st=_getIncSetting(x.userId||uid,rd.route||'');if(st.on&&st.rate>0)_finc+=_incCntOf(rd)*st.rate;});
+        y.incOff=off;y.finc=_finc;
+      }
       var c=calcNet(y);
-      batch.update(sd.ref,{routeDetails:nrds,priceOverride:ov,damt:c.damt,ramt:c.ramt,
+      batch.update(sd.ref,{routeDetails:nrds,priceOverride:y.priceOverride,damt:c.damt,ramt:c.ramt,finc:c.finc,incOff:!!y.incOff,
         totalAmt:c.totalAmt,vatIncome:c.income,supplyAmt:c.supplyAmt,monthlyWage:c.monthlyWage,
         emp:c.emp,work:c.work,empComp:c.empComp,workComp:c.workComp,insComp:c.insComp,
         deduct:(c.emp||0)+(c.work||0)+(c.dmg||0)+(c.etcMinus||0)+(c.adv||0),net:c.net,
         updatedAt:new Date().toISOString()});
       n++;
     });
-    if(n)batch.commit().then(function(){toast('✅ 누리 정산 '+n+'건에 개별 단가 반영');if(typeof _reloadSettlePage==='function')_reloadSettlePage();}).catch(function(e){toast('❌ '+e.message);});
+    if(n)batch.commit().then(function(){toast('✅ 누리 정산 '+n+'건에 '+(hasOv?'개별 단가':'')+(hasOv&&hasOff?'·':'')+(hasOff?(off?'인센 빼기':'인센'):'')+' 반영');if(typeof _reloadSettlePage==='function')_reloadSettlePage();}).catch(function(e){toast('❌ '+e.message);});
   }).catch(function(){});
 }
 function _applyPriceOverrideToMonth(month){
@@ -33688,7 +33709,7 @@ function recalcAllSettlements(){
           return Object.assign({},rd,{unitPrice:u,amt:(rd.cnt||0)*u,retAmt:(rd.ret||0)*u});});
         var _c=calcNet(Object.assign({},x,{routeDetails:_nRds}));
         if(Math.round(_c.net||0)!==Math.round(x.net||0))_nuriNetDiff.push({name:x.driver||x.userId,from:Math.round(x.net||0),to:Math.round(_c.net||0)});
-        var _nu={routeDetails:_nRds,damt:_c.damt,ramt:_c.ramt,
+        var _nu={routeDetails:_nRds,damt:_c.damt,ramt:_c.ramt,finc:_c.finc,incOff:_nuriIncOffOf(x),
           totalAmt:_c.totalAmt,vatIncome:_c.income,supplyAmt:_c.supplyAmt,monthlyWage:_c.monthlyWage,
           emp:_c.emp,work:_c.work,empComp:_c.empComp,workComp:_c.workComp,insComp:_c.insComp,
           deduct:(_c.emp||0)+(_c.work||0)+(_c.dmg||0)+(_c.etcMinus||0)+(_c.adv||0),net:_c.net,
@@ -34959,6 +34980,7 @@ function editDriver(id){
       '<div class="gr"><div class="fg"><label>성함</label><input id="edr-name" value="'+esc(d.name||'')+'"></div>'+
       '<div class="fg"><label>쿠팡 ID'+(_showSub?' (본 아이디)':'')+'</label><input id="edr-uid" value="'+esc(d.userId||'')+'" style="font-family:monospace"></div></div>'+
       (_showSub?'<div class="fg"><label>서브 아이디 <span style="font-weight:400;color:var(--text3);font-size:11px">(쉼표로 여러 개, 엑셀 정산 때 본 아이디로 합산)</span></label><input id="edr-subids" value="'+esc((d.subIds||[]).join(', '))+'" placeholder="abc123, def456" style="font-family:monospace"></div>':'')+
+      (_showSub?'<label style="display:flex;align-items:center;gap:8px;padding:10px 12px;margin:4px 0 10px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:13px;font-weight:700;color:#b91c1c;cursor:pointer;min-height:44px"><input type="checkbox" id="edr-incoff"'+(d.incOff?' checked':'')+' style="width:18px;height:18px"> 인센 안 줌 <span style="font-weight:400;color:var(--text3);font-size:11px">(④ 인센 0원·정산서에서 숨김)</span></label>':'')+
       '<div class="gr">'+
         '<div class="fg"><label>보험유형</label><select id="edr-instype">'+
           '<option value="contractor"'+(d.insType==='contractor'?' selected':'')+'>사업자(고용·산재)</option>'+
@@ -35559,6 +35581,8 @@ function saveDriver(id){
     if(r&&valEl){var v=parseFloat(valEl.value);if(v>0)priceOverride[r]=v;}
   });
   payload.priceOverride=priceOverride;
+  var _incOffEl=document.getElementById('edr-incoff');  // ★ 누리 전용: 인센 안 줌
+  if(_incOffEl)payload.incOff=!!_incOffEl.checked;
   var _subEl=document.getElementById('edr-subids');  // ★ 누리 전용: 칸이 있을 때만 저장
   if(_subEl)payload.subIds=_parseSubIds(_subEl.value).filter(function(x){return x.toLowerCase()!==String(payload.userId||'').toLowerCase();});
   _db.collection('drivers').doc(id).update(payload).then(function(){
@@ -35623,7 +35647,11 @@ function saveDriver(id){
           });
           batch.commit().then(function(){toast('✅ 저장 완료 — 단가 적용됨');}).catch(function(){});
         }).catch(function(){});
-      _nuriApplyPriceOverride(_uid,_ov,'userId');if(payload.name)_nuriApplyPriceOverride(payload.name,_ov,'driver');  // ★ 누리 전용: 정산의 driver 칸은 이름이라 위 조회로 못 찾음 → userId로 찾아 반영
+    }
+    // ★ 누리 전용: 개별 단가·'인센 안 줌'을 그 기사의 누리 정산에 반영 (정산의 driver 칸은 이름이라 userId로 찾음)
+    if(_db&&_CU&&((payload.priceOverride&&Object.keys(payload.priceOverride).length)||typeof payload.incOff==='boolean')){
+      var _ov2=payload.priceOverride||{},_uid2=payload.userId||'',_off2=(typeof payload.incOff==='boolean')?payload.incOff:undefined;
+      _nuriApplyPriceOverride(_uid2,_ov2,'userId',_off2);if(payload.name)_nuriApplyPriceOverride(payload.name,_ov2,'driver',_off2);
     }
     // ★ users 컬렉션도 동기화 (직원 앱에서 반영되도록)
     _db.collection('drivers').doc(id).get().then(function(snap){
@@ -38077,7 +38105,7 @@ function _buildPayslipCaptureHTML(x, r, name, month, net, vatIncome){
     var dcnt2=x.dcnt||x.totalCount||0;
     var fincPer=r._fincPerUnit||(dcnt2>0?Math.round(r.finc/dcnt2):0);
     if(fincPer>0) fincNote=' <span style="font-size:10px;color:#94a3b8">'+dcnt2+'건 × '+fincPer+'원</span>';
-    var _splitN=_nuriIncRouteNote(routes,x.userId||x.driver)||_nuriIncSplitNote(routes);  // ★ 누리 전용: 인센 라우트·건수
+    var _splitN=_nuriIncRouteNote(routes,x.userId||x.driver,_nuriIncOffOf(x))||_nuriIncSplitNote(routes);  // ★ 누리 전용: 인센 라우트·건수
     if(_splitN) fincNote=' <span style="font-size:10px;color:#94a3b8">'+_splitN+'</span>';
     addRows+='<tr><td style="padding:4px 8px;font-size:11px">'+fincLabel+fincNote+'</td><td style="padding:4px 8px;text-align:right;color:#059669;font-size:11px">+₩'+r.finc.toLocaleString()+'</td></tr>';
   }
@@ -40096,7 +40124,7 @@ function _refreshOpenSEFinc(){
     var noteEl=fincEl.closest('.se-row');
     if(noteEl){
       var noteSpan=noteEl.querySelector('.se-note');
-      if(noteSpan) noteSpan.textContent=_nuriIncRouteNote(cached.routeDetails,cached.userId||cached.driver)||_nuriIncSplitNote(cached.routeDetails)||net._addIncNote||((cached.dcnt||0)+'건 × '+(net._fincPerUnit||0)+'원');
+      if(noteSpan) noteSpan.textContent=_nuriIncRouteNote(cached.routeDetails,cached.userId||cached.driver,_nuriIncOffOf(cached))||_nuriIncSplitNote(cached.routeDetails)||net._addIncNote||((cached.dcnt||0)+'건 × '+(net._fincPerUnit||0)+'원');
     }
   }
   // 합계 재계산
