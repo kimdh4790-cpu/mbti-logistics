@@ -33643,6 +33643,22 @@ function recalcAllSettlements(){
       var _uid=(x.userId||x.driver||x.driverName||'').replace(/@df$/i,'').trim();
       var _xOv=_ovMap[_uid]||{};
 
+      // ★ 누리 전용(사용자 2026-12-12 "정산서랑 알림톡 단가가 달라"): 지금 단가표(캠프×시간대 단가·개별 단가)로
+      //   라우트 단가를 다시 정하고 calcNet으로 금액 저장 → 정산서 화면·알림톡 명세서·저장 금액이 같아짐
+      if(x.campFromRows&&rds.length){
+        var _nOv=Object.keys(_xOv).length?_xOv:(x.priceOverride||null);
+        var _nRds=rds.map(function(rd){var u=_rdUnit(_nOv,rd);return Object.assign({},rd,{unitPrice:u,amt:(rd.cnt||0)*u,retAmt:(rd.ret||0)*u});});
+        var _c=calcNet(Object.assign({},x,{routeDetails:_nRds}));
+        var _nu={routeDetails:_nRds,damt:_c.damt,ramt:_c.ramt,
+          totalAmt:_c.totalAmt,vatIncome:_c.income,supplyAmt:_c.supplyAmt,monthlyWage:_c.monthlyWage,
+          emp:_c.emp,work:_c.work,empComp:_c.empComp,workComp:_c.workComp,insComp:_c.insComp,
+          deduct:(_c.emp||0)+(_c.work||0)+(_c.dmg||0)+(_c.etcMinus||0)+(_c.adv||0),net:_c.net,
+          updatedAt:new Date().toISOString()};
+        promises.push(_db.collection('settlements').doc(x.id).update(_nu)
+          .then(function(){changed++;Object.assign(x,_nu);}).catch(function(e){console.warn(e);}));
+        return;
+      }
+
       var newRds=rds.map(function(rd){
         // 기사 개별 단가 > 시즌 단가 > RPRICE > 엑셀 원본
         if(_xOv[rd.route]){
