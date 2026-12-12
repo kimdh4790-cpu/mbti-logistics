@@ -3136,9 +3136,16 @@ async function acceptExchange(){
           const etcPlus2Reason = gs('etcPlus2Reason'), etcMinus2Reason = gs('etcMinus2Reason');
           const _ep1 = Math.max(0, etcPlus - etcPlus2), _em1 = Math.max(0, etcMinus - etcMinus2);
           deductRows += `<tr><td class="item">⑦ 기타(+)${etcPlusReason?' <small style="color:#94a3b8">('+etcPlusReason+')</small>':''}</td><td class="amt green">+₩${_ep1.toLocaleString()}</td></tr>`;
-          if (etcPlus2 > 0) deductRows += `<tr><td class="item">⑦ 기타(+) 2${etcPlus2Reason?' <small style="color:#94a3b8">('+etcPlus2Reason+')</small>':''}</td><td class="amt green">+₩${etcPlus2.toLocaleString()}</td></tr>`;
+          // ★ 누리 전용: 기사관리 기타 항목 목록이 있으면 '기타 2' 대신 항목마다 한 줄
+          const _fixV = f['fixEtcItems']?.arrayValue?.values || [];
+          const _fix = _fixV.map(v => { const m = v?.mapValue?.fields || {}; return { t: m.t?.stringValue === '-' ? '-' : '+', n: m.n?.stringValue || '', a: parseFloat(m.a?.integerValue || m.a?.doubleValue || 0) }; }).filter(x => x.n && x.a > 0);
+          const _fixP = _fix.filter(x => x.t === '+'), _fixM = _fix.filter(x => x.t === '-');
+          const _fixOk = _fix.length > 0 && _fixP.reduce((s, x) => s + x.a, 0) === etcPlus2 && _fixM.reduce((s, x) => s + x.a, 0) === etcMinus2;
+          if (_fixOk) _fixP.forEach(x => { deductRows += `<tr><td class="item">⑦ ${_esc(x.n)}</td><td class="amt green">+₩${x.a.toLocaleString()}</td></tr>`; });
+          else if (etcPlus2 > 0) deductRows += `<tr><td class="item">⑦ 기타(+) 2${etcPlus2Reason?' <small style="color:#94a3b8">('+etcPlus2Reason+')</small>':''}</td><td class="amt green">+₩${etcPlus2.toLocaleString()}</td></tr>`;
           deductRows += `<tr><td class="item">⑧ 기타(-)${etcMinusReason?' <small style="color:#94a3b8">('+etcMinusReason+')</small>':''}</td><td class="amt red">-₩${_em1.toLocaleString()}</td></tr>`;
-          if (etcMinus2 > 0) deductRows += `<tr><td class="item">⑧ 기타(-) 2${etcMinus2Reason?' <small style="color:#94a3b8">('+etcMinus2Reason+')</small>':''}</td><td class="amt red">-₩${etcMinus2.toLocaleString()}</td></tr>`;
+          if (_fixOk) _fixM.forEach(x => { deductRows += `<tr><td class="item">⑧ ${_esc(x.n)}</td><td class="amt red">-₩${x.a.toLocaleString()}</td></tr>`; });
+          else if (etcMinus2 > 0) deductRows += `<tr><td class="item">⑧ 기타(-) 2${etcMinus2Reason?' <small style="color:#94a3b8">('+etcMinus2Reason+')</small>':''}</td><td class="amt red">-₩${etcMinus2.toLocaleString()}</td></tr>`;
           deductRows += `<tr><td class="item">⑨ 가불 공제</td><td class="amt red">-₩${adv.toLocaleString()}</td></tr>`;
 
           const routeSec = routeRows ? `
