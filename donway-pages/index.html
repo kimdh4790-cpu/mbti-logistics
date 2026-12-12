@@ -33633,6 +33633,7 @@ function recalcAllSettlements(){
     });
 
     var changed=0; var promises=[];
+    var _nuriDiff=[],_nuriNetDiff=[];  // ★ 누리 전용: 단가가 바뀐 기사 목록 (다시 보낼 사람 확인용)
     _settleCache.forEach(function(x){
       if(!x.id)return;
       var rds=x.routeDetails||[];
@@ -33642,6 +33643,25 @@ function recalcAllSettlements(){
       // ★ priceOverride 찾기 — userId, driver, driverName 순으로 매칭
       var _uid=(x.userId||x.driver||x.driverName||'').replace(/@df$/i,'').trim();
       var _xOv=_ovMap[_uid]||{};
+
+      // ★ 누리 전용(사용자 2026-12-12 "정산서랑 알림톡 단가가 달라"): 지금 단가표(캠프×시간대 단가·개별 단가)로
+      //   라우트 단가를 다시 정하고 calcNet으로 금액 저장 → 정산서 화면·알림톡 명세서·저장 금액이 같아짐
+      if(x.campFromRows&&rds.length){
+        var _nOv=Object.keys(_xOv).length?_xOv:(x.priceOverride||null);
+        var _nRds=rds.map(function(rd){var u=_rdUnit(_nOv,rd);
+          if(Math.abs(u-(+rd.unitPrice||0))>=0.5)_nuriDiff.push({name:x.driver||x.userId,id:x.userId,route:rd.route,cnt:(rd.cnt||0)+(rd.ret||0),from:+rd.unitPrice||0,to:u});
+          return Object.assign({},rd,{unitPrice:u,amt:(rd.cnt||0)*u,retAmt:(rd.ret||0)*u});});
+        var _c=calcNet(Object.assign({},x,{routeDetails:_nRds}));
+        if(Math.round(_c.net||0)!==Math.round(x.net||0))_nuriNetDiff.push({name:x.driver||x.userId,from:Math.round(x.net||0),to:Math.round(_c.net||0)});
+        var _nu={routeDetails:_nRds,damt:_c.damt,ramt:_c.ramt,
+          totalAmt:_c.totalAmt,vatIncome:_c.income,supplyAmt:_c.supplyAmt,monthlyWage:_c.monthlyWage,
+          emp:_c.emp,work:_c.work,empComp:_c.empComp,workComp:_c.workComp,insComp:_c.insComp,
+          deduct:(_c.emp||0)+(_c.work||0)+(_c.dmg||0)+(_c.etcMinus||0)+(_c.adv||0),net:_c.net,
+          updatedAt:new Date().toISOString()};
+        promises.push(_db.collection('settlements').doc(x.id).update(_nu)
+          .then(function(){changed++;Object.assign(x,_nu);}).catch(function(e){console.warn(e);}));
+        return;
+      }
 
       var newRds=rds.map(function(rd){
         // 기사 개별 단가 > 시즌 단가 > RPRICE > 엑셀 원본
@@ -33730,11 +33750,29 @@ function recalcAllSettlements(){
 
     Promise.all(promises).then(function(){
       toast('✅ 재계산 완료 ('+changed+'건)');
+      if(_nuriDiff.length||_nuriNetDiff.length)_nuriShowRecalcDiff(_nuriDiff,_nuriNetDiff);
       setTimeout(_reloadSettlePage, 1500);
     });
   }).catch(function(e){toast('❌ 기사 정보 로딩 실패: '+e.message);});
 }
 
+// ★ 누리 전용: 전체 재계산으로 단가·실지급이 바뀐 기사 목록 (이미 보낸 명세서는 다시 보내야 함)
+function _nuriShowRecalcDiff(d,n){
+  var old=document.getElementById('mo-nuri-recalc');if(old)old.remove();
+  var ov=document.createElement('div');ov.id='mo-nuri-recalc';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  var f=function(v){return Math.round(v*100)/100;};
+  var h='<div style="background:var(--bg2,#fff);border-radius:12px;max-width:520px;width:100%;max-height:80vh;overflow:auto;padding:16px">'
+    +'<div style="font-size:16px;font-weight:800;margin-bottom:6px">단가가 바뀐 기사</div>'
+    +'<div style="font-size:12px;color:var(--text3);margin-bottom:12px">이미 명세서를 보낸 기사는 다시 보내야 바뀐 금액이 보여요.</div>';
+  if(n.length){h+='<div style="font-size:13px;font-weight:700;margin:8px 0 4px">실지급 변경 '+n.length+'명</div>'
+    +n.map(function(r){return '<div style="font-size:12px;padding:4px 0;border-bottom:1px solid var(--border)">'+esc(r.name)+' : '+r.from.toLocaleString()+'원 → <b>'+r.to.toLocaleString()+'원</b> ('+(r.to-r.from>0?'+':'')+(r.to-r.from).toLocaleString()+')</div>';}).join('');}
+  if(d.length){h+='<div style="font-size:13px;font-weight:700;margin:12px 0 4px">라우트 단가 변경 '+d.length+'줄</div>'
+    +d.map(function(r){return '<div style="font-size:12px;padding:4px 0;border-bottom:1px solid var(--border)">'+esc(r.name)+' · '+esc(r.route)+' '+r.cnt.toLocaleString()+'건 : '+f(r.from)+'원 → <b>'+f(r.to)+'원</b></div>';}).join('');}
+  h+='<button onclick="document.getElementById(\'mo-nuri-recalc\').remove()" style="margin-top:14px;width:100%;min-height:44px;border:none;border-radius:8px;background:#08101f;color:#fff;font-weight:700;cursor:pointer">닫기</button></div>';
+  ov.innerHTML=h;document.body.appendChild(ov);
+  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
+}
 function doBulkSend(targets){
   if(!_db)return;
   if(!targets)targets=_settleCache||[];
