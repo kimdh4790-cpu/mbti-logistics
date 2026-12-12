@@ -31485,7 +31485,7 @@ async function _sendAlimtalkWithStmt(x,r,name,month,net,phone,coName){
       etcPlusReason:x.etcPlusReason||'',
       etcPlusTL:x.etcPlusTL||0, etcPlusTLReason:x.etcPlusTLReason||'',
       fincNote:(typeof _nuriIncRouteNote==='function'?_nuriIncRouteNote(x.routeDetails,x.userId||x.driver,_nuriIncOffOf(x)):''),  // ★ 누리: ④ 인센 라우트·건수
-      etcPlus2:+x.etcPlus2||0, etcPlus2Reason:x.etcPlus2Reason||'', etcMinus2:+x.etcMinus2||0, etcMinus2Reason:x.etcMinus2Reason||'',  // ★ 누리: 기타 두 번째 칸
+      etcPlus2:+x.etcPlus2||0, etcPlus2Reason:x.etcPlus2Reason||'', etcMinus2:+x.etcMinus2||0, etcMinus2Reason:x.etcMinus2Reason||'', fixEtcItems:_nuriFixItems(x)||null,  // ★ 누리: 기타 두 번째 칸
       deduct:x.deduct||0,
       dcnt:x.dcnt||x.totalCount||0,
       fincPerUnit:x._fincPerUnit||r._fincPerUnit||0,
@@ -32874,9 +32874,11 @@ function _showSEModal(s){
       hasReason:true,reasonId:'se-nocont-reason',reasonVal:s.nocontReason||''},
     {ic:'⚠️',n:'⑥ 분실/파손 공제',id:'se-dmg',val:s.dmg||0,sign:'-',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-dmg-reason',reasonVal:s.dmgReason||''},
     {ic:'➕',n:'⑦ 기타(+)'+(s.etcPlusTL?'<span style="font-size:9px;color:#7c3aed;margin-left:4px">+팀장수수료 '+(s.etcPlusTL).toLocaleString()+'원</span>':''),id:'se-etc-plus',val:Math.max(0,(s.etcPlus||0)-(s.campFromRows?(+s.etcPlus2||0):0))+(s.etcPlusTL||0),sign:'+',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-plus-reason',reasonVal:(s.etcPlusTL?(s.etcPlusReason?s.etcPlusReason+' / ':'')+s.etcPlusTLReason:s.etcPlusReason||'')},
-    s.campFromRows?{ic:'➕',n:'⑦ 기타(+) 2',id:'se-etc-plus2',val:+s.etcPlus2||0,sign:'+',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-plus2-reason',reasonVal:s.etcPlus2Reason||''}:null,  // ★ 누리 전용: 기타(+) 두 번째 칸
+    s.campFromRows?{ic:'➕',n:'⑦ 기타(+) 2',id:'se-etc-plus2',val:+s.etcPlus2||0,sign:'+',editable:!_nuriFixItems(s),_hideRow:!!_nuriFixItems(s),note:'사유 입력',hasReason:true,reasonId:'se-etc-plus2-reason',reasonVal:s.etcPlus2Reason||''}:null,
+    _nuriFixItems(s)?{_fixList:_nuriFixItems(s,'+'),sign:'+'}:null,  // ★ 누리 전용: 기사관리 기타(+) 항목마다 한 줄  // ★ 누리 전용: 기타(+) 두 번째 칸
     {ic:'➖',n:'⑧ 기타(-)',id:'se-etc-minus',val:Math.max(0,(s.etcMinus||0)-(s.campFromRows?(+s.etcMinus2||0):0)),sign:'-',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-minus-reason',reasonVal:s.etcMinusReason||''},
-    s.campFromRows?{ic:'➖',n:'⑧ 기타(-) 2',id:'se-etc-minus2',val:+s.etcMinus2||0,sign:'-',editable:true,note:'사유 입력',hasReason:true,reasonId:'se-etc-minus2-reason',reasonVal:s.etcMinus2Reason||''}:null,  // ★ 누리 전용: 기타(-) 두 번째 칸
+    s.campFromRows?{ic:'➖',n:'⑧ 기타(-) 2',id:'se-etc-minus2',val:+s.etcMinus2||0,sign:'-',editable:!_nuriFixItems(s),_hideRow:!!_nuriFixItems(s),note:'사유 입력',hasReason:true,reasonId:'se-etc-minus2-reason',reasonVal:s.etcMinus2Reason||''}:null,
+    _nuriFixItems(s)?{_fixList:_nuriFixItems(s,'-'),sign:'-'}:null,  // ★ 누리 전용: 기사관리 기타(-) 항목마다 한 줄  // ★ 누리 전용: 기타(-) 두 번째 칸
     {ic:'💸',n:'⑨ 가불 공제',id:'se-adv',val:s.adv||0,sign:'-',editable:true,note:'가불 금액'}
   ];
   var itemSec=document.createElement('div');
@@ -32884,6 +32886,17 @@ function _showSEModal(s){
   items.forEach(function(it){
     if(!it)return;
     if(it._hidden)return; // 미계약건 완전 숨김
+    if(it._fixList){  // ★ 누리 전용: 기사관리 기타 항목 — 보기 전용 줄(금액은 숨긴 '기타 2' 칸 합계로 계산)
+      it._fixList.forEach(function(f){
+        var fr=document.createElement('div');
+        fr.style.cssText='display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--bg3)';
+        var pl=it.sign==='-';
+        fr.innerHTML='<div style="flex:1;font-size:12px;font-weight:600;color:var(--text2)">'+(pl?'➖ <strong>⑧ ':'➕ <strong>⑦ ')+esc(f.n)+'</strong><br><span style="font-size:10px;color:var(--text3)">기사관리 고정 항목</span></div>'
+          +'<span style="font-size:13px;font-weight:800;color:'+(pl?'#dc2626':'#059669')+'">'+(pl?'−':'+')+(+f.a).toLocaleString()+'원</span>';
+        itemSec.appendChild(fr);
+      });
+      return;
+    }
     var row=document.createElement('div');
     row.style.cssText='display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--bg3)';
     if(it._hideRow)row.style.display='none'; // ★ 누리 전용: 인센 전부 제외된 기사는 ④ 줄 안 보임(값 0 입력칸은 계산용으로 남김)
@@ -32905,6 +32918,7 @@ function _showSEModal(s){
     itemSec.appendChild(row);
     if(it.hasReason){
       var rRow=document.createElement('div');rRow.style.cssText='padding:2px 0 5px 24px';
+      if(it._hideRow)rRow.style.display='none';  // ★ 숨긴 줄은 사유 칸도 숨김(값은 저장용으로 남김)
       var rInp=document.createElement('input');rInp.id=it.reasonId;rInp.value=it.reasonVal||'';
       rInp.placeholder='사유 입력';rInp.style.cssText='width:100%;padding:3px 8px;border:1px solid var(--border);border-radius:5px;font-size:11px;color:var(--text3);background:var(--bg)';
       rInp.oninput=function(){_debounce('se-autosave',function(){if(window._currentSEData&&(window._currentSEData.id||window._currentSEData.fbId))_saveSECurrent();},2000);};
@@ -33619,7 +33633,16 @@ function _nuriFixEtcPatch(x,fix){
   var rs=function(a){return a.map(function(f){return f.n+' '+(+f.a).toLocaleString()+'원';}).join(' · ');};
   var sp=sum(p),sm=sum(m);
   return {etcPlus:Math.max(0,(+x.etcPlus||0)-(+x.etcPlus2||0))+sp,etcPlus2:sp,etcPlus2Reason:rs(p),
-    etcMinus:Math.max(0,(+x.etcMinus||0)-(+x.etcMinus2||0))+sm,etcMinus2:sm,etcMinus2Reason:rs(m),fixEtcOn:fix.length>0};
+    etcMinus:Math.max(0,(+x.etcMinus||0)-(+x.etcMinus2||0))+sm,etcMinus2:sm,etcMinus2Reason:rs(m),fixEtcOn:fix.length>0,
+    fixEtcItems:fix.map(function(f){return {t:f.t==='-'?'-':'+',n:String(f.n),a:+f.a||0};})};
+}
+// ★ 누리 전용: 기사관리 기타 항목 목록(정산서·명세서에 항목마다 한 줄). 합계(etcPlus2/etcMinus2)와 맞을 때만 사용
+function _nuriFixItems(x,t){
+  if(!x||!x.campFromRows||!x.fixEtcOn||!Array.isArray(x.fixEtcItems))return null;
+  var all=x.fixEtcItems.filter(function(f){return f&&f.n&&+f.a>0;});
+  var sum=function(tt){return all.filter(function(f){return (f.t==='-'?'-':'+')===tt;}).reduce(function(s,f){return s+(+f.a||0);},0);};
+  if(sum('+')!==(+x.etcPlus2||0)||sum('-')!==(+x.etcMinus2||0))return null;
+  return t?all.filter(function(f){return (f.t==='-'?'-':'+')===t;}):all;
 }
 function _nuriCalcPatch(x){
   var c=calcNet(x);
@@ -35068,7 +35091,7 @@ function editDriver(id){
       '<div class="fg"'+(_showSub?' style="display:none"':'')+'><label>이메일</label><input id="edr-email" type="email" value="'+esc(d.email||d.driverEmail||'')+'"></div></div>'+
       // ★ 누리 전용(사용자 2026-12-13): 기본급·은행·이메일 숨기고(값은 그대로 저장) 매달 정산서에 자동으로 들어갈 기타(+/-) 항목 등록
       (_showSub?'<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0">'+
-        '<div style="font-size:12px;font-weight:800;color:var(--text2);margin-bottom:6px">📌 정산 기타 항목 <span style="font-weight:400;color:var(--text3);font-size:11px">(매달 정산서 ⑦ 기타(+) 2 · ⑧ 기타(-) 2에 자동으로 들어가요)</span></div>'+
+        '<div style="font-size:12px;font-weight:800;color:var(--text2);margin-bottom:6px">📌 정산 기타 항목 <span style="font-weight:400;color:var(--text3);font-size:11px">(매달 정산서·알림톡에 항목마다 한 줄로 자동으로 들어가요)</span></div>'+
         '<div id="edr-fix-list">'+((d.fixEtc&&d.fixEtc.length?d.fixEtc:[{t:'+',n:'',a:''}]).map(_edrFixRowHTML).join(''))+'</div>'+
         '<button type="button" onclick="_edrFixAdd()" style="margin-top:4px;padding:8px 14px;min-height:44px;background:var(--bg3);border:1px dashed var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;color:var(--text2)">+ 항목 추가</button>'+
       '</div>':'')+
@@ -38167,14 +38190,19 @@ function _buildPayslipCaptureHTML(x, r, name, month, net, vatIncome){
     addRows+='<tr><td style="padding:4px 8px;font-size:11px">'+fincLabel+fincNote+'</td><td style="padding:4px 8px;text-align:right;color:#059669;font-size:11px">+₩'+r.finc.toLocaleString()+'</td></tr>';
   }
   if(r.nocont>0) addRows+='<tr><td style="padding:4px 8px;font-size:11px">⑤ 미계약건</td><td style="padding:4px 8px;text-align:right;color:#059669;font-size:11px">+₩'+r.nocont.toLocaleString()+'</td></tr>';
-  if(r.etcPlus>0) addRows+='<tr><td style="padding:4px 8px;font-size:11px">⑦ 기타(+)/팀장수수료</td><td style="padding:4px 8px;text-align:right;color:#059669;font-size:11px">+₩'+r.etcPlus.toLocaleString()+'</td></tr>';
+  var _fxP=_nuriFixItems(x,'+'),_fxM=_nuriFixItems(x,'-');  // ★ 누리 전용: 기사관리 기타 항목마다 한 줄
+  var _sumF=function(a){return (a||[]).reduce(function(s,f){return s+(+f.a||0);},0);};
+  var _ep=r.etcPlus-(_fxP?_sumF(_fxP):0),_emR=r.etcMinus-(_fxM?_sumF(_fxM):0);
+  if(_ep>0) addRows+='<tr><td style="padding:4px 8px;font-size:11px">⑦ 기타(+)/팀장수수료</td><td style="padding:4px 8px;text-align:right;color:#059669;font-size:11px">+₩'+_ep.toLocaleString()+'</td></tr>';
+  (_fxP||[]).forEach(function(f){addRows+='<tr><td style="padding:4px 8px;font-size:11px">⑦ '+esc(f.n)+'</td><td style="padding:4px 8px;text-align:right;color:#059669;font-size:11px">+₩'+(+f.a).toLocaleString()+'</td></tr>';});
 
   // 공제 항목
   var deductRows='';
   if(r.emp>0) deductRows+='<tr><td style="padding:4px 8px;font-size:11px">고용보험(0.8%,80만↑)</td><td style="padding:4px 8px;text-align:right;color:#dc2626;font-size:11px">-₩'+r.emp.toLocaleString()+'</td></tr>';
   if(r.work>0) deductRows+='<tr><td style="padding:4px 8px;font-size:11px">산재보험(0.88%)</td><td style="padding:4px 8px;text-align:right;color:#dc2626;font-size:11px">-₩'+r.work.toLocaleString()+'</td></tr>';
   if(r.dmg>0) deductRows+='<tr><td style="padding:4px 8px;font-size:11px">⑥ 분실/파손 공제'+(r.dmgReason?' ('+r.dmgReason+')':'')+'</td><td style="padding:4px 8px;text-align:right;color:#dc2626;font-size:11px">-₩'+r.dmg.toLocaleString()+'</td></tr>';
-  if(r.etcMinus>0) deductRows+='<tr><td style="padding:4px 8px;font-size:11px">⑧ 기타(-)'+(r.etcMinusReason?' ('+r.etcMinusReason+')':'')+'</td><td style="padding:4px 8px;text-align:right;color:#dc2626;font-size:11px">-₩'+r.etcMinus.toLocaleString()+'</td></tr>';
+  if(_emR>0) deductRows+='<tr><td style="padding:4px 8px;font-size:11px">⑧ 기타(-)'+(r.etcMinusReason?' ('+r.etcMinusReason+')':'')+'</td><td style="padding:4px 8px;text-align:right;color:#dc2626;font-size:11px">-₩'+_emR.toLocaleString()+'</td></tr>';
+  (_fxM||[]).forEach(function(f){deductRows+='<tr><td style="padding:4px 8px;font-size:11px">⑧ '+esc(f.n)+'</td><td style="padding:4px 8px;text-align:right;color:#dc2626;font-size:11px">-₩'+(+f.a).toLocaleString()+'</td></tr>';});
   if(r.adv>0) deductRows+='<tr><td style="padding:4px 8px;font-size:11px">⑨ 가불 공제</td><td style="padding:4px 8px;text-align:right;color:#dc2626;font-size:11px">-₩'+r.adv.toLocaleString()+'</td></tr>';
 
   return '<div style="background:#fff;width:600px;font-family:Malgun Gothic,sans-serif;font-size:13px;color:#1a1a1a">'
