@@ -1711,6 +1711,21 @@ function _nocontUnitOf(x){
   return _nocontIsW2Of(x)?(RPRICE['nocont_w2']||0):(RPRICE['nocont_w1']||0);
 }
 // ★ 누리 전용: 기사들의 서브 아이디 → 본 아이디 표 {서브(소문자): 본 아이디}. 서브 아이디 없는 업체는 {} → 무영향
+// ★ 누리 전용: 업체명 '누리' 줄에서 대소문자만 다른 ID → {소문자: 가장 많이 나온 표기}. 표기가 하나뿐인 ID는 넣지 않음(다른 업체·보통 ID 무변경)
+function _nuriIdCaseMap(raw,hdr,cId,cCo){
+  var cnt={},out={};if(!raw||cId<0||cCo<0)return out;
+  for(var i=hdr+1;i<raw.length;i++){
+    var r=raw[i];if(!r||!r[cId]||String(r[cCo]||'').indexOf('누리')<0)continue;
+    var id=String(r[cId]).trim().replace(/@[a-z0-9@._-]+$/i,'').trim();if(!id)continue;
+    var k=id.toLowerCase();(cnt[k]=cnt[k]||{})[id]=(cnt[k][id]||0)+1;
+  }
+  Object.keys(cnt).forEach(function(k){
+    var v=Object.keys(cnt[k]);if(v.length<2)return;
+    v.sort(function(a,b){return (cnt[k][b]-cnt[k][a])||(a===k?-1:b===k?1:0);});
+    out[k]=v[0];
+  });
+  return out;
+}
 function _nuriSubIdMap(drivers){
   var m={};
   (drivers||[]).forEach(function(d){
@@ -4442,6 +4457,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
       // ★ 누리 전용(사용자 2026-12-12): 기사 관리 '서브 아이디' → 본 아이디로 합산. 엑셀 업체명에 '누리'가 있는 줄만 바꿈
       var _nuriSubMap=_nuriSubIdMap(fbDrivers);
       var _nuriSubUsed=false;
+      // ★ 누리 전용(사용자 2026-12-12 "중복아이디"): 쿠팡 엑셀에 같은 ID가 대소문자만 다르게 섞여 옴(Jklkk22/jklkk22) → 많이 나온 표기 하나로 합침
+      var _nuriCaseMap=_nuriIdCaseMap(raw,rawHdrIdx,rColID,rColCo);
       // ── Raw 시트 파싱 → drvMap 구성
       var drvMap={};  // cleanId → {camp, routes, dcnt, rcnt, ...}
       var _rawEcoAmt=0; // 에코백 회수 인센티브 합산
@@ -4455,6 +4472,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         var cleanId=userId.replace(/@[a-z0-9@._-]+$/i,'').trim();  // @df 등 제거
         // 유효하지 않은 ID 스킵 (한글 포함, 공백, 특수단어)
         if(!cleanId||/[ㄱ-ㅎ가-힣]/.test(cleanId)||cleanId.length>30)continue;
+        if(_nuriCaseMap[cleanId.toLowerCase()]&&String(row[rColCo]||'').indexOf('누리')>=0)cleanId=_nuriCaseMap[cleanId.toLowerCase()];  // ★ 누리 전용: 대소문자만 다른 ID 합침
         var _subFrom='';  // ★ 누리 전용: 서브 아이디로 탄 줄이면 그 서브 아이디 (일일 상세 내역 표시용)
         if(rColCo>=0&&_nuriSubMap[cleanId.toLowerCase()]&&String(row[rColCo]||'').indexOf('누리')>=0){_subFrom=cleanId;cleanId=_nuriSubMap[cleanId.toLowerCase()];_nuriSubUsed=true;}  // ★ 누리 전용: 서브 아이디 → 본 아이디
         var divVal=String(row[rColDiv]||'').trim();
@@ -4724,6 +4742,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             var tr=total[tj];if(!tr||!tr[tID])continue;
             var tid=String(tr[tID]).replace(/@[a-z0-9@._-]+$/i,'').trim();
             if(!tid||tid==='ID')continue;
+            if(_nuriCaseMap[tid.toLowerCase()])tid=_nuriCaseMap[tid.toLowerCase()];  // ★ 누리 전용: 대소문자만 다른 ID 합침
             if(_nuriSubUsed&&_nuriSubMap[tid.toLowerCase()]){  // ★ 누리 전용: 서브 아이디 금액은 본 아이디에 더함
               var _mt=_nuriSubMap[tid.toLowerCase()],_o=totalMap[_mt]||{freshAmt:0,incAmt:0,dmgAmt:0,totalAmt:0};
               _o.freshAmt+=Number(tr[tFresh])||0;_o.incAmt+=Number(tr[tInc])||0;_o.dmgAmt+=Number(tr[tDmg])||0;_o.totalAmt+=Number(tr[tTotal])||0;
@@ -4813,6 +4832,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         for(var di=1;di<dmgRows.length;di++){
           var dr=dmgRows[di];if(!dr||!dr[dID])continue;
           var did=String(dr[dID]).replace(/@[a-z0-9@._-]+$/i,'').trim();
+          if(_nuriCaseMap[did.toLowerCase()])did=_nuriCaseMap[did.toLowerCase()];  // ★ 누리 전용: 대소문자만 다른 ID 합침
           if(_nuriSubUsed&&_nuriSubMap[did.toLowerCase()])did=_nuriSubMap[did.toLowerCase()];  // ★ 누리 전용: 서브 아이디 분실·파손도 본 아이디로
           var dname=String(dr[dName]||'').trim();
           var damt=Number(dr[dAmt])||0;
