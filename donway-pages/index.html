@@ -4884,6 +4884,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             var rv=dm.routes[r];
             // ★ 라우트단가표(RPRICE) 우선 → 없으면 엑셀단가 fallback
             var rUnitPrice=RPRICE[r]||rv.unitPrc||0;
+            // ★ 누리 전용: 기사 관리 '라우트 개별 단가'가 있으면 그 단가 우선
+            if(dm.rowCampCnt&&drvObj.priceOverride&&+drvObj.priceOverride[r]>0)rUnitPrice=+drvObj.priceOverride[r];
             return{route:r,cnt:rv.cnt,ret:rv.ret,
               unitPrice:rUnitPrice,         // ★ 라우트단가표 기준 (기사 지급단가)
               excelUnitPrice:rv.unitPrc||0, // 엑셀 원본 단가 (쿠팡→대리점 매출단가) 보존
@@ -4896,8 +4898,9 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           var ramt=dm.retAmt||0;
           // ★ taxBase: 라우트단가표(RPRICE) 기준 계산 (calcNet/명세서와 동일하게 맞춤)
           //   RPRICE 없는 라우트만 routeDetails.unitPrice(엑셀단가) fallback
-          var rdDamt=routeDetails.reduce(function(s,rd){return s+(rd.cnt||0)*(RPRICE[rd.route]||rd.unitPrice||0);},0);
-          var rdRamt=routeDetails.reduce(function(s,rd){return s+(rd.ret||0)*(RPRICE[rd.route]||rd.unitPrice||0);},0);
+          var _nuriOv=(dm.rowCampCnt&&drvObj.priceOverride)||{};  // ★ 누리 전용: 개별 단가 우선
+          var rdDamt=routeDetails.reduce(function(s,rd){return s+(rd.cnt||0)*((+_nuriOv[rd.route]>0?+_nuriOv[rd.route]:0)||RPRICE[rd.route]||rd.unitPrice||0);},0);
+          var rdRamt=routeDetails.reduce(function(s,rd){return s+(rd.ret||0)*((+_nuriOv[rd.route]>0?+_nuriOv[rd.route]:0)||RPRICE[rd.route]||rd.unitPrice||0);},0);
           // ★ 미계약건: RPRICE × 건수 (엑셀금액은 회사단가 — 절대 사용 안 함)
           var nocontCntVal=dm.nocontCnt||0;
           var _nocontCamp=dm.camp||'';
@@ -4975,6 +4978,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             updatedAt:new Date().toISOString(),
             createdAt:new Date().toISOString()
           };
+          if(Object.keys(_nuriOv).length) entry.priceOverride=_nuriOv;  // ★ 누리 전용: 개별 단가를 정산에도 저장 (calcNet 우선 적용)
           var existing=settlements.findIndex(function(s){return s.userId===cleanId&&s.month===month;});
           if(existing>=0){
             var prev=settlements[existing];
@@ -4993,6 +4997,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             // routeDetails: 건수는 최신, unitPrice는 수동 편집 보존
             entry.routeDetails=routeDetails.map(function(newRd){
               var oldRd=(prev.routeDetails||[]).find(function(r){return r.route===newRd.route;});
+              if(+_nuriOv[newRd.route]>0) return newRd;  // ★ 누리 전용: 개별 단가가 있으면 예전 단가로 되돌리지 않음
               if(oldRd&&oldRd.unitPrice&&oldRd.unitPrice>0)
                 return Object.assign({},newRd,{unitPrice:oldRd.unitPrice});
               return newRd;
@@ -33297,6 +33302,31 @@ function _saveSE(id){
 }
 // ══ 자동화 액션 함수 ══
 
+// ★ 누리 전용: 기사 '라우트 개별 단가' 저장 시 그 기사의 누리 정산(campFromRows)에 바로 반영
+function _nuriApplyPriceOverride(uid,ov,field){
+  uid=String(uid||'').replace(/@df$/i,'').trim();field=field||'userId';
+  if(!uid||!_db||!_CU||!ov||!Object.keys(ov).length)return;
+  _db.collection('settlements').where('dealerId','==',_CU.dealerId).where(field,'==',uid).get().then(function(sSnap){
+    var batch=_db.batch(),n=0;
+    sSnap.docs.forEach(function(sd){
+      var x=sd.data();
+      if(!x.campFromRows||!(x.routeDetails||[]).length)return;
+      var nrds=x.routeDetails.map(function(rd){
+        var u=+ov[rd.route]>0?+ov[rd.route]:(RPRICE[rd.route]||rd.unitPrice||0);
+        return Object.assign({},rd,{unitPrice:u,amt:(rd.cnt||0)*u,retAmt:(rd.ret||0)*u});
+      });
+      var y=Object.assign({},x,{routeDetails:nrds,priceOverride:ov});
+      var c=calcNet(y);
+      batch.update(sd.ref,{routeDetails:nrds,priceOverride:ov,damt:c.damt,ramt:c.ramt,
+        totalAmt:c.totalAmt,vatIncome:c.income,supplyAmt:c.supplyAmt,monthlyWage:c.monthlyWage,
+        emp:c.emp,work:c.work,empComp:c.empComp,workComp:c.workComp,insComp:c.insComp,
+        deduct:(c.emp||0)+(c.work||0)+(c.dmg||0)+(c.etcMinus||0)+(c.adv||0),net:c.net,
+        updatedAt:new Date().toISOString()});
+      n++;
+    });
+    if(n)batch.commit().then(function(){toast('✅ 누리 정산 '+n+'건에 개별 단가 반영');if(typeof _reloadSettlePage==='function')_reloadSettlePage();}).catch(function(e){toast('❌ '+e.message);});
+  }).catch(function(){});
+}
 function _applyPriceOverrideToMonth(month){
   if(!_db||!_CU) return;
   var did=_CU.dealerId||'';
@@ -35224,6 +35254,7 @@ function saveDriver(id){
           });
           batch.commit().then(function(){toast('✅ 저장 완료 — 단가 적용됨');}).catch(function(){});
         }).catch(function(){});
+      _nuriApplyPriceOverride(_uid,_ov,'userId');if(payload.name)_nuriApplyPriceOverride(payload.name,_ov,'driver');  // ★ 누리 전용: 정산의 driver 칸은 이름이라 위 조회로 못 찾음 → userId로 찾아 반영
     }
     // ★ users 컬렉션도 동기화 (직원 앱에서 반영되도록)
     _db.collection('drivers').doc(id).get().then(function(snap){
