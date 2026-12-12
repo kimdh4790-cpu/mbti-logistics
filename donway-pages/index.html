@@ -36362,7 +36362,8 @@ function _nuriRpShiftRender(campGroups){
     });
     Object.keys(_RPRICE_CS).forEach(function(k){if(k.split('|').length===3)m[k]=1;});
     _nuriRpCombos=Object.keys(m).sort();
-    campGroups.forEach(function(cg){_nuriRpDrawCamp(cg);});
+    window._nuriRpGroups=campGroups;
+    campGroups.forEach(function(cg,ci){_nuriRpDrawCamp(cg);_nuriRpDrawView(cg,ci);});
   }).catch(function(){});
 }
 function _nuriRpDrawCamp(cg){
@@ -36390,6 +36391,29 @@ function _nuriRpDrawCamp(cg){
   var hd=box.parentNode&&box.parentNode.querySelector('span[style*="font-size:10px"]');
   if(hd)hd.textContent='주간 '+by.주간.length+'개 · 심야 '+by.심야.length+'개 라우트';
 }
+// 위쪽 '쿠팡 라우트 단가표' 보기도 캠프 안 주간/심야로 나눠 (나눠 넣은 단가 우선)
+function _nuriRpDrawView(cg,ci){
+  var box=document.getElementById('vcg_'+ci);if(!box||!_nuriRpCombos)return;
+  var ck=_nuriCampKey(cg.name),by={주간:[],심야:[]};
+  _nuriRpCombos.forEach(function(k){var p=k.split('|');if(p[1]===ck&&by[p[2]])by[p[2]].push(p[0]);});
+  if(!by.주간.length&&!by.심야.length)return;
+  var col=cg.color,html='';
+  ['주간','심야'].forEach(function(sh){
+    if(!by[sh].length)return;
+    var sc=sh==='심야'?'#7c3aed':'#ea580c';
+    html+='<div style="font-size:12px;font-weight:800;color:'+sc+';margin:10px 0 2px">'+(sh==='심야'?'🌙 ':'☀️ ')+sh+' '+by[sh].length+'개</div>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(75px,1fr));gap:6px;padding:4px 0">'
+      +by[sh].sort().map(function(r){var v=+_RPRICE_CS[r+'|'+ck+'|'+sh]||RPRICE[r]||0;
+        return '<div style="display:flex;flex-direction:column;align-items:center;background:var(--bg);border-radius:8px;padding:8px 4px;border:1px solid '+sc+'33">'
+          +'<div style="font-size:11px;font-weight:700;color:'+col+';margin-bottom:3px">'+esc(r)+'</div>'
+          +'<div style="font-size:13px;font-weight:800;color:var(--text)">'+Number(v).toLocaleString()+'</div>'
+          +'<div style="font-size:9px;color:var(--text3)">원/건</div></div>';
+      }).join('')+'</div>';
+  });
+  box.innerHTML=html;
+  var hd=box.previousSibling&&box.previousSibling.querySelector('span[style*="font-size:11px"]');
+  if(hd)hd.textContent='주간 '+by.주간.length+' · 심야 '+by.심야.length+'개';
+}
 function _nuriRpCsInput(){
   _debounce('rpcs-autosave',function(){
     var did=window._adminViewDealerId||(_CU&&_CU.dealerId);if(!did||!window._db)return;
@@ -36402,6 +36426,7 @@ function _nuriRpCsInput(){
     });
     var ps=[window._db.collection('settings').doc(did+'_routePricesCS').set({dealerId:did,prices:Object.assign({},_RPRICE_CS)})];
     if(Object.keys(rpUpd).length)ps.push(window._db.collection('settings').doc(did+'_routePrices').set(rpUpd,{merge:true}));
+    (window._nuriRpGroups||[]).forEach(function(cg,ci){_nuriRpDrawView(cg,ci);});  // 위쪽 보기도 바로 갱신
     Promise.all(ps).then(function(){_showAutoSaved('주간·심야 단가 저장됨');}).catch(function(e){toast('❌ '+e.message);});
   },1200);
 }
