@@ -4821,11 +4821,12 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
       if(dmgRows.length>1){
         // 헤더: 날짜,캠프,ID,이름,유형,상세,개수,차감금액,...
         var dh=dmgRows[0]||[];
-        var dID=2,dName=3,dAmt=7,dDate=0;
+        var dID=2,dName=3,dAmt=7,dDate=0,_dNameHdr=false,_dCo=-1;
         for(var dc2=0;dc2<dh.length;dc2++){
           var dcn=String(dh[dc2]||'').replace(/\s+/g,'');
+          if(dcn==='업체명')_dCo=dc2;
           if(dcn==='ID')dID=dc2;
-          else if(dcn==='이름'||dcn==='성명')dName=dc2;
+          else if(dcn==='이름'||dcn==='성명'){dName=dc2;_dNameHdr=true;}
           else if(dcn.includes('차감금액')||dcn.includes('금액'))dAmt=dc2;
           else if(dcn==='날짜'||dcn==='일자')dDate=dc2;
         }
@@ -4835,6 +4836,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           if(_nuriCaseMap[did.toLowerCase()])did=_nuriCaseMap[did.toLowerCase()];  // ★ 누리 전용: 대소문자만 다른 ID 합침
           if(_nuriSubUsed&&_nuriSubMap[did.toLowerCase()])did=_nuriSubMap[did.toLowerCase()];  // ★ 누리 전용: 서브 아이디 분실·파손도 본 아이디로
           var dname=String(dr[dName]||'').trim();
+          if(!_dNameHdr&&_dCo>=0&&String(dr[_dCo]||'').indexOf('누리')>=0)dname='';  // ★ 누리 전용: 이 시트엔 이름 칸이 없음(4번째 칸=유형 '분실파손') → 기사 이름으로 쓰지 않음
           var damt=Number(dr[dAmt])||0;
           // ★ 날짜 파싱 (아이디지원 날짜별 분실 계산용)
           var dDateRaw=dr[dDate];
@@ -4986,6 +4988,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             return false;
           })||{name:'',camp:dm.camp||''};
           var drvName=drvObj.name||dm.name||cleanId;
+          if(dm.rowCampCnt&&drvName==='분실파손')drvName=cleanId;  // ★ 누리 전용: 예전 업로드가 분실파손 '유형'을 이름으로 넣은 기사는 ID로 표시
           // 분실파손
           var dmgAmt=dmgInfo.dmg||tm.dmgAmt||0;
           // 프레시백 회수금액
