@@ -1703,8 +1703,9 @@ function _rpOf(rd){
 //   캠프·시간대가 하나뿐이거나 기록이 없으면 예전과 똑같이 계산
 function _rdUnit(ov,rd){
   var m=rd&&rd.cs,ks=m?Object.keys(m).filter(function(k){return +m[k]>0;}):[];
-  if(ks.length<2)return _ovOf(ov,rd)||_rpOf(rd)||(rd&&rd.unitPrice)||0;
-  var r=rd.route,fb=+rd.excelUnitPrice||+rd.unitPrice||0,sum=0,n=0;
+  // ★ 누리(cs 기록 있음, 사용자 2026-12-12 "엑셀에서 단가 표시가 되면 안 돼"): 단가표에 없으면 엑셀(쿠팡) 단가로 채우지 않고 0
+  if(ks.length<2){var _t=_ovOf(ov,rd)||_rpOf(rd);if(_t||!m)return _t||(rd&&rd.unitPrice)||0;return 0;}
+  var r=rd.route,fb=0,sum=0,n=0;
   ks.forEach(function(k){
     var p=(ov&&(+ov[r+'|'+k]||+ov[r]))||+_RPRICE_CS[r+'|'+k]||+RPRICE[r]||fb;
     sum+=m[k]*p;n+=+m[k];
@@ -5031,7 +5032,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             var rv=dm.routes[r];
             // ★ 라우트단가표(RPRICE) 우선 → 없으면 엑셀단가 fallback
             var rUnitPrice=_rdUnit(null,{route:r,cs:rv.cs,unitPrice:rv.unitPrc||0});
-            if(dm.rowCampCnt&&!_rdUnit(null,{route:r,cs:rv.cs,unitPrice:0})){window._nuriNoPrice=window._nuriNoPrice||{};window._nuriNoPrice[r]=1;}  // ★ 누리: 단가표에 없어 엑셀 단가로 들어간 라우트  // ★ 누리는 캠프×시간대 단가 먼저(없으면 RPRICE)
+            if(dm.rowCampCnt&&_nuriNoPriceRoutes({routeDetails:[{route:r,cnt:1,cs:rv.cs}],priceOverride:drvObj.priceOverride||{}}).length){window._nuriNoPrice=window._nuriNoPrice||{};window._nuriNoPrice[r]=1;}  // ★ 누리: 단가표에 없어 엑셀 단가로 들어간 라우트  // ★ 누리는 캠프×시간대 단가 먼저(없으면 RPRICE)
             // ★ 누리 전용: 기사 관리 '라우트 개별 단가'가 있으면 그 단가 우선
             if(dm.rowCampCnt&&drvObj.priceOverride){var _ov1=_rdUnit(drvObj.priceOverride,{route:r,cs:rv.cs,unitPrice:rv.unitPrc||0});if(_ov1>0)rUnitPrice=_ov1;}
             return{route:r,cnt:rv.cnt,ret:rv.ret,
@@ -5150,6 +5151,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             entry.routeDetails=routeDetails.map(function(newRd){
               var oldRd=(prev.routeDetails||[]).find(function(r){return r.route===newRd.route;});
               if(_ovOf(_nuriOv,newRd)>0) return newRd;  // ★ 누리 전용: 개별 단가가 있으면 예전 단가로 되돌리지 않음
+              if(newRd.cs) return newRd;  // ★ 누리 전용: 단가는 늘 단가표 기준(예전 엑셀 단가로 되돌리지 않음)
               if(oldRd&&oldRd.unitPrice&&oldRd.unitPrice>0)
                 return Object.assign({},newRd,{unitPrice:oldRd.unitPrice});
               return newRd;
@@ -5498,7 +5500,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
               }).catch(function(){
                 toast('✅ '+month+' 정산 업로드 완료! 등록:'+added+'건 / 갱신:'+updated+'건');
                 if(window._nuriNoPrice&&Object.keys(window._nuriNoPrice).length){var _np=Object.keys(window._nuriNoPrice).sort();window._nuriNoPrice={};
-                  setTimeout(function(){toast('⚠️ 단가표에 없는 라우트 '+_np.length+'개는 엑셀(쿠팡) 단가로 들어갔어요: '+_np.slice(0,8).join(', ')+(_np.length>8?' 외':'')+' — 단가 넣고 전체 재계산하세요');},2500);}
+                  setTimeout(function(){toast('⚠️ 단가표에 단가가 없는 라우트 '+_np.length+'개(0원): '+_np.slice(0,8).join(', ')+(_np.length>8?' 외':'')+' — 단가 넣고 전체 재계산하세요. 그 전엔 명세서 발송이 막혀요');},2500);}
               });
           }).catch(function(){_settleCache=null;SP('settlements',null);});
         } else {
@@ -31423,6 +31425,8 @@ function sendOne(id){
 async function _sendAlimtalkWithStmt(x,r,name,month,net,phone,coName){
   if(!phone||phone.replace(/[^0-9]/g,'').length<10){toast('❌ 전화번호 없음');return;}
   // ★ 누리 전용(사용자 2026-12-12 301B 773/765 사고): 저장된 단가가 지금 단가표와 다르면 보내지 않음
+  if(x&&x.campFromRows&&typeof _nuriNoPriceRoutes==='function'){var _mp=_nuriNoPriceRoutes(x);
+    if(_mp.length){toast('❌ '+(name||'')+' 단가표에 '+_mp.slice(0,4).join(', ')+(_mp.length>4?' 외':'')+' 단가가 없어요. 단가 넣고 전체 재계산 후 보내 주세요');return;}}
   if(x&&x.campFromRows&&typeof _nuriStaleRoutes==='function'){var _st=_nuriStaleRoutes(x);
     if(_st.length){toast('❌ '+(name||'')+' 단가가 단가표와 달라요('+_st.slice(0,3).join(', ')+'). 전체 재계산 후 보내 주세요');return;}}
   toast('📸 명세서 이미지 생성 중...');
@@ -33543,14 +33547,29 @@ function _nuriStaleRoutes(x){
   });
   return out;
 }
-function _nuriRouteUnit(x,rd){
+function _nuriOvOf(x){
   var ov=(x&&x.priceOverride)||null;
   if(!ov||!Object.keys(ov).length){  // 정산에 없으면 기사 관리(_drvCache)의 개별 단가
     var uid=String((x&&x.userId)||'').trim().toLowerCase();
     var dv=uid&&(window._drvCache||[]).find(function(d){return [d.userId,d.coupangId,d.driverId].filter(Boolean).some(function(v){return String(v).trim().toLowerCase()===uid;});});
     ov=(dv&&dv.priceOverride)||{};
   }
-  return _rdUnit(ov,rd);
+  return ov;
+}
+function _nuriRouteUnit(x,rd){
+  return _rdUnit(_nuriOvOf(x),rd);
+}
+// ★ 누리 전용(사용자 2026-12-12 "엑셀에서 단가 표시가 되면 안 돼"): 단가표(개별·캠프×시간대·라우트)에 단가가 없는 라우트 '302C(제주1 심야)'
+function _nuriNoPriceRoutes(x){
+  var ov=_nuriOvOf(x),out=[];
+  (x&&x.routeDetails||[]).forEach(function(rd){
+    if(!((rd.cnt||0)+(rd.ret||0))||!rd.route)return;
+    var m=rd.cs,ks=m?Object.keys(m).filter(function(k){return +m[k]>0;}):[];
+    if(!ks.length){if(!(_ovOf(ov,rd)||_rpOf(rd)))out.push(rd.route);return;}
+    var miss=ks.filter(function(k){return !((ov&&(+ov[rd.route+'|'+k]||+ov[rd.route]))||+_RPRICE_CS[rd.route+'|'+k]||+RPRICE[rd.route]);});
+    if(miss.length)out.push(rd.route+'('+miss.map(function(k){return k.replace('|',' ');}).join('·')+')');
+  });
+  return out;
 }
 // ★ 누리 전용: 기사 '라우트 개별 단가' 저장 시 그 기사의 누리 정산(campFromRows)에 바로 반영
 function _nuriApplyPriceOverride(uid,ov,field){
@@ -38036,6 +38055,7 @@ function _buildPayslipCaptureHTML(x, r, name, month, net, vatIncome){
   routes.sort(function(a,b){return (a.route||'').localeCompare(b.route||'');});
   routes.forEach(function(rd){
     var price=rd.unitPrice||RPRICE[rd.route]||0;
+    if(x&&x.campFromRows)price=_nuriRouteUnit(x,rd);  // ★ 누리 전용: 엑셀 단가 대신 단가표 기준(없으면 0)
     var dAmt=(rd.cnt||0)*price;
     var rAmt=(rd.ret||0)*price;
     totalDcnt+=(rd.cnt||0);totalRcnt+=(rd.ret||0);totalAmt+=dAmt+rAmt;
