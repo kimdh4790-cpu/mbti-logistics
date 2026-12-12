@@ -1620,6 +1620,20 @@ function _nuriShiftNote(rd,opt){
   return parts.join(' / ');
 }
 // 정산 한 건의 주간/심야 인센 건수 합 → '주간 인센 a건 · 심야 인센 b건 · 제외 c건' (누리만, 아니면 '')
+// ★ 누리 전용: 인센이 붙는 라우트와 건수 → '410C 6,058건 · 410D 1,981건' (인센 0이거나 누리 아니면 '')
+function _nuriIncRouteNote(rds,uid){
+  var hasShift=(rds||[]).some(function(rd){return rd&&rd.shift;});
+  if(!hasShift)return '';
+  var parts=[];
+  (rds||[]).forEach(function(rd){
+    if(!rd||!rd.route)return;
+    var n=_incCntOf(rd);if(!(n>0))return;
+    var st=(typeof _getIncSetting==='function')?_getIncSetting(uid||'',rd.route):{on:true,rate:1};
+    if(!st||!st.on||!(st.rate>0))return;
+    parts.push(rd.route+' '+n.toLocaleString()+'건');
+  });
+  return parts.join(' · ');
+}
 function _nuriIncSplitNote(rds){
   var d=0,n=0,ex=0,has=false;
   (rds||[]).forEach(function(rd){var sh=rd&&rd.shift;if(!sh)return;has=true;
@@ -31283,6 +31297,7 @@ async function _sendAlimtalkWithStmt(x,r,name,month,net,phone,coName){
       etcMinusReason:x.etcMinusReason||'', dmgReason:x.dmgReason||'',
       etcPlusReason:x.etcPlusReason||'',
       etcPlusTL:x.etcPlusTL||0, etcPlusTLReason:x.etcPlusTLReason||'',
+      fincNote:(typeof _nuriIncRouteNote==='function'?_nuriIncRouteNote(x.routeDetails,x.userId||x.driver):''),  // ★ 누리: ④ 인센 라우트·건수
       etcPlus2:+x.etcPlus2||0, etcPlus2Reason:x.etcPlus2Reason||'', etcMinus2:+x.etcMinus2||0, etcMinus2Reason:x.etcMinus2Reason||'',  // ★ 누리: 기타 두 번째 칸
       deduct:x.deduct||0,
       dcnt:x.dcnt||x.totalCount||0,
@@ -32656,7 +32671,7 @@ function _showSEModal(s){
   // ── 항목별 입력
   var items=[
     {ic:'🧊',n:'③ 프레시백 회수금액',id:'se-fresh',val:s.fresh||0,sign:'+',editable:true,note:''},
-    {ic:'⭐',n:'④ 프레시백 인센티브',id:'se-finc',_hideRow:(!!_nuriIncSplitNote(s.routeDetails)&&!((_cn&&_cn.finc>0?_cn.finc:s.finc)>0)),val:(_cn&&_cn.finc>0?_cn.finc:s.finc)||0,sign:'+',editable:false,note:_nuriIncSplitNote(s.routeDetails)||(_cn&&_cn._addIncNote)||((s.dcnt||0)+'건 × '+(s._fincPerUnit||Math.round((s.finc||0)/(s.dcnt||1)))+'원')},
+    {ic:'⭐',n:'④ 프레시백 인센티브',id:'se-finc',_hideRow:(!!_nuriIncSplitNote(s.routeDetails)&&!((_cn&&_cn.finc>0?_cn.finc:s.finc)>0)),val:(_cn&&_cn.finc>0?_cn.finc:s.finc)||0,sign:'+',editable:false,note:_nuriIncRouteNote(s.routeDetails,s.userId||s.driver)||_nuriIncSplitNote(s.routeDetails)||(_cn&&_cn._addIncNote)||((s.dcnt||0)+'건 × '+(s._fincPerUnit||Math.round((s.finc||0)/(s.dcnt||1)))+'원')},
     {ic:'➕',n:'⑤ 미계약건',id:'se-nocont',
       val:(function(){
         // 수동 수정값 우선 사용
@@ -37552,7 +37567,7 @@ function _buildPayslipCaptureHTML(x, r, name, month, net, vatIncome){
     var dcnt2=x.dcnt||x.totalCount||0;
     var fincPer=r._fincPerUnit||(dcnt2>0?Math.round(r.finc/dcnt2):0);
     if(fincPer>0) fincNote=' <span style="font-size:10px;color:#94a3b8">'+dcnt2+'건 × '+fincPer+'원</span>';
-    var _splitN=_nuriIncSplitNote(routes);  // ★ 누리 전용: 주간/야간 인센 건수
+    var _splitN=_nuriIncRouteNote(routes,x.userId||x.driver)||_nuriIncSplitNote(routes);  // ★ 누리 전용: 인센 라우트·건수
     if(_splitN) fincNote=' <span style="font-size:10px;color:#94a3b8">'+_splitN+'</span>';
     addRows+='<tr><td style="padding:4px 8px;font-size:11px">'+fincLabel+fincNote+'</td><td style="padding:4px 8px;text-align:right;color:#059669;font-size:11px">+₩'+r.finc.toLocaleString()+'</td></tr>';
   }
@@ -39568,7 +39583,7 @@ function _refreshOpenSEFinc(){
     var noteEl=fincEl.closest('.se-row');
     if(noteEl){
       var noteSpan=noteEl.querySelector('.se-note');
-      if(noteSpan) noteSpan.textContent=_nuriIncSplitNote(cached.routeDetails)||net._addIncNote||((cached.dcnt||0)+'건 × '+(net._fincPerUnit||0)+'원');
+      if(noteSpan) noteSpan.textContent=_nuriIncRouteNote(cached.routeDetails,cached.userId||cached.driver)||_nuriIncSplitNote(cached.routeDetails)||net._addIncNote||((cached.dcnt||0)+'건 × '+(net._fincPerUnit||0)+'원');
     }
   }
   // 합계 재계산
