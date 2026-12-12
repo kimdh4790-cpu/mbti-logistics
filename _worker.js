@@ -3039,18 +3039,19 @@ async function acceptExchange(){
               const routesMap = drFields[dt]?.mapValue?.fields || {};
               const routeKeys = Object.keys(routesMap).sort();
               let dayDcnt = 0, dayRcnt = 0;
-              const routeParts = [];
+              const routeParts = [], daySubs = [];
               routeKeys.forEach(rt => {
                 const rf2 = routesMap[rt]?.mapValue?.fields || {};
                 const c = parseFloat(rf2.cnt?.integerValue || rf2.cnt?.doubleValue || 0);
                 const rr = parseFloat(rf2.ret?.integerValue || rf2.ret?.doubleValue || 0);
                 dayDcnt += c; dayRcnt += rr;
-                const _sub = String(rf2.sub?.stringValue || '').replace(/[<>&"]/g, '');  // ★ 누리 전용: 서브 아이디로 탄 라우트
-                routeParts.push(rt + '(' + c + (rr ? '/반' + rr : '') + ')' + (_sub ? ' [서브 ' + _sub + ']' : ''));
+                const _sub = String(rf2.sub?.stringValue || '').replace(/[<>&"]/g, '');  // ★ 누리 전용: 서브 아이디는 날짜 칸에 한 번만
+                if (_sub && daySubs.indexOf(_sub) < 0) daySubs.push(_sub);
+                routeParts.push(rt + '(' + c + (rr ? '/반' + rr : '') + ')');
               });
               const dayFresh = parseFloat(dfFields[dt]?.integerValue || dfFields[dt]?.doubleValue || 0);
               rows += `<tr>
-                <td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:11px;color:#185FA5;font-weight:600">${dt}</td>
+                <td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:11px;color:#185FA5;font-weight:600">${dt}${daySubs.length ? '<div style="font-size:9px;color:#7c3aed">서브 ' + daySubs.join(', ') + '</div>' : ''}</td>
                 <td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:10px;color:#475569">${routeParts.join(', ') || '-'}</td>
                 <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;font-size:11px">${dayDcnt}</td>
                 <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;font-size:11px">${dayRcnt}</td>

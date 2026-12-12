@@ -32851,16 +32851,17 @@ if(s.dateRoutes&&Object.keys(s.dateRoutes).length){
       var routeMap=dRoutes[dt]||{};
       var rKeys=Object.keys(routeMap).sort();
       var dayDcnt=0,dayRcnt=0;
-      var rParts=[];
+      var rParts=[],daySubs=[];
       rKeys.forEach(function(rt){
         var rf=routeMap[rt]||{};
         var c=rf.cnt||0,r=rf.ret||0;
         dayDcnt+=c;dayRcnt+=r;
-        rParts.push(rt+"("+c+(r?"/반"+r:"")+")"+(rf.sub?" [서브 "+esc(rf.sub)+"]":""));  // ★ 누리 전용: 서브 아이디 표시
+        rParts.push(rt+"("+c+(r?"/반"+r:"")+")");
+        if(rf.sub&&daySubs.indexOf(rf.sub)<0)daySubs.push(rf.sub);  // ★ 누리 전용: 서브 아이디는 날짜 칸에 한 번만
       });
       var dayFresh=dFresh[dt]||0;
       html+='<tr style="border-bottom:1px solid rgba(59,130,246,.1)">';
-      html+='<td style="padding:4px 6px;color:#1d4ed8;font-weight:600">'+dt+'</td>';
+      html+='<td style="padding:4px 6px;color:#1d4ed8;font-weight:600">'+dt+(daySubs.length?'<div style="font-size:10px;color:#7c3aed;font-weight:700">서브 '+esc(daySubs.join(', '))+'</div>':'')+'</td>';
       html+='<td style="padding:4px 6px;color:#374151">'+rParts.join(", ")+'</td>';
       html+='<td style="padding:4px 6px;text-align:right">'+dayDcnt+'</td>';
       html+='<td style="padding:4px 6px;text-align:right">'+dayRcnt+'</td>';
@@ -37821,11 +37822,12 @@ function _buildDailyDetailCaptureHTML(x, name, month){
       });
       var routeStr=routeKeys.map(function(rt){
         var v=routesObj[rt]||{};
-        return rt+'('+(v.cnt||0)+(v.ret?'/반'+v.ret:'')+')'+(v.sub?' [서브 '+v.sub+']':'');  // ★ 누리 전용: 서브 아이디 표시
+        return rt+'('+(v.cnt||0)+(v.ret?'/반'+v.ret:'')+')';
       }).join(', ')||'-';
       var dayFresh=dFresh[dt]||0;
       pageFreshSum+=dayFresh;
-      rows+='<tr><td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:11px;color:#185FA5;font-weight:600">'+dt+'</td>'
+      var _dSubs=[];routeKeys.forEach(function(rt){var sb=(routesObj[rt]||{}).sub;if(sb&&_dSubs.indexOf(sb)<0)_dSubs.push(sb);});  // ★ 누리 전용: 서브 아이디는 날짜 칸에
+      rows+='<tr><td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:11px;color:#185FA5;font-weight:600">'+dt+(_dSubs.length?'<div style="font-size:9px;color:#7c3aed">서브 '+esc(_dSubs.join(', '))+'</div>':'')+'</td>'
         +'<td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:10px;color:#475569">'+esc(routeStr)+'</td>'
         +'<td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;font-size:11px">'+dayDcnt+'</td>'
         +'<td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;font-size:11px">'+dayRcnt+'</td>'
