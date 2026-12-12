@@ -5174,6 +5174,9 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           } else {
             settlements.push(entry);added++;
           }
+          // ★ 누리 전용: 기사 관리에 등록한 정산 기타 항목 자동 반영
+          if(dm.rowCampCnt){var _fxS=existing>=0?settlements[existing]:entry;var _fxP=_nuriFixEtcPatch(_fxS,drvObj.fixEtc);
+            if(_fxP){Object.assign(_fxS,_fxP);Object.assign(_fxS,_nuriCalcPatch(_fxS));}}
         });
         // ★ 팀장 수수료 자동 계산
         (function(){
@@ -33586,12 +33589,68 @@ function _nuriNoPriceRoutes(x){
   });
   return out;
 }
+// ★ 누리 전용(사용자 2026-12-13 "기타 +- 항목과 금액을 등록하면 앞으로 정산서에 자동등록, 추가 버튼으로 칸 더"):
+//   기사 관리 fixEtc=[{t:'+'|'-',n:'항목',a:금액}] → 정산 ⑦ 기타(+) 2 / ⑧ 기타(-) 2 칸에 합계, 사유에 '항목 금액 · …'
+//   (첫 칸 ⑦/⑧은 그달 수기 입력용으로 그대로). 고정 항목이 있는 동안 2번째 칸은 고정 항목 몫.
+function _edrFixRowHTML(f){
+  f=f||{};var esc2=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');};
+  return '<div class="edr-fix-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">'
+    +'<select class="edr-fix-t" style="width:64px;min-height:44px"><option value="+"'+(f.t!=='-'?' selected':'')+'>+</option><option value="-"'+(f.t==='-'?' selected':'')+'>−</option></select>'
+    +'<input class="edr-fix-n" placeholder="항목 (예: 차량 지원)" value="'+esc2(f.n)+'" style="flex:1;min-width:0;min-height:44px">'
+    +'<input class="edr-fix-a" type="number" placeholder="금액" value="'+esc2(f.a)+'" style="width:110px;min-height:44px">'
+    +'<button type="button" onclick="this.parentNode.remove()" title="삭제" style="min-width:44px;min-height:44px;background:none;border:1px solid var(--border);border-radius:8px;cursor:pointer;color:#dc2626">✕</button>'
+    +'</div>';
+}
+function _edrFixAdd(){var l=document.getElementById('edr-fix-list');if(l)l.insertAdjacentHTML('beforeend',_edrFixRowHTML({t:'+'}));}
+function _edrFixRead(){
+  var out=[];
+  document.querySelectorAll('#edr-fix-list .edr-fix-row').forEach(function(r){
+    var n=(r.querySelector('.edr-fix-n')||{value:''}).value.trim(),a=Math.round(+((r.querySelector('.edr-fix-a')||{value:''}).value)||0);
+    if(n&&a>0)out.push({t:(r.querySelector('.edr-fix-t')||{value:'+'}).value==='-'?'-':'+',n:n,a:a});
+  });
+  return out;
+}
+function _nuriFixEtcPatch(x,fix){
+  fix=(fix||[]).filter(function(f){return f&&f.n&&+f.a>0;});
+  if(!x||(!fix.length&&!x.fixEtcOn))return null;
+  var p=fix.filter(function(f){return f.t!=='-';}),m=fix.filter(function(f){return f.t==='-';});
+  var sum=function(a){return a.reduce(function(s,f){return s+(+f.a||0);},0);};
+  var rs=function(a){return a.map(function(f){return f.n+' '+(+f.a).toLocaleString()+'원';}).join(' · ');};
+  var sp=sum(p),sm=sum(m);
+  return {etcPlus:Math.max(0,(+x.etcPlus||0)-(+x.etcPlus2||0))+sp,etcPlus2:sp,etcPlus2Reason:rs(p),
+    etcMinus:Math.max(0,(+x.etcMinus||0)-(+x.etcMinus2||0))+sm,etcMinus2:sm,etcMinus2Reason:rs(m),fixEtcOn:fix.length>0};
+}
+function _nuriCalcPatch(x){
+  var c=calcNet(x);
+  return {totalAmt:c.totalAmt,vatIncome:c.income,supplyAmt:c.supplyAmt,monthlyWage:c.monthlyWage,
+    emp:c.emp,work:c.work,empComp:c.empComp,workComp:c.workComp,insComp:c.insComp,
+    deduct:(c.emp||0)+(c.work||0)+(c.dmg||0)+(c.etcMinus||0)+(c.adv||0),net:c.net};
+}
+// 기사 저장 시: 그 기사의 가장 최근 달 누리 정산에 바로 반영
+function _nuriApplyFixEtc(uid,fix){
+  uid=String(uid||'').replace(/@df$/i,'').trim();
+  if(!uid||!_db||!_CU)return;
+  _db.collection('settlements').where('dealerId','==',_CU.dealerId).where('userId','==',uid).get().then(function(sSnap){
+    var docs=sSnap.docs.filter(function(sd){return sd.data().campFromRows;});
+    if(!docs.length)return;
+    var last=docs.map(function(sd){return sd.data().month||'';}).sort().pop();
+    var batch=_db.batch(),n=0;
+    docs.forEach(function(sd){
+      var x=sd.data();if((x.month||'')!==last)return;
+      var pt=_nuriFixEtcPatch(x,fix);if(!pt)return;
+      var y=Object.assign({},x,pt);
+      batch.update(sd.ref,Object.assign(pt,_nuriCalcPatch(y),{updatedAt:new Date().toISOString()}));n++;
+    });
+    if(n)batch.commit().then(function(){toast('✅ '+last+' 정산서에 기타 항목 반영');_settleCache=null;}).catch(function(e){toast('❌ '+e.message);});
+  }).catch(function(){});
+}
 // ★ 누리 전용: 기사 '라우트 개별 단가' 저장 시 그 기사의 누리 정산(campFromRows)에 바로 반영
-function _nuriApplyPriceOverride(uid,ov,field){
+function _nuriApplyPriceOverride(uid,ov,field,fix){  // fix: 정산 기타 항목(있으면 가장 최근 달에 같이 반영)
   uid=String(uid||'').replace(/@df$/i,'').trim();field=field||'userId';
   if(!uid||!_db||!_CU||!ov||!Object.keys(ov).length)return;
   _db.collection('settlements').where('dealerId','==',_CU.dealerId).where(field,'==',uid).get().then(function(sSnap){
     var batch=_db.batch(),n=0;
+    var _last=sSnap.docs.filter(function(sd){return sd.data().campFromRows;}).map(function(sd){return sd.data().month||'';}).sort().pop()||'';
     sSnap.docs.forEach(function(sd){
       var x=sd.data();
       if(!x.campFromRows||!(x.routeDetails||[]).length)return;
@@ -33600,12 +33659,14 @@ function _nuriApplyPriceOverride(uid,ov,field){
         return Object.assign({},rd,{unitPrice:u,amt:(rd.cnt||0)*u,retAmt:(rd.ret||0)*u});
       });
       var y=Object.assign({},x,{routeDetails:nrds,priceOverride:ov});
+      var _fp=(fix!==undefined&&(x.month||'')===_last)?_nuriFixEtcPatch(x,fix):null;
+      if(_fp)Object.assign(y,_fp);
       var c=calcNet(y);
-      batch.update(sd.ref,{routeDetails:nrds,priceOverride:ov,damt:c.damt,ramt:c.ramt,
+      batch.update(sd.ref,Object.assign(_fp||{},{routeDetails:nrds,priceOverride:ov,damt:c.damt,ramt:c.ramt,
         totalAmt:c.totalAmt,vatIncome:c.income,supplyAmt:c.supplyAmt,monthlyWage:c.monthlyWage,
         emp:c.emp,work:c.work,empComp:c.empComp,workComp:c.workComp,insComp:c.insComp,
         deduct:(c.emp||0)+(c.work||0)+(c.dmg||0)+(c.etcMinus||0)+(c.adv||0),net:c.net,
-        updatedAt:new Date().toISOString()});
+        updatedAt:new Date().toISOString()}));
       n++;
     });
     if(n)batch.commit().then(function(){toast('✅ 누리 정산 '+n+'건에 개별 단가 반영');if(typeof _reloadSettlePage==='function')_reloadSettlePage();}).catch(function(e){toast('❌ '+e.message);});
@@ -34983,11 +35044,11 @@ function editDriver(id){
         '<div class="fg"><label>수수료율(%)</label><input id="edr-commission" type="number" value="'+(d.commissionRate||0)+'"></div>'+
       '</div>'+
       '<div class="gr">'+
-        '<div class="fg"><label>기본급</label><input id="edr-basepay" type="number" value="'+(d.basePay||0)+'"></div>'+
-        '<div class="fg"><label>계좌번호</label><input id="edr-bank" value="'+esc(d.accountNumber||d.bankAccount||'')+'"></div>'+
+        '<div class="fg"'+(_showSub?' style="display:none"':'')+'><label>기본급</label><input id="edr-basepay" type="number" value="'+(d.basePay||0)+'"></div>'+
+        '<div class="fg"'+(_showSub?' style="display:none"':'')+'><label>계좌번호</label><input id="edr-bank" value="'+esc(d.accountNumber||d.bankAccount||'')+'"></div>'+
       '</div>'+
 '<div class="gr">'+
-'<div class="fg"><label>은행명</label><input id="edr-bankname" value="'+esc(d.bankName||'')+'"></div>'+
+'<div class="fg"'+(_showSub?' style="display:none"':'')+'><label>은행명</label><input id="edr-bankname" value="'+esc(d.bankName||'')+'"></div>'+
 '<div class="fg"><label>차량번호</label><input id="edr-carnum" value="'+esc(d.carNum||'')+'"></div>'+
 '</div>'+
 '<div class="fg"><label>주소</label><input id="edr-address" value="'+esc(d.address||'')+'"></div>'+
@@ -35003,7 +35064,13 @@ function editDriver(id){
         '<option value="false" '+(d.is_active===false?'selected':'')+'>퇴직</option>'+
       '</select></div></div>'+
       '<div class="gr"><div class="fg"><label>연락처</label><input id="edr-phone" value="'+esc(d.phone||'')+'"></div>'+
-      '<div class="fg"><label>이메일</label><input id="edr-email" type="email" value="'+esc(d.email||d.driverEmail||'')+'"></div></div>'+
+      '<div class="fg"'+(_showSub?' style="display:none"':'')+'><label>이메일</label><input id="edr-email" type="email" value="'+esc(d.email||d.driverEmail||'')+'"></div></div>'+
+      // ★ 누리 전용(사용자 2026-12-13): 기본급·은행·이메일 숨기고(값은 그대로 저장) 매달 정산서에 자동으로 들어갈 기타(+/-) 항목 등록
+      (_showSub?'<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0">'+
+        '<div style="font-size:12px;font-weight:800;color:var(--text2);margin-bottom:6px">📌 정산 기타 항목 <span style="font-weight:400;color:var(--text3);font-size:11px">(매달 정산서 ⑦ 기타(+) 2 · ⑧ 기타(-) 2에 자동으로 들어가요)</span></div>'+
+        '<div id="edr-fix-list">'+((d.fixEtc&&d.fixEtc.length?d.fixEtc:[{t:'+',n:'',a:''}]).map(_edrFixRowHTML).join(''))+'</div>'+
+        '<button type="button" onclick="_edrFixAdd()" style="margin-top:4px;padding:8px 14px;min-height:44px;background:var(--bg3);border:1px dashed var(--border);border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;color:var(--text2)">+ 항목 추가</button>'+
+      '</div>':'')+
       // 급여 설정
       '<div style="border-top:1px dashed var(--border);margin:8px 0;padding-top:8px">'+
       '<div style="font-size:11px;font-weight:800;color:var(--text2);margin-bottom:8px">💼 급여 설정</div>'+
@@ -35574,6 +35641,7 @@ function saveDriver(id){
     if(r&&valEl){var v=parseFloat(valEl.value);if(v>0)priceOverride[r]=v;}
   });
   payload.priceOverride=priceOverride;
+  if(document.getElementById('edr-fix-list'))payload.fixEtc=_edrFixRead();  // ★ 누리 전용: 정산 기타 항목
   var _subEl=document.getElementById('edr-subids');  // ★ 누리 전용: 칸이 있을 때만 저장
   if(_subEl)payload.subIds=_parseSubIds(_subEl.value).filter(function(x){return x.toLowerCase()!==String(payload.userId||'').toLowerCase();});
   _db.collection('drivers').doc(id).update(payload).then(function(){
@@ -35638,8 +35706,9 @@ function saveDriver(id){
           });
           batch.commit().then(function(){toast('✅ 저장 완료 — 단가 적용됨');}).catch(function(){});
         }).catch(function(){});
-      _nuriApplyPriceOverride(_uid,_ov,'userId');if(payload.name)_nuriApplyPriceOverride(payload.name,_ov,'driver');  // ★ 누리 전용: 정산의 driver 칸은 이름이라 위 조회로 못 찾음 → userId로 찾아 반영
+      _nuriApplyPriceOverride(_uid,_ov,'userId',payload.fixEtc);if(payload.name)_nuriApplyPriceOverride(payload.name,_ov,'driver',payload.fixEtc);  // ★ 누리 전용: 정산의 driver 칸은 이름이라 위 조회로 못 찾음 → userId로 찾아 반영
     }
+    else if(payload.fixEtc!==undefined)_nuriApplyFixEtc(payload.userId||'',payload.fixEtc);  // ★ 누리 전용: 정산 기타 항목만 바뀐 경우
     // ★ users 컬렉션도 동기화 (직원 앱에서 반영되도록)
     _db.collection('drivers').doc(id).get().then(function(snap){
       if(!snap.exists) return;
