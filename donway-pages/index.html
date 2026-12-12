@@ -1684,6 +1684,13 @@ function _rdMainCS(rd){
   var best='',bn=-1;Object.keys(m).forEach(function(k){if((m[k]||0)>bn){bn=m[k]||0;best=k;}});
   return best;
 }
+// 기사 개별 단가: 누리는 '라우트|캠프|시간대' 키가 있으면 그것, 없으면 라우트 키 (다른 업체는 라우트 키만)
+function _ovOf(ov,rd){
+  if(!ov||!rd||!rd.route)return 0;
+  var cs=_rdMainCS(rd),k=cs?rd.route+'|'+cs:'';
+  if(k&&+ov[k]>0)return +ov[k];
+  return +ov[rd.route]>0?+ov[rd.route]:0;
+}
 // 라우트 단가표 단가: 누리는 캠프×시간대 단가가 있으면 그것, 없으면 라우트 단가
 function _rpOf(rd){
   var r=rd&&rd.route;if(!r)return 0;
@@ -1897,11 +1904,11 @@ function calcNet(x){
   // ★ 기사별 단가 오버라이드 (settlement.priceOverride 우선)
   var _prOv=x.priceOverride||{};
   var _damtRP = _xRoutes.reduce(function(s,rd){
-    var unit=_prOv[rd.route]||_rpOf(rd)||rd.unitPrice||0;
+    var unit=_ovOf(_prOv,rd)||_rpOf(rd)||rd.unitPrice||0;
     return s+(rd.cnt||0)*unit;
   },0);
   var _ramtRP = _xRoutes.reduce(function(s,rd){
-    var unit=_prOv[rd.route]||_rpOf(rd)||rd.unitPrice||0;
+    var unit=_ovOf(_prOv,rd)||_rpOf(rd)||rd.unitPrice||0;
     return s+(rd.ret||0)*unit;
   },0);
   var damt=isYong ? dcnt*yDel : (_xRoutes.length ? _damtRP : (+x.damt||+x.delivAmt||+x.base||0));
@@ -4992,7 +4999,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             // ★ 라우트단가표(RPRICE) 우선 → 없으면 엑셀단가 fallback
             var rUnitPrice=_rpOf({route:r,cs:rv.cs})||rv.unitPrc||0;  // ★ 누리는 캠프×시간대 단가 먼저(없으면 RPRICE)
             // ★ 누리 전용: 기사 관리 '라우트 개별 단가'가 있으면 그 단가 우선
-            if(dm.rowCampCnt&&drvObj.priceOverride&&+drvObj.priceOverride[r]>0)rUnitPrice=+drvObj.priceOverride[r];
+            if(dm.rowCampCnt&&drvObj.priceOverride){var _ov1=_ovOf(drvObj.priceOverride,{route:r,cs:rv.cs});if(_ov1>0)rUnitPrice=_ov1;}
             return{route:r,cnt:rv.cnt,ret:rv.ret,
               unitPrice:rUnitPrice,         // ★ 라우트단가표 기준 (기사 지급단가)
               excelUnitPrice:rv.unitPrc||0, // 엑셀 원본 단가 (쿠팡→대리점 매출단가) 보존
@@ -5007,8 +5014,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           // ★ taxBase: 라우트단가표(RPRICE) 기준 계산 (calcNet/명세서와 동일하게 맞춤)
           //   RPRICE 없는 라우트만 routeDetails.unitPrice(엑셀단가) fallback
           var _nuriOv=(dm.rowCampCnt&&drvObj.priceOverride)||{};  // ★ 누리 전용: 개별 단가 우선
-          var rdDamt=routeDetails.reduce(function(s,rd){return s+(rd.cnt||0)*((+_nuriOv[rd.route]>0?+_nuriOv[rd.route]:0)||_rpOf(rd)||rd.unitPrice||0);},0);
-          var rdRamt=routeDetails.reduce(function(s,rd){return s+(rd.ret||0)*((+_nuriOv[rd.route]>0?+_nuriOv[rd.route]:0)||_rpOf(rd)||rd.unitPrice||0);},0);
+          var rdDamt=routeDetails.reduce(function(s,rd){return s+(rd.cnt||0)*(_ovOf(_nuriOv,rd)||_rpOf(rd)||rd.unitPrice||0);},0);
+          var rdRamt=routeDetails.reduce(function(s,rd){return s+(rd.ret||0)*(_ovOf(_nuriOv,rd)||_rpOf(rd)||rd.unitPrice||0);},0);
           // ★ 미계약건: RPRICE × 건수 (엑셀금액은 회사단가 — 절대 사용 안 함)
           var nocontCntVal=dm.nocontCnt||0;
           var _nocontCamp=dm.camp||'';
@@ -5108,7 +5115,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             // routeDetails: 건수는 최신, unitPrice는 수동 편집 보존
             entry.routeDetails=routeDetails.map(function(newRd){
               var oldRd=(prev.routeDetails||[]).find(function(r){return r.route===newRd.route;});
-              if(+_nuriOv[newRd.route]>0) return newRd;  // ★ 누리 전용: 개별 단가가 있으면 예전 단가로 되돌리지 않음
+              if(_ovOf(_nuriOv,newRd)>0) return newRd;  // ★ 누리 전용: 개별 단가가 있으면 예전 단가로 되돌리지 않음
               if(oldRd&&oldRd.unitPrice&&oldRd.unitPrice>0)
                 return Object.assign({},newRd,{unitPrice:oldRd.unitPrice});
               return newRd;
@@ -33427,6 +33434,43 @@ function _saveSE(id){
 }
 // ══ 자동화 액션 함수 ══
 
+// ★ 누리 전용: 기사 '라우트 개별 단가'를 캠프·주간/심야로 나눠 넣기 — 키 '302C|창원1|주간' (라우트만 쓰면 '302C')
+function _ovLabel(k){var p=String(k).split('|');return p.length===3?p[0]+' · '+p[1]+' '+p[2]:p[0];}
+function _ovBase(k){var p=String(k).split('|');return p.length===3?(+_RPRICE_CS[k]||RPRICE[p[0]]||0):(RPRICE[k]||0);}
+var _edrOvF={camp:'',shift:''},_edrOvCombos=null;
+function _nuriOvFilterInit(){
+  var box=document.getElementById('edr-ov-filter');if(!box||!window._db)return;
+  _edrOvF={camp:'',shift:''};
+  var did=window._adminViewDealerId||(_CU&&_CU.dealerId);
+  var btn=function(kind,val,label,on){
+    return '<button type="button" data-k="'+kind+'" data-v="'+esc(val)+'" style="min-height:36px;padding:6px 12px;border-radius:18px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid '+(on?'var(--brand)':'var(--border)')+';background:'+(on?'var(--brand)':'var(--bg)')+';color:'+(on?'#fff':'var(--text2)')+'">'+esc(label)+'</button>';
+  };
+  var draw=function(){
+    var combos=_edrOvCombos||[];
+    var camps={};combos.forEach(function(k){camps[k.split('|')[1]]=1;});
+    var cl=Object.keys(camps).sort();
+    if(!combos.length){
+      box.innerHTML='<div style="font-size:10px;color:var(--text3)">엑셀을 한 번 다시 올리면 캠프·주간/심야별로 골라 넣을 수 있어요.</div>';
+    }else{
+      box.innerHTML='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+btn('camp','','캠프 전체',!_edrOvF.camp)+cl.map(function(c){return btn('camp',c,c,_edrOvF.camp===c);}).join('')+'</div>'
+        +'<div style="display:flex;flex-wrap:wrap;gap:6px">'+btn('shift','','시간대 전체',!_edrOvF.shift)+btn('shift','주간','주간',_edrOvF.shift==='주간')+btn('shift','심야','심야',_edrOvF.shift==='심야')+'</div>';
+      box.querySelectorAll('button[data-k]').forEach(function(b){b.onclick=function(){_edrOvF[b.dataset.k]=b.dataset.v;draw();};});
+    }
+    var sel=document.getElementById('edr-ov-route');if(!sel)return;
+    var list=combos.filter(function(k){var p=k.split('|');return (!_edrOvF.camp||p[1]===_edrOvF.camp)&&(!_edrOvF.shift||p[2]===_edrOvF.shift);});
+    var plain=(_edrOvF.camp||_edrOvF.shift)?[]:Object.keys(RPRICE).filter(function(k){return k&&k!=='nocont_w1'&&k!=='nocont_w2';}).sort();
+    sel.innerHTML='<option value="">라우트 선택 ('+(list.length+plain.length)+')</option>'
+      +list.map(function(k){return '<option value="'+esc(k)+'">'+esc(_ovLabel(k))+' (기본 ₩'+fmt(_ovBase(k))+')</option>';}).join('')
+      +plain.map(function(r){return '<option value="'+esc(r)+'">'+esc(r)+' · 모든 캠프·시간대 (기본 ₩'+fmt(RPRICE[r]||0)+')</option>';}).join('');
+  };
+  _edrOvCombos=null;  // 매번 새로 (엑셀 재업로드 반영)
+  box.innerHTML='<div style="font-size:10px;color:var(--text3)">캠프·시간대 불러오는 중…</div>';
+  window._db.collection('settlements').where('dealerId','==',did).where('campFromRows','==',true).get().then(function(snap){
+    var m={};
+    snap.docs.forEach(function(d){(d.data().routeDetails||[]).forEach(function(rd){if(rd&&rd.route&&rd.cs)Object.keys(rd.cs).forEach(function(k){m[rd.route+'|'+k]=1;});});});
+    _edrOvCombos=Object.keys(m).sort();draw();
+  }).catch(function(){_edrOvCombos=[];draw();});
+}
 // ★ 누리 전용: 라우트 단가 순서 — 기사 개별 단가 > 라우트 단가표 > 엑셀 단가 (calcNet과 같음)
 function _nuriRouteUnit(x,rd){
   var ov=(x&&x.priceOverride)||null;
@@ -33435,7 +33479,7 @@ function _nuriRouteUnit(x,rd){
     var dv=uid&&(window._drvCache||[]).find(function(d){return [d.userId,d.coupangId,d.driverId].filter(Boolean).some(function(v){return String(v).trim().toLowerCase()===uid;});});
     ov=(dv&&dv.priceOverride)||{};
   }
-  return (+ov[rd.route]>0?+ov[rd.route]:0)||_rpOf(rd)||rd.unitPrice||0;
+  return _ovOf(ov,rd)||_rpOf(rd)||rd.unitPrice||0;
 }
 // ★ 누리 전용: 기사 '라우트 개별 단가' 저장 시 그 기사의 누리 정산(campFromRows)에 바로 반영
 function _nuriApplyPriceOverride(uid,ov,field){
@@ -33447,7 +33491,7 @@ function _nuriApplyPriceOverride(uid,ov,field){
       var x=sd.data();
       if(!x.campFromRows||!(x.routeDetails||[]).length)return;
       var nrds=x.routeDetails.map(function(rd){
-        var u=+ov[rd.route]>0?+ov[rd.route]:(_rpOf(rd)||rd.unitPrice||0);
+        var u=_ovOf(ov,rd)||_rpOf(rd)||rd.unitPrice||0;
         return Object.assign({},rd,{unitPrice:u,amt:(rd.cnt||0)*u,retAmt:(rd.ret||0)*u});
       });
       var y=Object.assign({},x,{routeDetails:nrds,priceOverride:ov});
@@ -34850,8 +34894,8 @@ function editDriver(id){
         var ov=d.priceOverride||{};
         var existingRows=Object.keys(ov).map(function(r){
           return '<div class="edr-ov-row" data-route="'+esc(r)+'" style="display:flex;align-items:center;gap:6px;margin-bottom:4px">'+
-            '<span style="flex:1;font-size:12px;font-weight:700;color:var(--brand)">'+esc(r)+'</span>'+
-            '<span style="font-size:10px;color:var(--text3)">기본₩'+fmt(RPRICE[r]||0)+'→</span>'+
+            '<span style="flex:1;font-size:12px;font-weight:700;color:var(--brand)">'+esc(_ovLabel(r))+'</span>'+
+            '<span style="font-size:10px;color:var(--text3)">기본₩'+fmt(_ovBase(r))+'→</span>'+
             '<input type="number" class="edr-ov-val" value="'+ov[r]+'" style="width:85px;padding:4px 6px;border:1.5px solid var(--brand);border-radius:6px;font-size:13px;font-weight:700">'+
             '<span style="font-size:11px;color:var(--text3)">원</span>'+
             '<button class="edr-ov-del" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:11px">✕</button>'+
@@ -34861,6 +34905,7 @@ function editDriver(id){
           ?'<option value="">라우트 선택</option>'+routes.map(function(r){return '<option value="'+esc(r)+'">'+esc(r)+' (기본 ₩'+fmt(RPRICE[r]||0)+')</option>';}).join('')
           :'<option>단가표 미설정</option>';
         return '<div id="edr-ov-list">'+existingRows+'</div>'+
+          (_showSub?'<div id="edr-ov-filter" style="margin-top:6px"></div>':'')+  // ★ 누리 전용: 캠프·주간/심야 버튼
           '<div style="display:flex;gap:6px;align-items:center;margin-top:4px">'+
             '<select id="edr-ov-route" style="flex:1;padding:6px;border:1px solid var(--border);border-radius:6px;font-size:12px">'+routeOpts+'</select>'+
             '<input id="edr-ov-price" type="number" placeholder="단가" style="width:80px;padding:6px;border:1px solid var(--border);border-radius:6px;font-size:12px">'+
@@ -34910,6 +34955,7 @@ function editDriver(id){
     var ocrBtn=document.getElementById('edr-ocr-btn');
     if(ocrBtn)ocrBtn.onclick=function(){_openOcrModal();};
 
+    _nuriOvFilterInit();  // ★ 누리 전용: 라우트 개별 단가 캠프·주간/심야 버튼
     // 기존 삭제 버튼 이벤트
     body.querySelectorAll('.edr-ov-del').forEach(function(btn){
       btn.onclick=function(){btn.closest('.edr-ov-row').remove();};
@@ -34931,8 +34977,8 @@ function editDriver(id){
         row.className='edr-ov-row';row.dataset.route=r;
         row.style.cssText='display:flex;align-items:center;gap:6px;margin-bottom:4px';
         row.innerHTML=
-          '<span style="flex:1;font-size:12px;font-weight:700;color:var(--brand)">'+esc(r)+'</span>'+
-          '<span style="font-size:10px;color:var(--text3)">기본₩'+fmt(RPRICE[r]||0)+'→</span>'+
+          '<span style="flex:1;font-size:12px;font-weight:700;color:var(--brand)">'+esc(_ovLabel(r))+'</span>'+
+          '<span style="font-size:10px;color:var(--text3)">기본₩'+fmt(_ovBase(r))+'→</span>'+
           '<input type="number" class="edr-ov-val" value="'+v+'" style="width:85px;padding:4px 6px;border:1.5px solid var(--brand);border-radius:6px;font-size:13px;font-weight:700">'+
           '<span style="font-size:11px;color:var(--text3)">원</span>';
         var xb=document.createElement('button');
@@ -34941,7 +34987,7 @@ function editDriver(id){
         row.appendChild(xb);
         if(list)list.appendChild(row);
         pInp.value='';rSel.value='';
-        toast('✅ '+r+' ₩'+fmt(v)+' 추가 (저장 버튼으로 확정)');
+        toast('✅ '+_ovLabel(r)+' ₩'+fmt(v)+' 추가 (저장 버튼으로 확정)');
       };
     }
   });
