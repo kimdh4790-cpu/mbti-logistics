@@ -4670,7 +4670,10 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           var _ourFresh=!route || 
             (_rk3.length>0&&RPRICE[route]>0) ||
             (_rk3.length===0&&/^\d{3}[A-Z]$/.test(route));
-          if(_ourFresh) drvMap[cleanId].freshIncAmt+=freshIncInc;
+          // ★ 누리 전용(사용자 2026-12-12 "인센 가리는 곳은 돈 안 주니 측정하면 안 됨"): 누리 엑셀은 '프레시백 회수 인센티브' 한 칸이 ⑤ 프레시백(freshAmt)으로도 들어가고
+          //   여기서 ④ 인센(freshIncAmt)으로 또 들어가 두 번 + 인센 제외 캠프까지 잡힘 → 누리 줄은 ④에 넣지 않음(④는 인센 설정×건수만)
+          var _nuriFrRow=rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0;
+          if(_ourFresh&&!_nuriFrRow) drvMap[cleanId].freshIncAmt+=freshIncInc;
         }
         drvMap[cleanId].addIncAmt+=addInc*(dcnt+rcnt); // ★ col10단가 × (배송+반품)건수
         // 날짜 추출
