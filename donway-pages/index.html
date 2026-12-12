@@ -4532,6 +4532,11 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           if(!drvMap[cleanId].routes[route])
             drvMap[cleanId].routes[route]={cnt:0,ret:0,unitPrc:0,delAmt:0,retAmt:0,addInc:0};
           drvMap[cleanId].routes[route].cnt+=dcnt;
+          // ★ 누리 전용: 누리는 같은 라우트 번호를 여러 캠프가 같이 씀 → 캠프는 엑셀 줄의 캠프명으로 셈
+          if(rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0&&campName&&campName!=='기타'){
+            if(!drvMap[cleanId].rowCampCnt)drvMap[cleanId].rowCampCnt={};
+            drvMap[cleanId].rowCampCnt[campName]=(drvMap[cleanId].rowCampCnt[campName]||0)+dcnt+rcnt;
+          }
           drvMap[cleanId].routes[route].ret+=rcnt;
           drvMap[cleanId].routes[route].delAmt+=delAmt;
           drvMap[cleanId].routes[route].retAmt+=retAmt;
@@ -4914,7 +4919,9 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           var coupangRawTotal=tm.totalAmt||(Math.round((dm.delAmt||0)+(dm.retAmt||0)+(freshAmt||0)+(addIncAmt||0)+(dm.nocontAmt||0)-(dmgAmt||0)));
           var entry={
             driver:drvName, userId:cleanId, dealerId:_CU.dealerId,
-            camp:dm.camp||drvObj.camp||'',
+            camp:(function(){var m=dm.rowCampCnt;if(!m)return dm.camp||drvObj.camp||'';  // ★ 누리 전용: 엑셀 줄 캠프 중 건수 많은 곳
+              return Object.keys(m).sort(function(a,b){return m[b]-m[a];})[0];})(),
+            campFromRows:!!dm.rowCampCnt,
             coupangTotal:coupangRawTotal,  // 쿠팡→대리점 원본금액(VAT제외)
             seasonDetails:seasonDetails,  // 재계약 시즌 기간별 상세
             jobsub:'쿠팡', month:month,
@@ -30724,6 +30731,8 @@ function _dynCampList(items,keyFn){
 var CAMP_LIST_S=[];  // 동적 (pageSettlements 시 갱신)
 var CAMP_COL_S={};   // 동적
 function _getSettleCamp(x){
+  // ★ 누리 전용(2026-12-12): 라우트 번호가 캠프끼리 겹쳐서 라우트로 캠프를 고르면 틀림 → 엑셀 줄 캠프로 저장한 값 사용
+  if(x&&x.campFromRows&&x.camp)return String(x.camp).replace('캠프','').trim();
   // ★ 1순위: routeDetails × _routeCampMap 투표 (가장 많은 캠프 — 508B 부산3 등 정확 반영)
   var rds=(x&&x.routeDetails)||[];
   if(rds.length&&Object.keys(_routeCampMap||{}).length){
