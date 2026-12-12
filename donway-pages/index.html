@@ -34375,6 +34375,7 @@ function _syncDriverNamesToSettlements(){
 }
 
 function pageDrivers(){
+  _drvShiftMap=null;  // ★ 누리 전용: 주간/심야 자료 새로 읽기
   document.getElementById('page-title').textContent='기사 관리';
   var tr=document.getElementById('topbar-right');tr.innerHTML='';
   var btn=document.createElement('button');btn.className='btn btn-blue btn-sm';btn.textContent='+ 기사 추가';btn.onclick=openAddDriver;tr.appendChild(btn);
@@ -34549,6 +34550,43 @@ function _syncDriverPhone(did){
   }).catch(function(e){toast('❌ '+e.message);});
 }
 
+// ★ 누리 전용(사용자 2026-12-12 "기사관리에도 주간·심야 분리"): 기사별 주간/심야 건수 (가장 최근 달 누리 정산 기준)
+var _drvShiftMap=null,_drvShiftFilter='all',_drvShiftLoading=false;
+function _buildDrvShiftMap(list){
+  var latest={};
+  (list||[]).forEach(function(x){
+    if(!x||!x.campFromRows)return;
+    var k=String(x.userId||'').toLowerCase();if(!k)return;
+    var m=x.month||x.ym||'';
+    if(!latest[k]||m>latest[k].m)latest[k]={m:m,x:x};
+  });
+  var out={};
+  Object.keys(latest).forEach(function(k){
+    var d=0,n=0;
+    (latest[k].x.routeDetails||[]).forEach(function(rd){var sh=rd&&rd.shift;if(!sh)return;
+      if(sh['주간'])d+=(sh['주간'].cnt||0)+(sh['주간'].ret||0);
+      if(sh['심야'])n+=(sh['심야'].cnt||0)+(sh['심야'].ret||0);});
+    if(d+n>0)out[k]={주간:d,심야:n};
+  });
+  return out;
+}
+function _drvHasShift(d,k){var v=_drvShiftMap&&_drvShiftMap[String(d.userId||'').toLowerCase()];return !!(v&&v[k]>0);}
+function filterDrvShift(k){
+  _drvShiftFilter=(_drvShiftFilter===k)?'all':k;
+  var c=document.getElementById('content');if(c&&_drvCache)_renderDrivers(_drvCache,c);
+}
+function _ensureDrvShiftMap(){
+  if(_drvShiftMap||_drvShiftLoading)return;
+  if(window._settleCache&&window._settleCache.length){_drvShiftMap=_buildDrvShiftMap(window._settleCache);return;}
+  if(!_db||!_CU)return;
+  _drvShiftLoading=true;
+  var did=window._adminViewDealerId||_CU.dealerId;
+  _db.collection('settlements').where('dealerId','==',did).where('campFromRows','==',true).get().then(function(snap){
+    var arr=[];snap.forEach(function(doc){arr.push(doc.data());});
+    _drvShiftMap=_buildDrvShiftMap(arr);_drvShiftLoading=false;
+    var c=document.getElementById('content');if(c&&_drvCache&&document.getElementById('drv-shift-tabs'))_renderDrivers(_drvCache,c);
+  }).catch(function(){_drvShiftLoading=false;_drvShiftMap={};});
+}
 function _renderDrivers(drivers,c){
   // ★ 기사 관리: 쿠팡 기사만 표시 (청소·파견 등 업종별 직원 제외)
   var act=drivers.filter(function(d){
@@ -34568,13 +34606,28 @@ function _renderDrivers(drivers,c){
   act.forEach(function(d){var cc=_getDrvCamp(d);if(cntMap[cc]!==undefined)cntMap[cc]++;});
   var flt=_drvCampFilter;
   var filtered=flt==='all'?act:act.filter(function(d){return _getDrvCamp(d)===flt;});
+  // ★ 누리 전용: 주간/심야 버튼
+  var _nuriShift=_isNuriCo(null);
+  var shiftTabs='';
+  if(_nuriShift){
+    _ensureDrvShiftMap();
+    if(_drvShiftFilter!=='all')filtered=filtered.filter(function(d){return _drvHasShift(d,_drvShiftFilter);});
+    var _base=flt==='all'?act:act.filter(function(d){return _getDrvCamp(d)===flt;});
+    shiftTabs='<div id="drv-shift-tabs" style="display:flex;gap:5px;padding:0 0 12px;flex-wrap:wrap;align-items:center">'
+      +'<span style="font-size:10px;color:var(--text3);font-weight:700;margin-right:4px">시간대</span>'
+      +['all','주간','심야'].map(function(k){var on=(_drvShiftFilter===k);var lb=k==='all'?'전체':k;
+        var cnt=k==='all'?_base.length:_base.filter(function(d){return _drvHasShift(d,k);}).length;
+        return '<button onclick="filterDrvShift(\''+k+'\')" style="padding:5px 14px;border-radius:100px;border:1.5px solid #475569;background:'+(on?'#475569':'transparent')+';color:'+(on?'#fff':'#475569')+';font-size:12px;font-weight:700;cursor:pointer;min-height:32px">'+lb+(_drvShiftMap?' ('+cnt+')':'')+'</button>';}).join('')
+      +(_drvShiftMap?'':'<span style="font-size:11px;color:var(--text3)">정산 자료 불러오는 중…</span>')
+      +'<span style="font-size:10px;color:var(--text3);margin-left:4px">최근 정산 엑셀 기준</span></div>';
+  }
   var tabs='<div style="display:flex;gap:5px;padding:8px 0 12px;flex-wrap:wrap;align-items:center">'
     +'<span style="font-size:10px;color:var(--text3);font-weight:700;margin-right:4px">🏕️ 캠프</span>'
     +_campTabHTML('전체',act.length,(_drvCampFilter==='all'),'drvf','all')
     +CAMPS.map(function(cc){var col=campSet[cc]||'var(--blue)';var cnt=cntMap[cc]||0;
       return _campTabHTML(cc,cnt,(_drvCampFilter===cc),'drvf',cc);
     }).join('')
-    +'</div>';
+    +'</div>'+shiftTabs;
   if(!act.length){c.innerHTML=tabs+'<div class="empty"><div class="empty-icon">👤</div>기사가 없습니다.<br><small style="color:var(--text3)">엑셀 업로드 시 자동 등록됩니다</small></div>';return;}
   if(!filtered.length){c.innerHTML=tabs+'<div class="empty"><div class="empty-icon">👤</div>해당 캠프 기사가 없습니다</div>';return;}
   var byCamp={};
@@ -34592,7 +34645,9 @@ function _renderDrivers(drivers,c){
       +'<div id="'+gid2+'" style="display:none">'
       +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>성함</th><th>쿠팡 ID</th><th>상태</th><th></th></tr></thead><tbody>'
       +byCamp[camp].map(function(d){
-        return '<tr><td><strong>'+esc(d.name||'')+'</strong></td>'
+        var _sv=_nuriShift&&_drvShiftMap&&_drvShiftMap[String(d.userId||'').toLowerCase()];  // ★ 누리 전용: 주간/심야 표시
+        var _sb=_sv?((_sv['주간']>0?'<span class="badge" style="background:#fff7ed;color:#ea580c;margin-left:4px">주간</span>':'')+(_sv['심야']>0?'<span class="badge" style="background:#f5f3ff;color:#7c3aed;margin-left:4px">심야</span>':'')):'';
+        return '<tr><td><strong>'+esc(d.name||'')+'</strong>'+_sb+'</td>'
           +'<td><span style="font-family:monospace;font-size:12px;color:var(--text);font-weight:600">'+esc(d.userId||'')+'</span></td>'
           +'<td><span class="badge '+(d.is_active!==false?'b-green':'b-red')+'">'+(d.is_active!==false?'재직':'퇴직')+'</span></td>'
           +'<td style="white-space:nowrap">'+'<button class="btn btn-sm" onclick="editDriver(\''+d.id+'\')">✏️ 수정</button> '+'<button class="btn btn-sm" data-did="'+d.id+'" data-name="'+esc(d.name||'')+'" '+'onclick="_openDriverDocs(this.dataset.did,this.dataset.name)" '+'style="background:var(--purple-l);color:var(--purple)">📎 서류</button> '+(d.is_active!==false?'<button class="btn btn-sm" data-id="'+d.id+'" data-name="'+esc(d.name||'')+'" onclick="_retireDriver(this.dataset.id,this.dataset.name)" style="background:#FEE2E2;color:#DC2626;border:1px solid #FCA5A5">🚪 퇴직</button>':'<button class="btn btn-sm" data-id="'+d.id+'" data-name="'+esc(d.name||'')+'" onclick="_reactivateDriver(this.dataset.id,this.dataset.name)" style="background:#DCFCE7;color:#16A34A;border:1px solid #86EFAC">↩️ 복직</button>')+'</td></tr>';
