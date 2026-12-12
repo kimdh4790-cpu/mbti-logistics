@@ -24608,7 +24608,7 @@ function pageHome(){
     if(hasSvc('settle')||isSA) html += _homeQuickBtn2('📊','정산하기','settle','#0066ff');
     if(hasSvc('settle')||isSA) html += _homeQuickBtn2('👤','기사 관리','drivers','#0891b2');
     if(hasSvc('settle')||isSA) html += _homeQuickBtn2('📋','전자계약서','contract','#059669');
-    if(hasSvc('settle')||isSA) html += _homeQuickBtn2('📅','달력','schedule','#7c3aed');
+    if((hasSvc('settle')||isSA)&&!(!isSA&&_isNuriCo(null))) html += _homeQuickBtn2('📅','달력','schedule','#7c3aed');  // ★ 누리 전용: 달력 숨김
     html += '</div>';
 
 
@@ -41373,6 +41373,12 @@ var _PLAN_UPSELL={
     items:['차량 관리 (보험·검사 만료)','경비 관리·영수증','배차 관리','배차 히스토리','GPS 추적','세무사 연동']}
 };
 
+// ★ 누리 전용(사용자 2026-12-12 "달력칸은 안보이게"): 누리로직스 회사(회사코드 DNW-Y7D8AD)인지
+function _isNuriCo(d){
+  var code=String((d&&d.companyCode)||'');
+  var nm=String((d&&d.companyName)||(_CU&&_CU.companyName)||'');
+  return code==='DNW-Y7D8AD'||nm.indexOf('누리로직스')>=0;
+}
 function _buildNavRender(nav,cur,companyDoc){
   if(!nav||!MENUS||!MENUS.length)return;
   var d=companyDoc||{};
@@ -41424,8 +41430,9 @@ function _buildNavRender(nav,cur,companyDoc){
       openSections.push({s:g.s,items:svcLockedItems,gi:gi,svcLocked:true});
       return;
     }
-    var allowed=g.items.filter(function(m){return m&&m.p&&_isAllowed(m.plan_key||'free');});
-    var locked=g.items.filter(function(m){return m&&m.p&&!_isAllowed(m.plan_key||'free');});
+    var _nuriNoCal=_isNuriCo(d);  // ★ 누리 전용: 달력 메뉴 숨김
+    var allowed=g.items.filter(function(m){return m&&m.p&&_isAllowed(m.plan_key||'free')&&!(_nuriNoCal&&m.p==='schedule');});
+    var locked=g.items.filter(function(m){return m&&m.p&&!_isAllowed(m.plan_key||'free')&&!(_nuriNoCal&&m.p==='schedule');});
     g.items.forEach(function(m){
       if(!m||!m.p)return;
       var pk=m.plan_key||'free';
