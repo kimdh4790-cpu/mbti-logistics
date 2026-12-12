@@ -18157,7 +18157,10 @@ function _bmSetupBasis(driverName){
 // 일정산은 '준 날'(달력 등록일)이 아니라 '일한 날'로 정산에서 뺌 (사용자 2026-12-08 "8일은 정산한 날짜지 일한 날짜가 아니므로 7일 정산에서 빼야 됨")
 //  workDate가 없으면(예전 등록분) 등록일 하루 전을 일한 날로 봄
 function _dpPrevDay(d){try{var t=new Date(String(d)+'T00:00:00Z');if(isNaN(t))return '';t.setUTCDate(t.getUTCDate()-1);return t.toISOString().slice(0,10);}catch(e){return '';}}
-function _dpWork(x){return /^\d{4}-\d{2}-\d{2}$/.test(String(x.workDate||''))?String(x.workDate):_dpPrevDay(x.date);}
+// 일한 날은 준 날(등록일)보다 앞이어야 함 (사용자 2026-12-12 "일정산은 달력에 표시하니 정산에 정확히 인식되게해"):
+//  12/10 칸에 등록한 5명이 일한 날 12.10(등록일과 같은 날)로 저장돼 12.09 근무분 익일 정산서에서 '아직 안 보냄'으로 나왔음
+//  → 일한 날이 등록일과 같거나 뒤면 등록일 전날로 봄 (저장된 기록은 그대로, 읽을 때만)
+function _dpWork(x){var w=String(x.workDate||''),d=String(x.date||'');return /^\d{4}-\d{2}-\d{2}$/.test(w)&&(!d||w<d)?w:_dpPrevDay(x.date);}
 function _dpLoad(did){
   if(!_db||!did){window._dpAll=[];return Promise.resolve([]);}
   return _db.collection('cal_memos').where('dealerId','==',did).where('type','==','daypay').get().then(function(snap){
@@ -26783,7 +26786,7 @@ function _openDayPayModal(dateStr){
       // 월요일 = 금·토·일 근무분을 한꺼번에 줌 (사용자 2026-12-09 "금·토·일 근무 건은 월요일에 정산"): 날마다 금액 칸, 넣은 날만 따로 저장
       +(_dpIsMon(dateStr)?'<div style="display:grid;gap:6px;font-size:12px;color:var(--text3)">월요일 지급 · 금·토·일 근무분 (날마다 금액, 안 준 날은 비워 두세요)'
         +[3,2,1].map(function(k,i){var w=_bmAddDays(dateStr,-k);return '<label style="display:grid;grid-template-columns:96px 1fr;gap:8px;align-items:center"><span style="font-weight:700;color:var(--text)">'+_cpDayLbl(w)+'</span><input id="dp-amt-'+i+'" data-wd="'+w+'" type="number" min="0" step="1" inputmode="numeric" placeholder="금액 (원)" style="'+inp+'"></label>';}).join('')+'</div>'
-      :'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">일한 날 (이 날이 들어간 주·달 정산에서 빠져요)<input id="dp-wd" type="date" value="'+esc(_dpPrevDay(dateStr))+'" max="'+esc(dateStr)+'" style="'+inp+'"></label>'
+      :'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">일한 날 (이 날이 들어간 주·달 정산에서 빠져요)<input id="dp-wd" type="date" value="'+esc(_dpPrevDay(dateStr))+'" max="'+esc(_dpPrevDay(dateStr))+'" style="'+inp+'"></label>'
       +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">지급한 금액 (원)<input id="dp-amt" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 85000" style="'+inp+'"></label>')
       +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">메모 (선택)<input id="dp-note" type="text" maxlength="40" placeholder="예: 계좌 이체" style="'+inp+'"></label>'
       +'<div style="display:flex;gap:8px"><button type="button" onclick="document.getElementById(\'mo-daypay\').remove()" style="flex:1;min-height:44px;border-radius:8px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-weight:700;cursor:pointer">닫기</button>'
@@ -26816,6 +26819,7 @@ function _saveDayPay(dateStr){
     if(!items.length){toast('준 날의 금액을 넣어 주세요');return;}}
   else{var amt=Math.round(parseFloat((document.getElementById('dp-amt')||{}).value)||0);if(amt<=0){toast('지급한 금액을 넣어 주세요');return;}
     var wd=String((document.getElementById('dp-wd')||{}).value||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(wd)){toast('일한 날을 골라 주세요');return;}
+    if(wd>=dateStr){toast('일한 날은 준 날('+dateStr.slice(5).replace('-','.')+')보다 앞 날짜여야 해요');return;}
     items.push({wd:wd,amt:amt});}
   var bt=document.getElementById('dp-save');if(bt)bt.disabled=true;
   var did=_CU.dealerId||_CU.uid,day=parseInt(dateStr.slice(8),10)||1;
