@@ -31248,6 +31248,11 @@ function _renderSettlePage(settles,c){
       +'<button onclick="deleteMonthSettlements(\''+m+'\')" title="'+m+' 정산서 전체 삭제" style="padding:5px 8px;border-radius:0 100px 100px 0;border:1.5px solid '+(on?'var(--blue)':'var(--border)')+';border-left:1px solid '+(on?'rgba(255,255,255,.4)':'var(--border)')+';background:'+(on?'rgba(0,0,0,.15)':'var(--bg)')+';color:'+(on?'#fff':'#dc2626')+';font-size:11px;cursor:pointer;font-weight:700">🗑</button>'
       +'</span>';}).join('')
     +'</div>';
+  // ★ 사용자 2026-12-12 "월 파일을 펼쳐서 볼 수 있게 내려서": 위 월 버튼 줄 대신 아래 월 묶음(폴더)을 눌러 펼침
+  //   펼친 월 = 선택한 월(_settle_month, 배포·엑셀이 쓰는 값 그대로), 다 접으면 '전체'. 처음엔 최근 월을 펼침. 표시만 변경
+  monthTabs='';
+  if(!window._sgInit){window._sgInit=1;if(filterMonth==='all'&&months[0]){filterMonth=_settle_month=months[0];}}
+  if(filterMonth!=='all'&&months.indexOf(filterMonth)<0){filterMonth=_settle_month='all';}
   // ★ 캠프 카운트: 월 필터 적용 후 기준
   var filteredForCamp=filterMonth==='all'?settles:settles.filter(function(x){return x.month===filterMonth;});
   var campCount={all:filteredForCamp.length};
@@ -31275,10 +31280,13 @@ function _renderSettlePage(settles,c){
       }).join('')+'</div>';
     if(_settle_shift!=='all') filtered=filtered.filter(function(x){return _settleHasShift(x,_settle_shift,filterCamp);});
   }
+  // 월 묶음은 모든 월을 보여 줌(캠프·시간대 필터만 적용), 선택한 월만 펼침
+  var _disp=settles;
+  if(filterCamp!=='all')_disp=_disp.filter(function(x){return _getSettleCamp(x)===filterCamp;});
+  if(_hasShiftData&&_settle_shift!=='all')_disp=_disp.filter(function(x){return _settleHasShift(x,_settle_shift,filterCamp);});
   var mmap={};
-  filtered.forEach(function(x){var mo=x.month||'—';if(!mmap[mo])mmap[mo]=[];mmap[mo].push(x);});
+  _disp.forEach(function(x){var mo=x.month||'—';if(!mmap[mo])mmap[mo]=[];mmap[mo].push(x);});
   var mGroups=Object.keys(mmap).sort(function(a,b){return b.localeCompare(a);});
-  var autoOpen=(filterCamp!=='all')||(filterMonth!=='all')||(mGroups.length<=2);
   var tableBody=mGroups.map(function(mo){
     var gid='sg_'+mo.replace(/-/g,'');
     var gRows=mmap[mo];
@@ -31304,10 +31312,11 @@ function _renderSettlePage(settles,c){
       if(_pg<_pgTotal-1) rows+='<button onclick="window.'+_pgKey+'='+(_pg+1)+';_reloadSettlePage()" style="padding:5px 12px;border-radius:8px;background:var(--brand);border:none;color:#fff;font-size:12px;cursor:pointer;font-weight:700">다음 ▶</button>';
       rows+='</div></td></tr>';
     }
-    var openStyle=autoOpen?'block':'none';
-    var arrow=autoOpen?'▲':'▼';
+    var _isOpen=(mo===filterMonth);
+    var openStyle=_isOpen?'block':'none';
+    var arrow=_isOpen?'▲':'▼';
     return '<div style="margin-bottom:8px">'
-      +'<div onclick="toggleSettleGroup(\''+gid+'\')" style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;background:var(--bg3);border-radius:var(--r);cursor:pointer;border:1px solid var(--border)">'
+      +'<div onclick="filterSettleM(\''+(_isOpen?'all':mo)+'\')" style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;background:var(--bg3);border-radius:var(--r);cursor:pointer;border:'+(_isOpen?'2px solid var(--blue)':'1px solid var(--border)')+'">'
       +'<div style="display:flex;justify-content:space-between;align-items:center">'
       +'<span style="font-size:13px;font-weight:700;color:var(--purple)">'+mo+'</span>'
       +'<span style="display:flex;align-items:center;gap:8px"><button onclick="event.stopPropagation();deleteMonthSettlements(\''+mo+'\')" style="padding:3px 10px;background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer">🗑 월 삭제</button><span style="font-size:11px;color:var(--text3)">'+gRows.length+'명</span><span id="'+gid+'_a" style="font-size:11px;color:var(--text3)">'+arrow+'</span></span>'
