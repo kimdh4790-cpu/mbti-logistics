@@ -38,3 +38,12 @@ test('주간/심야 나눠 보이기 (누리 데이터만)', () => {
   assert.strictEqual(g.sh({ route: '320C', cnt: 10 }), '');
   assert.strictEqual(g.split([{ route: '320C', cnt: 10 }]), '');
 });
+
+const sb = src.slice(src.indexOf("var _settle_shift='all';"), src.indexOf('function filterSettleShift('));
+const has = new Function(sb + '\nreturn _settleHasShift;')();
+test('정산서 관리 주간/심야 버튼 필터', () => {
+  const x = { routeDetails: [{ route: '302C', shift: { 주간: { cnt: 5, ret: 0 }, 심야: { cnt: 0, ret: 0 } } }] };
+  assert.strictEqual(has(x, '주간'), true);
+  assert.strictEqual(has(x, '심야'), false);
+  assert.strictEqual(has({ routeDetails: [{ route: '320C', cnt: 3 }] }, '주간'), false);
+});
