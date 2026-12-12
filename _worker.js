@@ -3120,7 +3120,7 @@ async function acceptExchange(){
           if (!_nuriNoFinc) addRows += `<tr><td class="item">④ 프레시백 인센티브${fincPer>0?' <small>('+dcnt+'건 × '+fincPer+'원)</small>':''}</td><td class="amt green">+₩${finc.toLocaleString()}</td></tr>`;
           if(incReason) addRows += `<tr><td class="item" style="padding-left:16px;color:#6b7280;font-size:11px">└ 가중요인: ${incReason}</td><td class="amt green" style="font-size:11px"></td></tr>`;
           addRows += `<tr><td class="item">⑤ 미계약건</td><td class="amt green">+₩${nocont.toLocaleString()}</td></tr>`;
-          if(etcPlus>0)  addRows += `<tr><td class="item">⑦ 기타(+)${etcPlusReason?' <small style="color:#94a3b8">('+etcPlusReason+')</small>':''}</td><td class="amt green">+₩${etcPlus.toLocaleString()}</td></tr>`;
+          if(etcPlus>0 && !_nuriHasShift)  addRows += `<tr><td class="item">⑦ 기타(+)${etcPlusReason?' <small style="color:#94a3b8">('+etcPlusReason+')</small>':''}</td><td class="amt green">+₩${etcPlus.toLocaleString()}</td></tr>`;
           if(etcPlusTL>0) addRows += `<tr><td class="item">팀장수수료${etcPlusTLReason?' <small style="color:#94a3b8">('+etcPlusTLReason+')</small>':''}</td><td class="amt green">+₩${etcPlusTL.toLocaleString()}</td></tr>`;
 
           // 공제 항목
@@ -3128,8 +3128,14 @@ async function acceptExchange(){
           deductRows += `<tr><td class="item">고용보험 (0.8%, 80만↑)</td><td class="amt red">-₩${emp.toLocaleString()}</td></tr>`;
           deductRows += `<tr><td class="item">산재보험 (0.88%)</td><td class="amt red">-₩${work.toLocaleString()}</td></tr>`;
           deductRows += `<tr><td class="item">⑥ 분실/파손${dmgReason?' ('+dmgReason+')':''}</td><td class="amt red">-₩${dmg.toLocaleString()}</td></tr>`;
-          deductRows += `<tr><td class="item">⑦ 기타(+)${etcPlusReason?' <small style="color:#94a3b8">('+etcPlusReason+')</small>':''}</td><td class="amt green">+₩${etcPlus.toLocaleString()}</td></tr>`;
-          deductRows += `<tr><td class="item">⑧ 기타(-)${etcMinusReason?' <small style="color:#94a3b8">('+etcMinusReason+')</small>':''}</td><td class="amt red">-₩${etcMinus.toLocaleString()}</td></tr>`;
+          // ★ 누리 전용: 기타(+)·기타(-) 두 번째 칸 (etcPlus/etcMinus는 두 칸 합계로 저장됨)
+          const etcPlus2 = gn('etcPlus2'), etcMinus2 = gn('etcMinus2');
+          const etcPlus2Reason = gs('etcPlus2Reason'), etcMinus2Reason = gs('etcMinus2Reason');
+          const _ep1 = Math.max(0, etcPlus - etcPlus2), _em1 = Math.max(0, etcMinus - etcMinus2);
+          deductRows += `<tr><td class="item">⑦ 기타(+)${etcPlusReason?' <small style="color:#94a3b8">('+etcPlusReason+')</small>':''}</td><td class="amt green">+₩${_ep1.toLocaleString()}</td></tr>`;
+          if (etcPlus2 > 0) deductRows += `<tr><td class="item">⑦ 기타(+) 2${etcPlus2Reason?' <small style="color:#94a3b8">('+etcPlus2Reason+')</small>':''}</td><td class="amt green">+₩${etcPlus2.toLocaleString()}</td></tr>`;
+          deductRows += `<tr><td class="item">⑧ 기타(-)${etcMinusReason?' <small style="color:#94a3b8">('+etcMinusReason+')</small>':''}</td><td class="amt red">-₩${_em1.toLocaleString()}</td></tr>`;
+          if (etcMinus2 > 0) deductRows += `<tr><td class="item">⑧ 기타(-) 2${etcMinus2Reason?' <small style="color:#94a3b8">('+etcMinus2Reason+')</small>':''}</td><td class="amt red">-₩${etcMinus2.toLocaleString()}</td></tr>`;
           deductRows += `<tr><td class="item">⑨ 가불 공제</td><td class="amt red">-₩${adv.toLocaleString()}</td></tr>`;
 
           const routeSec = routeRows ? `
