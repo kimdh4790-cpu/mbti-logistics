@@ -4426,7 +4426,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         var cleanId=userId.replace(/@[a-z0-9@._-]+$/i,'').trim();  // @df 등 제거
         // 유효하지 않은 ID 스킵 (한글 포함, 공백, 특수단어)
         if(!cleanId||/[ㄱ-ㅎ가-힣]/.test(cleanId)||cleanId.length>30)continue;
-        if(rColCo>=0&&_nuriSubMap[cleanId.toLowerCase()]&&String(row[rColCo]||'').indexOf('누리')>=0){cleanId=_nuriSubMap[cleanId.toLowerCase()];_nuriSubUsed=true;}  // ★ 누리 전용: 서브 아이디 → 본 아이디
+        var _subFrom='';  // ★ 누리 전용: 서브 아이디로 탄 줄이면 그 서브 아이디 (일일 상세 내역 표시용)
+        if(rColCo>=0&&_nuriSubMap[cleanId.toLowerCase()]&&String(row[rColCo]||'').indexOf('누리')>=0){_subFrom=cleanId;cleanId=_nuriSubMap[cleanId.toLowerCase()];_nuriSubUsed=true;}  // ★ 누리 전용: 서브 아이디 → 본 아이디
         var divVal=String(row[rColDiv]||'').trim();
         var rowDateRaw=row[rColDate];
         var rowDate='';
@@ -4638,6 +4639,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             if(!drvMap[cleanId].dateRoutes)drvMap[cleanId].dateRoutes={};
             if(!drvMap[cleanId].dateRoutes[rowDate])drvMap[cleanId].dateRoutes[rowDate]={};
             if(!drvMap[cleanId].dateRoutes[rowDate][route])drvMap[cleanId].dateRoutes[rowDate][route]={cnt:0,ret:0,fresh:0,unitPrc:unitPrc||0};
+            if(_subFrom)drvMap[cleanId].dateRoutes[rowDate][route].sub=_subFrom;  // ★ 누리 전용: 서브 아이디로 탄 라우트
             drvMap[cleanId].dateRoutes[rowDate][route].cnt+=dcnt;
             drvMap[cleanId].dateRoutes[rowDate][route].ret+=rcnt;
             if(unitPrc>0) drvMap[cleanId].dateRoutes[rowDate][route].unitPrc=unitPrc;
@@ -32854,7 +32856,7 @@ if(s.dateRoutes&&Object.keys(s.dateRoutes).length){
         var rf=routeMap[rt]||{};
         var c=rf.cnt||0,r=rf.ret||0;
         dayDcnt+=c;dayRcnt+=r;
-        rParts.push(rt+"("+c+(r?"/반"+r:"")+")");
+        rParts.push(rt+"("+c+(r?"/반"+r:"")+")"+(rf.sub?" [서브 "+esc(rf.sub)+"]":""));  // ★ 누리 전용: 서브 아이디 표시
       });
       var dayFresh=dFresh[dt]||0;
       html+='<tr style="border-bottom:1px solid rgba(59,130,246,.1)">';
@@ -37764,7 +37766,7 @@ function _buildDailyDetailCaptureHTML(x, name, month){
       });
       var routeStr=routeKeys.map(function(rt){
         var v=routesObj[rt]||{};
-        return rt+'('+(v.cnt||0)+(v.ret?'/반'+v.ret:'')+')';
+        return rt+'('+(v.cnt||0)+(v.ret?'/반'+v.ret:'')+')'+(v.sub?' [서브 '+v.sub+']':'');  // ★ 누리 전용: 서브 아이디 표시
       }).join(', ')||'-';
       var dayFresh=dFresh[dt]||0;
       pageFreshSum+=dayFresh;
