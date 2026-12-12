@@ -33594,11 +33594,12 @@ function _nuriNoPriceRoutes(x){
 //   (첫 칸 ⑦/⑧은 그달 수기 입력용으로 그대로). 고정 항목이 있는 동안 2번째 칸은 고정 항목 몫.
 function _edrFixRowHTML(f){
   f=f||{};var esc2=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');};
-  return '<div class="edr-fix-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">'
-    +'<select class="edr-fix-t" style="width:64px;min-height:44px"><option value="+"'+(f.t!=='-'?' selected':'')+'>+</option><option value="-"'+(f.t==='-'?' selected':'')+'>−</option></select>'
-    +'<input class="edr-fix-n" placeholder="항목 (예: 차량 지원)" value="'+esc2(f.n)+'" style="flex:1;min-width:0;min-height:44px">'
-    +'<input class="edr-fix-a" type="number" placeholder="금액" value="'+esc2(f.a)+'" style="width:110px;min-height:44px">'
-    +'<button type="button" onclick="this.parentNode.remove()" title="삭제" style="min-width:44px;min-height:44px;background:none;border:1px solid var(--border);border-radius:8px;cursor:pointer;color:#dc2626">✕</button>'
+  // 휴대폰에서도 항목 칸이 넓게: 1줄 = 항목 이름(전체 폭), 2줄 = +/− · 금액 · 삭제
+  return '<div class="edr-fix-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed var(--border)">'
+    +'<input class="edr-fix-n" placeholder="항목 이름 (예: 차량 지원)" value="'+esc2(f.n)+'" style="flex:1 1 100%;width:100%;min-width:0;min-height:44px;box-sizing:border-box">'
+    +'<select class="edr-fix-t" style="flex:0 0 72px;width:72px;min-height:44px"><option value="+"'+(f.t!=='-'?' selected':'')+'>+ 지급</option><option value="-"'+(f.t==='-'?' selected':'')+'>− 공제</option></select>'
+    +'<input class="edr-fix-a" type="number" inputmode="numeric" placeholder="금액(원)" value="'+esc2(f.a)+'" style="flex:1 1 auto;min-width:0;min-height:44px">'
+    +'<button type="button" onclick="this.parentNode.remove()" title="삭제" style="flex:0 0 44px;min-width:44px;min-height:44px;background:none;border:1px solid var(--border);border-radius:8px;cursor:pointer;color:#dc2626">✕</button>'
     +'</div>';
 }
 function _edrFixAdd(){var l=document.getElementById('edr-fix-list');if(l)l.insertAdjacentHTML('beforeend',_edrFixRowHTML({t:'+'}));}
