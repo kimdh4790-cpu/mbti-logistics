@@ -30734,7 +30734,7 @@ function pageSettle(){
         var _add=function(m,f){Object.keys(m||{}).forEach(function(k){var kk=String(k).replace('캠프','').replace('|',' ').trim();if(!byCamp[kk])byCamp[kk]=_ini();byCamp[kk][f]+=(m[k]||0);});};
         _add(_csD,'dcnt');_add(s.campCSR,'rcnt');
         if(!byCamp[_ck])byCamp[_ck]=_ini();
-        byCamp[_ck].cnt++;byCamp[_ck].net+=r.net||0;byCamp[_ck].ncnt+=(+s.nocontCnt||0);
+        byCamp[_ck].cnt++;byCamp[_ck].net+=r.net||0;byCamp[_ck].ncnt+=(+s.nocontCnt||0);byCamp[_ck].tax=(byCamp[_ck].tax||0)+taxBase2;
         byCamp[_ck].totalVat+=cTotalVat2;byCamp[_ck].profit+=campProfit2;
         totRcntN+=(+s.rcnt||0);totNcntN+=(+s.nocontCnt||0);
         return;
@@ -30742,7 +30742,8 @@ function pageSettle(){
       if(!byCamp[cc])byCamp[cc]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};
       byCamp[cc].cnt++;byCamp[cc].net+=r.net||0;
       _addCampDcnt(byCamp,s,cc,function(){return {cnt:0,net:0,dcnt:0,totalVat:0,profit:0};});
-      if(_nuriExMargin){  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
+      if(_nuriExMargin){
+        byCamp[cc].tax=(byCamp[cc].tax||0)+taxBase2;  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
         var _rc=s.campRcnt;
         if(_rc&&Object.keys(_rc).length){Object.keys(_rc).forEach(function(k){var kk=String(k).replace('캠프','').trim();if(!byCamp[kk])byCamp[kk]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};byCamp[kk].rcnt=(byCamp[kk].rcnt||0)+(_rc[k]||0);});}
         else byCamp[cc].rcnt=(byCamp[cc].rcnt||0)+(+s.rcnt||0);
@@ -30900,6 +30901,7 @@ function pageSettle(){
         '</div>'+
         '<div style="font-size:17px;font-weight:900;color:var(--text);margin-bottom:2px">&#x20A9;'+fmt(bc.net)+'</div>'+
         '<div style="font-size:10px;color:var(--text3)">실지급 합계</div>'+
+        (_nuriExMargin?'<div style="font-size:13px;font-weight:800;color:#b45309;margin-top:6px">&#x20A9;'+fmt(bc.tax||0)+'</div><div style="font-size:10px;color:var(--text3)">세금계산서 합계</div>':'')+  // ★ 누리 전용(2026-12-14)
         '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border)">'+
         '<div style="font-size:10px;color:var(--text3)">배송 '+fmt(bc.dcnt)+'건'+(_nuriExMargin?' · 반품 '+fmt(bc.rcnt||0)+' · 미계약 '+fmt(bc.ncnt||0)+'<br>합계 '+fmt((bc.dcnt||0)+(bc.rcnt||0)+(bc.ncnt||0))+'건':'')+
         (dcntPct!==null?' <span style="color:'+(parseInt(dcntPct)>=0?'#059669':'#dc2626')+';font-weight:700">'+(parseInt(dcntPct)>=0?'▲':'▼')+Math.abs(dcntPct)+'%</span>':'')+
