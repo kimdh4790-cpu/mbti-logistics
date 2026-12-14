@@ -49,8 +49,18 @@ function parseDash(text) {
   if (iP >= 0) {
     const ends = [iH, iW, lineIdx(lines, l => /오늘 누적 현황/.test(l), iP)].filter(x => x > iP);
     const end = ends.length ? Math.min(...ends) : Math.min(lines.length, iP + 80);
-    const pos = PEAKS.map(n => lineIdx(lines, l => l === n || l.indexOf(n + ' ') === 0 && !/논피크/.test(l.slice(n.length)), iP));
-    PEAKS.forEach((n, k) => {
+    // 시간대 이름은 고정하지 않음(사용자 2026-12-15 "5개 시간대", 화면에 '밤논피크' 등도 있음): 다음 줄이 'n%' 인 짧은 한글 줄 = 시간대 이름
+    const found = [];
+    for (let i = iP + 1; i < end - 1; i++) {
+      const l = lines[i];
+      if (/^[가-힣]{1,6}(\s?[가-힣]{1,4})?$/.test(l) && !/^(잔여|목표|완료|진행중|예정|종료|달성|미달|정산서 받기)/.test(l) && /^[\d.,]+\s*%/.test(lines[i + 1] || '')) found.push(l);
+    }
+    // 기본 5칸 순서는 그대로 두고, 화면에만 있는 시간대(예: 밤 논피크)는 뒤에 붙임
+    const extra = [...new Set(found)].filter(n => PEAKS.indexOf(n) < 0).slice(0, 4);
+    const names = PEAKS.concat(extra);
+    extra.forEach(n => v.peaks.push({ n, pct: null, left: null, tg: null, done: null, st: '' }));
+    const pos = names.map(n => lineIdx(lines, l => l === n || l.indexOf(n + ' ') === 0 && !/논피크/.test(l.slice(n.length)), iP));
+    names.forEach((n, k) => {
       const a = pos[k]; if (a < 0 || a >= end) return;
       const nx = pos.filter(p => p > a && p < end).sort((x, y) => x - y)[0];
       const blk = lines.slice(a, nx != null ? nx : end).join(' ').slice(n.length);

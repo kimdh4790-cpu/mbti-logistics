@@ -1,17 +1,18 @@
 // DONWAY 쿠팡이츠 실시간 연결 — 확장 프로그램 뒤쪽 (2026-12-14, 사용자 "자동으로 되는 방식")
-// 30분마다(한국 시간 09~24시) 사용자가 로그인해 둔 쿠팡이츠 '실시간 현황' 탭을 새로고침 → content.js 가 읽은 값을 DONWAY 로 보냄
+// 1시간마다 24시간 내내(사용자 2026-12-15 "24시간 1시간별로") 사용자가 로그인해 둔 쿠팡이츠 '실시간 현황' 탭을 새로고침 → content.js 가 읽은 값을 DONWAY 로 보냄
 // 쿠팡이츠 화면은 평범한 브라우저 탭 그대로 씀. 로그인이 풀리면 DONWAY 에 알리고 아이콘에 '!' 표시(다시 로그인은 사람이 함)
 'use strict';
 const DASH = 'https://partner.coupangeats.com/page/peak-dashboard';
 const API = 'https://donway.ai.kr/api/cp-live-push';
-const EVERY = 30;
+const EVERY = 60;
 
 const st = {
   get: k => chrome.storage.local.get(k),
   set: o => chrome.storage.local.set(o),
 };
 const kstHour = () => new Date(Date.now() + 9 * 3600e3);
-function inWindow() { const k = kstHour(), h = k.getUTCHours(), m = k.getUTCMinutes(); return h >= 9 || (h === 0 && m < 15); }
+function inWindow() { // 지금은 안 씀(24시간)
+  const k = kstHour(), h = k.getUTCHours(), m = k.getUTCMinutes(); return h >= 9 || (h === 0 && m < 15); }
 const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
@@ -52,7 +53,6 @@ async function openDash(show) {
 }
 
 async function collect(force) {
-  if (!force && !inWindow()) return;
   const { key, riderUrl } = await st.get(['key', 'riderUrl']);
   if (!key) { badge('키', '#c9a84c'); return; }
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
@@ -66,7 +66,7 @@ async function collect(force) {
 const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
 // 새로고침 뒤 화면 쪽(content.js) 답이 없을 때: 탭 상태·사이트 접근 허용 여부를 남기고, 읽는 코드를 직접 넣어 봄
 async function check(second) {
-  const s = await st.get(['tryAt', 'lastAt', 'diag', 'helloAt', 'dash', 'step', 'stepAt']);
+  const s = await st.get(['tryAt', 'lastAt', 'diag', 'helloAt', 'dash', 'step', 'stepAt', 'snip']);
   if (!s.tryAt) return;
   if ((s.lastAt && s.lastAt >= s.tryAt) || (s.diag && s.diag.at >= s.tryAt)) return;
   // 아직 움직이는 중이면(1분 안에 진행 소식) 1분 더 기다림
@@ -85,7 +85,7 @@ async function check(second) {
   const diag = { at: Date.now(), kind: 'noreply', perm, cp, hello: !!(s.helloAt && s.helloAt >= s.tryAt), tab: !!tab,
     status: tab ? tab.status : '', active: tab ? !!tab.active : false, discarded: tab ? !!tab.discarded : false,
     path: tab && tab.url ? String(tab.url).replace(/^https:\/\/[^/]+/, '').split('?')[0].slice(0, 60) : '', inj, second: !!second,
-    step: s.stepAt && s.stepAt >= s.tryAt ? s.step : '' };
+    step: s.stepAt && s.stepAt >= s.tryAt ? s.step : '', snip: s.stepAt && s.stepAt >= s.tryAt ? s.snip : '' };
   await st.set({ diag, injected: inj === 'ok' ? Date.now() : 0 });
   badge('?', '#c9a84c');
   if (!second && inj === 'ok') chrome.alarms.create('check2', { delayInMinutes: 3 });
@@ -124,17 +124,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
-    if (m.kind === 'hello') {
-      await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) });
-      // 차례마다 최대 3번 (주소가 한 번 바뀌어 화면이 다시 열려도 되게, 탭을 눌러 화면이 새로 열려도 끝없이 되풀이하지 않게)
-      const { want, fullFor, fullN } = await st.get(['want', 'fullFor', 'fullN']);
-      const n = fullFor === want ? (fullN || 0) : 0;
-      const full = !!(want && Date.now() - want < 5 * 60e3 && n < 3);
-      if (full) await st.set({ fullFor: want, fullN: n + 1 });
-      reply({ full });
-      return;
-    }
-    if (m.kind === 'step') { await st.set({ step: String(m.step || '').slice(0, 40), stepAt: Date.now() }); return; }
+    if (m.kind === 'hello') { await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) }); return; }
+    if (m.kind === 'step') { await st.set({ step: String(m.step || '').slice(0, 40), stepAt: Date.now(), snip: String(m.snip || '').slice(0, 90) }); return; }
     if (m.kind === 'dash') {
       const up = { dash: { at: Date.now(), vals: m.vals, sites: m.sites || null } };
       if (m.riderUrl) up.riderUrl = m.riderUrl;
@@ -157,5 +148,5 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
     }
   })();
-  return !!(m && (m.cmd === 'now' || m.kind === 'hello'));
+  return !!(m && m.cmd === 'now');
 });

@@ -67,3 +67,9 @@ test('폰 화면 글자 모양도 읽음', () => {
     rows: [['우선순위 1', '비어있음', '교체', '', '', '', ''], ['-', '김가나 010-1111-2222', '', '오프라인', '1.6건', '0건', '28건']] });
   assert.deepStrictEqual(r.map(x => [x.n, x.rej, x.done]), [['김가나', 1.6, 28]]);
 });
+
+test('화면에만 있는 시간대(밤 논피크)도 읽음', () => {
+  const v = parseDash('피크타임별 현황\n아침\n66.7%\n잔여\n1\n목표/완료\n3/2\n밤 논피크\n50%\n잔여\n2\n목표/완료\n4/2');
+  assert.deepStrictEqual(v.peaks.map(p => p.n), ['아침', '점심 피크', '점심 논피크', '저녁 피크', '저녁 논피크', '밤 논피크']);
+  assert.deepStrictEqual([v.peaks[0].tg, v.peaks[0].done, v.peaks[5].tg, v.peaks[5].done, v.peaks[5].pct], [3, 2, 4, 2, 50]);
+});

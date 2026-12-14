@@ -28,6 +28,7 @@ async function show() {
     else if (d.discarded || !d.active) why = '쿠팡 화면이 뒤로 가서 멈춤 → 쿠팡 화면을 앞에 띄워 두고 기다려 주세요';
     L.push(['못 읽음: ' + why, 'bad']);
     L.push(['단서: ' + (d.path || '-') + ' · 접근 ' + (d.perm ? 'O' : d.cp ? '쿠팡만' : 'X') + ' · 화면 연결 ' + (d.hello ? 'O' : 'X') + ' · 탭 ' + (d.status || '-') + (d.active ? ' 앞' : ' 뒤') + ' · 다시 넣기 ' + (d.inj || '-') + (d.second ? ' (2차)' : '') + (d.step ? ' · 멈춘 곳 ' + d.step : ''), '']);
+    if (d.snip) L.push(['화면 글자: ' + d.snip, '']);
   } else if (d && (!s.lastAt || d.at > s.lastAt)) {
     let why = '화면에서 숫자를 못 찾음';
     if (d.denied) why = '쿠팡이 접속을 막음 (Access Denied)';
@@ -35,7 +36,8 @@ async function show() {
     else if (!d.len) why = '화면이 비어 있음 (탭이 뒤에 있으면 안 그려질 수 있음)';
     else if (!d.peak) why = '실시간 현황 화면이 아님';
     L.push(['못 읽음: ' + why, 'bad']);
-    L.push(['단서: ' + d.path + ' · 글자 ' + d.len + ' · 피크 ' + (d.peak ? 'O' : 'X') + ' · 목표/완료 ' + (d.tgt ? 'O' : 'X') + ' · 오늘 실적 ' + (d.today ? 'O' : 'X') + (d.hidden ? ' · 뒤쪽 탭' : ''), '']);
+    L.push(['단서: ' + d.path + ' · 글자 ' + d.len + ' · 피크 ' + (d.peak ? 'O' : 'X') + ' · 목표/완료 ' + (d.tgt ? 'O' : 'X') + ' · 오늘 실적 ' + (d.today ? 'O' : 'X') + (d.hidden ? ' · 뒤쪽 탭' : '') + (d.err ? ' · 오류 ' + d.err : ''), '']);
+    if (d.snip) L.push(['화면 글자: ' + d.snip, '']);
   }
   lines($('st'), L);
 }

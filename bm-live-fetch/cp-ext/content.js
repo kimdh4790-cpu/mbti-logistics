@@ -15,18 +15,37 @@
   const isRiders = t => /라이더 현황/.test(t) && /(거절\s*\/\s*무시|순서\s*미준수)/.test(t);
   const isLogin = t => /login|signin|auth/i.test(location.href) || (/(로그인|비밀번호|인증번호)/.test(t) && !/로그아웃/.test(t));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const step = x => { window.__dwCpExt = Date.now(); send({ kind: 'step', step: x }); };
+  // 멈췄을 때 원인이 보이게: 단계 이름 + 그때 화면 글자 앞부분(숫자 7자리 이상은 가림 = 연락처 안 남김)
+  const snip = () => body().replace(/\s+/g, ' ').replace(/\d[\d-]{6,}/g, '#').slice(0, 90);
+  const step = x => { window.__dwCpExt = Date.now(); send({ kind: 'step', step: x, snip: snip() }); };
   const send = m => { try { const p = chrome.runtime.sendMessage(m); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
-  // 뒤쪽에 인사 → 30분 차례로 연 화면이면 full=true (그때만 탭·버튼을 눌러 거점별·라이더까지 읽음. 사람이 볼 때는 누르지 않음)
-  const hello = (async () => { try { const r = await chrome.runtime.sendMessage({ kind: 'hello', path: location.pathname.slice(0, 60) }); return !!(r && r.full); } catch (e) { return false; } })();
+  // 뒤쪽에 인사(팝업 '화면 연결 O' 용, 답은 안 기다림)
+  send({ kind: 'hello', path: location.pathname.slice(0, 60) });
+  // 30분 차례로 연 화면이면 full (그때만 탭·버튼을 눌러 거점별·라이더까지 읽음. 사람이 볼 때는 누르지 않음)
+  // 1.0.3 폰에서 뒤쪽 답(sendResponse)이 안 와 멈춤 → 저장소를 직접 봄, 3초 안에 못 보면 full 로
+  const withTimeout = (p, ms, dflt) => Promise.race([p, new Promise(r => setTimeout(() => r(dflt), ms))]);
+  const decideFull = () => withTimeout((async () => {
+    try {
+      const s = await chrome.storage.local.get(['want', 'fullFor', 'fullN']);
+      const n = s.fullFor === s.want ? (s.fullN || 0) : 0;
+      const full = !!(s.want && Date.now() - s.want < 5 * 60e3 && n < 3);
+      if (full) await chrome.storage.local.set({ fullFor: s.want, fullN: n + 1 });
+      return full;
+    } catch (e) { return true; }
+  })(), 3000, true);
 
   // 화면 글자가 바뀔 때마다 확인 (뒤쪽 탭은 타이머가 느려져서 MutationObserver 로)
   function waitFor(test, ms) {
     return new Promise(done => {
       if (test()) return done(true);
-      const ob = new MutationObserver(() => { if (test()) { ob.disconnect(); clearTimeout(to); done(true); } });
+      // 화면이 계속 바뀌는 페이지에서 매번 글자를 다 읽으면 폰이 버벅여서 0.5초에 한 번만 확인
+      let fin = false, last = 0, pend = null;
+      const end = v => { if (fin) return; fin = true; ob.disconnect(); clearTimeout(to); clearInterval(iv); clearTimeout(pend); done(v); };
+      const probe = () => { pend = null; last = Date.now(); if (test()) end(true); };
+      const ob = new MutationObserver(() => { if (fin || pend) return; const w = Math.max(0, 500 - (Date.now() - last)); pend = setTimeout(probe, w); });
       ob.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-      const to = setTimeout(() => { ob.disconnect(); done(test()); }, ms);
+      const iv = setInterval(probe, 2000);
+      const to = setTimeout(() => end(test()), ms);
     });
   }
 
@@ -88,22 +107,29 @@
 
   async function run() {
     step('화면 기다리는 중');
-    const ready = await waitFor(() => { const t = body(); return isDash(t) || isRiders(t); }, 45000);
+    // 다 그려졌다는 조건을 느슨하게: 피크타임 표 또는 '오늘의 실적' 숫자 또는 라이더 표
+    const looseDash = t => isDash(t) || (/오늘의 실적/.test(t) && /배정\s*물량/.test(t));
+    const ready = await waitFor(() => { const t = body(); return looseDash(t) || isRiders(t); }, 40000);
+    step(ready ? '화면 보임' : '40초 지나 보이는 대로 읽음');
     const t0 = body();
     if (!ready) {
-      if (isLogin(t0)) send({ kind: 'login', url: location.origin + location.pathname });
-      else send({ kind: 'seen', diag: diag(t0) });
-      return;
+      if (isLogin(t0)) return send({ kind: 'login', url: location.origin + location.pathname });
+      // 조건은 안 맞아도 숫자를 읽을 수 있으면 보냄
+      const v0 = P.parseDash(t0);
+      if (P.looksValid(v0)) { v0.hubs = []; return send({ kind: 'dash', vals: v0 }); }
+      return send({ kind: 'seen', diag: Object.assign(diag(t0), { snip: snip() }) });
     }
     await sleep(2500);
     const t = body();
-    if (isDash(t) && !(await hello)) {
+    const full = looseDash(t) ? await decideFull() : false;
+    step(full ? '차례 읽기 시작' : '보이는 것만 읽기');
+    if (looseDash(t) && !full) {
       // 사람이 직접 연 화면: 누르지 않고 보이는 것만. 거점 탭이 있는 화면이면 지금 보이는 게 전체인지 거점인지 몰라 보내지 않음(30분 차례에 보냄)
       if (hubNames().length) return;
       const vals = await readDash();
-      if (!vals) return send({ kind: 'bad', diag: diag(t) });
+      if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(t), { snip: snip() }) });
       send({ kind: 'dash', vals });
-    } else if (isDash(t)) {
+    } else if (looseDash(t)) {
       try { window.scrollTo(0, 0); } catch (e) {}
       // 1) 전체 탭 (보던 탭이 거점이면 전체로)
       const allTab = btn('전체', true);
@@ -111,7 +137,7 @@
       step('전체 읽는 중');
       if (allTab && names.length) await press(allTab);
       const vals = await readDash();
-      if (!vals) return send({ kind: 'bad', diag: diag(body()) });
+      if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip() }) });
       if (!vals.hubs.length && names.length) vals.hubs = names.map(n => ({ n }));
       // 전체 숫자 먼저 보내 둠 (뒤 단계에서 폰이 멈춰도 이것은 감)
       send({ kind: 'dash', vals, partial: true });
@@ -149,5 +175,6 @@
       send({ kind: 'riders', riders });
     }
   }
-  run();
+  // 어떤 이유로든 멈추면 마지막 단계와 화면 글자를 남김
+  run().catch(e => send({ kind: 'seen', diag: Object.assign(diag(body()), { err: String(e && e.message || e).slice(0, 80), snip: snip() }) }));
 })();
