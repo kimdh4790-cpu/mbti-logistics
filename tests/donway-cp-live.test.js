@@ -42,3 +42,15 @@ test('라이더 표: 이름·연락처 분리, 소수 건수', () => {
   assert.deepStrictEqual(r[0], { h: '수영중앙', n: '홍길동', rej: 4.8, can: null, done: 12.4, order: null, lp: null, dp: 12.4, np: null, ph: '01012345678' });
   assert.strictEqual(r[1].np, 4);
 });
+
+// 크롬 확장 프로그램(cp-ext, 2026-12-14)은 같은 파서를 복사해 씀 — 둘이 달라지면 실패
+test('확장 프로그램 파서 = 수집기 파서', () => {
+  const a = fs.readFileSync(path.join(__dirname, '..', 'bm-live-fetch', 'cp-parse.js'), 'utf8');
+  const b = fs.readFileSync(path.join(__dirname, '..', 'bm-live-fetch', 'cp-ext', 'cp-parse.js'), 'utf8');
+  assert.strictEqual(b, a, 'bm-live-fetch/cp-parse.js 를 cp-ext/cp-parse.js 로 다시 복사하세요');
+});
+test('표 읽기 함수도 파서에서 꺼낼 수 있음', () => {
+  const p = require('../bm-live-fetch/cp-parse');
+  assert.strictEqual(typeof p.readTablesInPage, 'function');
+  assert.ok(p.findTable([{ cols: ['협력사', '목표'], rows: [] }], /협력사/));
+});

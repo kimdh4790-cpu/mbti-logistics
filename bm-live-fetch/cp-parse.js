@@ -1,5 +1,5 @@
 // 쿠팡이츠 파트너(partner.coupangeats.com) '실시간 현황'(peak-dashboard)·'라이더 현황' 화면 → DONWAY 이츠 실시간 값
-// 2026-12-08 사용자 캡처 6장 기준으로 만든 파서. 실제 화면 글자 구조는 첫 수집(last-cp-*.txt)으로 다시 확인할 것
+// 2026-12-08 사용자 캡처 6장 기준으로 만든 파서. 이 파일은 cp-ext/cp-parse.js 로 그대로 복사해 씀(make-cp-ext.js). 실제 화면 글자 구조는 첫 수집(last-cp-*.txt)으로 다시 확인할 것
 'use strict';
 
 // 피크타임 5칸 (쿠팡이츠 화면 이름 그대로). 요일별 표에서는 모닝/런치/포스트런치/디너/포스트디너로 부름
@@ -142,4 +142,45 @@ function inWindow(ms) {
   return h >= 9 || (h === 0 && m < 15);
 }
 
-module.exports = { PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, inWindow };
+// 화면의 표(<table> 또는 role=table/grid) 전부 → [{cols, rows}]. 묶음 머리글(colspan)은 '묶음 칸' 으로 합침. 브라우저 안에서 실행
+function readTablesInPage() {
+  const clean = x => String(x || '').replace(/\s+/g, ' ').replace(/[↑↓⇅↕▲▼]/g, '').trim();
+  const out = [];
+  for (const tb of document.querySelectorAll('table')) {
+    const grid = [];
+    [...tb.querySelectorAll('thead tr')].forEach((tr, ri) => {
+      grid[ri] = grid[ri] || [];
+      let ci = 0;
+      [...tr.children].forEach(td => {
+        while (grid[ri][ci] !== undefined) ci++;
+        const cs = +td.colSpan || 1, rs = +td.rowSpan || 1, t = clean(td.innerText);
+        for (let a = 0; a < rs; a++) { grid[ri + a] = grid[ri + a] || []; for (let b = 0; b < cs; b++) grid[ri + a][ci + b] = t; }
+        ci += cs;
+      });
+    });
+    const n = Math.max(0, ...grid.map(r => r.length));
+    const cols = [];
+    for (let c = 0; c < n; c++) { const p = []; grid.forEach(r => { const t = r[c] || ''; if (t && p[p.length - 1] !== t) p.push(t); }); cols.push(p.join(' ')); }
+    const rows = [...tb.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => clean(td.innerText)));
+    // 머리글과 몸통이 따로 된 표(가로 스크롤 표)는 thead 만 있는 표 + tbody 만 있는 표로 나뉨 → 뒤에서 이어 붙임
+    out.push({ cols, rows });
+  }
+  for (const tb of document.querySelectorAll('[role=table],[role=grid]')) {
+    if (tb.tagName === 'TABLE') continue;
+    const rs = [...tb.querySelectorAll('[role=row]')];
+    const hd = rs.filter(r => r.querySelector('[role=columnheader]'));
+    const cols = hd.length ? [...hd[hd.length - 1].querySelectorAll('[role=columnheader]')].map(x => clean(x.innerText)) : [];
+    const rows = rs.filter(r => !r.querySelector('[role=columnheader]')).map(r => [...r.querySelectorAll('[role=cell],[role=gridcell]')].map(x => clean(x.innerText)));
+    out.push({ cols, rows });
+  }
+  // thead 만 있는 표 다음에 tbody 만 있는 표가 오면 합침
+  for (let i = 0; i < out.length - 1; i++) {
+    if (out[i].cols.length && !out[i].rows.length && !out[i + 1].cols.length && out[i + 1].rows.length) { out[i].rows = out[i + 1].rows; out.splice(i + 1, 1); }
+  }
+  return out;
+}
+const findTable = (tables, re) => tables.find(t => re.test(t.cols.join(' | ')));
+
+const _cpApi = { PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, inWindow, readTablesInPage, findTable };
+// 노드(cp-fetch.js·시험)와 크롬 확장 프로그램(cp-ext, 화면 안에서 실행) 둘 다에서 씀
+if (typeof module !== 'undefined' && module.exports) module.exports = _cpApi; else globalThis.CpParse = _cpApi;

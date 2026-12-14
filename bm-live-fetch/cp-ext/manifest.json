@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "DONWAY 쿠팡이츠 실시간 연결",
+  "version": "1.0.0",
+  "description": "직접 로그인해 둔 쿠팡이츠 파트너 '실시간 현황' 화면을 30분마다 새로 읽어 DONWAY 로 보냅니다.",
+  "permissions": ["alarms", "storage", "tabs"],
+  "host_permissions": ["https://partner.coupangeats.com/*", "https://donway.ai.kr/*"],
+  "background": { "service_worker": "bg.js", "scripts": ["bg.js"] },
+  "content_scripts": [{
+    "matches": ["https://partner.coupangeats.com/*"],
+    "js": ["cp-parse.js", "content.js"],
+    "run_at": "document_idle"
+  }],
+  "action": { "default_popup": "popup.html", "default_title": "DONWAY 쿠팡이츠 실시간 연결", "default_icon": { "128": "icon128.png" } },
+  "icons": { "128": "icon128.png" },
+  "browser_specific_settings": { "gecko": { "id": "cp-live@donway.ai.kr", "strict_min_version": "121.0" } }
+}

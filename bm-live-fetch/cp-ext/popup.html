@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<style>
+  body{width:300px;margin:0;padding:16px;font-family:Pretendard,-apple-system,'Malgun Gothic',sans-serif;background:#08101f;color:#fff;font-size:14px}
+  h1{font-size:16px;margin:0 0 12px;color:#c9a84c}
+  label{display:block;font-size:12px;color:#aab;margin:0 0 4px}
+  .row{display:flex;gap:8px}
+  input{flex:1;min-width:0;padding:10px;border-radius:8px;border:1px solid #334;background:#0f1a30;color:#fff;font-size:13px}
+  button{min-height:44px;padding:0 12px;border:0;border-radius:8px;background:#c9a84c;color:#08101f;font-weight:700;font-size:14px;cursor:pointer}
+  button.sub{background:#1c2a47;color:#fff}
+  #st{margin:16px 0;padding:12px;border-radius:8px;background:#0f1a30;line-height:1.6;font-size:13px}
+  .bad{color:#ff7a7a}.ok{color:#5fd38d}
+  p.help{font-size:12px;color:#8892a6;line-height:1.5;margin:0}
+</style></head>
+<body>
+  <h1>DONWAY 쿠팡이츠 실시간 연결</h1>
+  <label for="key">연결 키 (DONWAY 대리점 화면에서 복사)</label>
+  <div class="row"><input id="key" type="password" autocomplete="off" placeholder="연결 키 붙여넣기"><button id="eye" class="sub" title="보기">보기</button></div>
+  <div class="row" style="margin-top:8px"><button id="save" style="flex:1">저장</button><button id="now" class="sub" style="flex:1">지금 보내기</button></div>
+  <div id="st">불러오는 중…</div>
+  <p class="help">쿠팡이츠 파트너 사이트에 로그인해 두고 이 브라우저를 켜 두면, 한국 시간 09~24시에 30분마다 자동으로 보냅니다.</p>
+  <script src="popup.js"></script>
+</body></html>
