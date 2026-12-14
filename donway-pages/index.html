@@ -4536,6 +4536,9 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         var route=String(row[rColRoute]||'').trim();
         // ★ route가 '미계약'이면 isNocont로 처리
         if(!isNocont&&(route.includes('미계약')||route==='계약외'))isNocont=true;
+        // ★ 누리 전용(사용자 2026-12-14 "지금계산법으로 녹여서 적용시켜"): 누리 엑셀 '반품(전월소급)' 줄은 미계약이 아니라 반품으로 셈
+        var _nuriCntRow=rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0;
+        if(_nuriCntRow&&isNocont&&divVal.includes('소급')&&divVal.includes('반품'))isNocont=false;
         var campRaw=String(row[rColCamp]||'').trim();
         var campName=_normCamp(campRaw);
         var dcnt=Number(row[rColDcnt])||0;
@@ -4633,7 +4636,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             }
           } else if(isNocontPromo){
             // 미계약 라우트는 라우트 없이 총금액만 있으므로 그대로 집계
-            drvMap[cleanId].nocontPromoCnt+=dcnt;
+            drvMap[cleanId].nocontPromoCnt+=dcnt+(_nuriCntRow?rcnt:0);  // ★ 누리 전용: 미계약 반품도 건수에 넣음 (엑셀대로)
             if(rowTotal>0) drvMap[cleanId].nocontPromoAmt+=rowTotal;
           }
           continue;
@@ -4685,6 +4688,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             drvMap[cleanId].rowCampCnt[campName]=(drvMap[cleanId].rowCampCnt[campName]||0)+dcnt+rcnt;
             if(!drvMap[cleanId].rowCampDcnt)drvMap[cleanId].rowCampDcnt={};
             drvMap[cleanId].rowCampDcnt[campName]=(drvMap[cleanId].rowCampDcnt[campName]||0)+dcnt;  // 캠프별 배송건수(엑셀 줄 그대로)
+            if(!drvMap[cleanId].rowCampRcnt)drvMap[cleanId].rowCampRcnt={};
+            drvMap[cleanId].rowCampRcnt[campName]=(drvMap[cleanId].rowCampRcnt[campName]||0)+rcnt;  // ★ 누리 전용: 캠프별 반품건수(엑셀 줄 그대로)
           }
           drvMap[cleanId].routes[route].ret+=rcnt;
           drvMap[cleanId].routes[route].delAmt+=delAmt;
@@ -5094,6 +5099,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
               return Object.keys(m).sort(function(a,b){return m[b]-m[a];})[0];})(),
             campFromRows:!!dm.rowCampCnt,
             campDcnt:dm.rowCampDcnt||null,
+            campRcnt:dm.rowCampRcnt||null,  // ★ 누리 전용: 캠프별 반품건수
             campShiftCnt:dm.rowCSCnt||null,  // ★ 누리 전용: 캠프×시간대 건수 (미계약 단가 고를 때)  // ★ 누리 전용: 캠프별 배송건수 (두 캠프 오간 기사는 나눠 셈)
             coupangTotal:coupangRawTotal,  // 쿠팡→대리점 원본금액(VAT제외)
             seasonDetails:seasonDetails,  // 재계약 시즌 기간별 상세
@@ -30680,7 +30686,7 @@ function pageSettle(){
     var totCoupang=0,totTaxBase=0,totNet=0,totDcnt=0,totDeduct=0,totInsComp=0,totExtraOut=0,totEmpComp=0,totWorkComp=0,totEmpDrv=0,totWorkDrv=0;
     var byCamp={};
     // ★ 누리 전용(사용자 2026-12-14 "회사마진 계산시 청주 캠프 열외시켜"): 청주 캠프 기사는 위쪽 쿠팡 수입·세금계산서·고용산재·마진에서 뺌 (캠프 카드·실지급·건수는 그대로)
-    var _nuriExMargin=_isNuriCo(_CU),_nuriExCnt=0;
+    var _nuriExMargin=_isNuriCo(_CU),_nuriExCnt=0,totRcntN=0,totNcntN=0;
     filteredSettles.forEach(function(s){
       var r=calcNet(s);
       // ★ 신규생성(아이디지원/팀장 배송없음)은 쿠팡 수입 아니므로 총매출 제외
@@ -30718,6 +30724,13 @@ function pageSettle(){
       if(!byCamp[cc])byCamp[cc]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};
       byCamp[cc].cnt++;byCamp[cc].net+=r.net||0;
       _addCampDcnt(byCamp,s,cc,function(){return {cnt:0,net:0,dcnt:0,totalVat:0,profit:0};});
+      if(_nuriExMargin){  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
+        var _rc=s.campRcnt;
+        if(_rc&&Object.keys(_rc).length){Object.keys(_rc).forEach(function(k){var kk=String(k).replace('캠프','').trim();if(!byCamp[kk])byCamp[kk]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};byCamp[kk].rcnt=(byCamp[kk].rcnt||0)+(_rc[k]||0);});}
+        else byCamp[cc].rcnt=(byCamp[cc].rcnt||0)+(+s.rcnt||0);
+        byCamp[cc].ncnt=(byCamp[cc].ncnt||0)+(+s.nocontCnt||0);
+        totRcntN+=(+s.rcnt||0);totNcntN+=(+s.nocontCnt||0);
+      }
       byCamp[cc].totalVat+=cTotalVat2;byCamp[cc].profit+=campProfit2;
     });
     var byMonth={};
@@ -30789,7 +30802,7 @@ function pageSettle(){
           +'<div style="font-size:9px;opacity:.45">'+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+'→기사 발행금액'+(_nuriExCnt?' · 청주 제외':'')+'</div></div>'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">💰 기사 실지급액</div>'
           +'<div style="font-size:18px;font-weight:900;color:#60a5fa">₩'+fmt(totNet)+'</div>'
-          +'<div style="font-size:9px;opacity:.45">'+fmt(totDcnt)+'건 · 보험 공제 후</div></div>'
+          +'<div style="font-size:9px;opacity:.45">'+(_nuriExMargin?'배송 '+fmt(totDcnt)+' · 반품 '+fmt(totRcntN)+' · 미계약 '+fmt(totNcntN)+' = '+fmt(totDcnt+totRcntN+totNcntN)+'건':fmt(totDcnt)+'건')+' · 보험 공제 후</div></div>'
       +'</div>'
       // 구분선 — 단가 마진
       +'<div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
@@ -30851,7 +30864,7 @@ function pageSettle(){
         '<div style="font-size:17px;font-weight:900;color:var(--text);margin-bottom:2px">&#x20A9;'+fmt(bc.net)+'</div>'+
         '<div style="font-size:10px;color:var(--text3)">실지급 합계</div>'+
         '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border)">'+
-        '<div style="font-size:10px;color:var(--text3)">배송 '+fmt(bc.dcnt)+'건'+
+        '<div style="font-size:10px;color:var(--text3)">배송 '+fmt(bc.dcnt)+'건'+(_nuriExMargin?' · 반품 '+fmt(bc.rcnt||0)+' · 미계약 '+fmt(bc.ncnt||0)+'<br>합계 '+fmt((bc.dcnt||0)+(bc.rcnt||0)+(bc.ncnt||0))+'건':'')+
         (dcntPct!==null?' <span style="color:'+(parseInt(dcntPct)>=0?'#059669':'#dc2626')+';font-weight:700">'+(parseInt(dcntPct)>=0?'▲':'▼')+Math.abs(dcntPct)+'%</span>':'')+
         '</div>'+
         (profitPct!==null?'<div style="font-size:10px;color:var(--text3);margin-top:3px">마진 <span style="color:'+(parseInt(profitPct)>=0?'#059669':'#dc2626')+';font-weight:700">'+(parseInt(profitPct)>=0?'▲':'▼')+Math.abs(profitPct)+'%</span></div>':'')+
