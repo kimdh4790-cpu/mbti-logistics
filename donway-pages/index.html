@@ -5520,9 +5520,11 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
                 var newDrivers=[];var leftDrivers=[];
                 curIds.forEach(function(id){if(!prevIds.has(id)&&id)newDrivers.push(id);});
                 prevIds.forEach(function(id){if(!curIds.has(id)&&id)leftDrivers.push(id);});
+                _nuriSaveExcelTotal(month);
                 // 결과 팝업
                 _showUploadResult(month,added,updated,newCount,routeCount,newDrivers,leftDrivers,prevMonth,window._excelVerify||null);
               }).catch(function(){
+                _nuriSaveExcelTotal(month);
                 toast('✅ '+month+' 정산 업로드 완료! 등록:'+added+'건 / 갱신:'+updated+'건');
                 if(window._nuriNoPrice&&Object.keys(window._nuriNoPrice).length){var _np=Object.keys(window._nuriNoPrice).sort();window._nuriNoPrice={};
                   setTimeout(function(){toast('⚠️ 단가표에 단가가 없는 라우트 '+_np.length+'개(0원): '+_np.slice(0,8).join(', ')+(_np.length>8?' 외':'')+' — 단가 넣고 전체 재계산하세요. 그 전엔 명세서 발송이 막혀요');},2500);}
@@ -30620,9 +30622,11 @@ function pageSettle(){
     _db.collection('expenses').where('dealerId','==',_did).get(),
     _db.collection('settings').doc(_did+'_fixedExpenses').get(),
     _db.collection('tax_docs').where('dealerId','==',_did).get(),
-    _db.collection('drivers').where('dealerId','==',_did).get()
+    _db.collection('drivers').where('dealerId','==',_did).get(),
+    _isNuriCo(_CU)?_db.collection('settings').doc(_did+'_nuriExcelTotal').get().catch(function(){return null;}):Promise.resolve(null)
   ]).then(function(results){
     var snap=results[0],expSnap=results[1],fixSnap=results[2],taxDocSnap=results[3],drvSnap=results[4];
+    var _nuriXT=(results[5]&&results[5].exists)?(results[5].data()||{}):{};  // ★ 누리: 달별 엑셀 총합계(부가세 제외)
     // ★ 기사별 priceOverride 맵 구성
     var _drvPriceMap={};
     if(drvSnap&&!drvSnap.empty){
@@ -30826,6 +30830,14 @@ function pageSettle(){
     }
     var _unitMKeys=Object.keys(_unitM).sort();
     var totNetProfit=totMargin+_unitMTot-_expTotal;
+    // ★ 누리: 엑셀 총합계가 저장된 달이면 위쪽 쿠팡 총수입은 엑셀 금액(부가세 포함)으로 (정산서 없는 ID 분실파손·시설 사용료 같은 업체 단위 차감 포함)
+    var _nuriXTUsed=false;
+    if(_nuriExMargin){
+      var _xtM=curMonthFilter==='all'?allMonths:[curMonthFilter];
+      if(_xtM.length&&_xtM.every(function(m){return _nuriXT[m]&&_nuriXT[m].total;})){
+        totCoupangAll=_xtM.reduce(function(a,m){return a+Math.round(_nuriXT[m].total*1.1);},0);_nuriXTUsed=true;
+      }
+    }
     // 선택 월 표시
     var monthLabel=curMonthFilter==='all'?'전체 누적':curMonthFilter;
     hero.innerHTML='<div style="position:absolute;top:-30px;right:-30px;width:200px;height:200px;background:rgba(255,255,255,.04);border-radius:50%"></div>'
@@ -30835,7 +30847,7 @@ function pageSettle(){
       +'<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px">'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">🏢 쿠팡 수입</div>'
           +'<div style="font-size:18px;font-weight:900;color:#34d399">₩'+fmt(_nuriExMargin?totCoupangAll:totCoupang)+'</div>'
-          +'<div style="font-size:9px;opacity:.45">VAT포함'+(_nuriExMargin?' · 전체':'')+'</div></div>'
+          +'<div style="font-size:9px;opacity:.45">VAT포함'+(_nuriExMargin?(_nuriXTUsed?' · 엑셀 총합계':' · 전체'):'')+'</div></div>'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">🧾 기사 세금계산서</div>'
           +'<div style="font-size:18px;font-weight:900;color:#fbbf24">₩'+fmt(_nuriExMargin?totTaxBaseAll:totTaxBase)+'</div>'
           +'<div style="font-size:9px;opacity:.45">'+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+'→기사 발행금액'+(_nuriExMargin?' · 전체':'')+'</div></div>'
@@ -31012,6 +31024,15 @@ function _addCampDcnt(map,s,cc,init){
 }
 // ★ 누리 전용(2026-12-14): 기사 카드 자리 = 주 캠프 안에서 건수 많은 시간대 ('부산5 심야'), 시간대 기록 없으면 캠프만
 // ★ 누리 전용(사용자 2026-12-14 "청주 총건수×30원, 제주 총건수×50원 회사마진"): 이 캠프들은 단가 마진 대신 총 건수 × 건당 금액
+// ★ 누리 전용(사용자 2026-12-14 "쿠팡총수입이 달라"): 엑셀 '정산 총괄 요약' 맨 위 합계(부가세 제외)를 달마다 저장 → 정산 현황 쿠팡 총수입을 엑셀과 똑같이.
+// 기사 정산 합계와의 차이 = 정산서 없는 ID의 분실파손·'시설 및 장비 사용료' 같은 업체 단위 차감(11월 -68,250원).
+function _nuriSaveExcelTotal(month){
+  try{
+    var ev=window._excelVerify;if(!_isNuriCo(_CU)||!ev||!ev.excelTotal||!month||!_db||!_CU)return;
+    var o={};o[month]={total:Math.round(ev.excelTotal),at:Date.now()};
+    _db.collection('settings').doc(_CU.dealerId+'_nuriExcelTotal').set(o,{merge:true}).catch(function(){});
+  }catch(e){}
+}
 var _NURI_CAMP_UNIT_MARGIN={'청주':30,'제주':50};  // ★ 누리: 청주·제주는 건당 마진(사용자 2026-12-14 "제주.청주는 50.30그대로"), 나머지 캠프 = 쿠팡 총수입 − 기사 세금계산서
 function _nuriUnitMarginOf(camp){
   var c=String(camp||'');var ks=Object.keys(_NURI_CAMP_UNIT_MARGIN);
