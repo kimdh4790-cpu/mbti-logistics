@@ -30679,25 +30679,33 @@ function pageSettle(){
     // 집계 (필터 적용)
     var totCoupang=0,totTaxBase=0,totNet=0,totDcnt=0,totDeduct=0,totInsComp=0,totExtraOut=0,totEmpComp=0,totWorkComp=0,totEmpDrv=0,totWorkDrv=0;
     var byCamp={};
+    // ★ 누리 전용(사용자 2026-12-14 "회사마진 계산시 청주 캠프 열외시켜"): 청주 캠프 기사는 위쪽 쿠팡 수입·세금계산서·고용산재·마진에서 뺌 (캠프 카드·실지급·건수는 그대로)
+    var _nuriExMargin=_isNuriCo(_CU),_nuriExCnt=0;
     filteredSettles.forEach(function(s){
       var r=calcNet(s);
       // ★ 신규생성(아이디지원/팀장 배송없음)은 쿠팡 수입 아니므로 총매출 제외
       var _isCreated=s.isIdSupportCreated||s.isTLCreated;
+      var _exM=_nuriExMargin&&/^청주/.test(_getSettleCamp(s)||'');
+      if(_exM)_nuriExCnt++;
       var ct=_isCreated?0:(s.coupangTotal||(((s.damt||0)+(s.ramt||0)+(s.fresh||0)+(s.inc||0)+(s.nocont||0)))||0);
+      if(!_exM){
       totCoupang+=ct?Math.round(ct*1.1):(_isCreated?0:(r.income||0));
       // 기사 세금계산서 = income 그대로 (신규생성 제외)
       totTaxBase+=_isCreated?0:(r.income||r.totalAmt||0);
       // 추가 지출 (팀장수수료 + 기타+ — 쿠팡수입 초과분)
       totExtraOut+=(+s.etcPlusTL||0)+(+s.etcPlus||0);
+      }
       totNet+=r.net||0;
       totDeduct+=r.deduct||0;
       totDcnt+=(s.dcnt||0);
+      if(!_exM){
       // 회사 부담 보험료 = empComp(고용0.9%) + workComp(산재0.88%) — 기사공제분과 구분
       totInsComp+=(r.insComp||0);
       totEmpComp+=(r.empComp||0);   // 회사부담 고용
       totWorkComp+=(r.workComp||0); // 회사부담 산재
       totEmpDrv+=(r.emp||0);        // 기사부담 고용
       totWorkDrv+=(r.work||0);      // 기사부담 산재
+      }
       var cc=_getSettleCamp(s)||'기타';
       var ct2=s.coupangTotal||(((s.damt||0)+(s.ramt||0)+(s.fresh||0)+(s.inc||0)+(s.nocont||0)))||0;
       var cTotalVat2=ct2?Math.round(ct2*1.1):(r.income||0);
@@ -30775,10 +30783,10 @@ function pageSettle(){
       +'<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px">'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">🏢 쿠팡 수입</div>'
           +'<div style="font-size:18px;font-weight:900;color:#34d399">₩'+fmt(totCoupang)+'</div>'
-          +'<div style="font-size:9px;opacity:.45">VAT포함</div></div>'
+          +'<div style="font-size:9px;opacity:.45">VAT포함'+(_nuriExCnt?' · 청주 제외':'')+'</div></div>'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">🧾 기사 세금계산서</div>'
           +'<div style="font-size:18px;font-weight:900;color:#fbbf24">₩'+fmt(totTaxBase)+'</div>'
-          +'<div style="font-size:9px;opacity:.45">'+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+'→기사 발행금액</div></div>'
+          +'<div style="font-size:9px;opacity:.45">'+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+'→기사 발행금액'+(_nuriExCnt?' · 청주 제외':'')+'</div></div>'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">💰 기사 실지급액</div>'
           +'<div style="font-size:18px;font-weight:900;color:#60a5fa">₩'+fmt(totNet)+'</div>'
           +'<div style="font-size:9px;opacity:.45">'+fmt(totDcnt)+'건 · 보험 공제 후</div></div>'
@@ -30787,7 +30795,7 @@ function pageSettle(){
       +'<div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
         +'<div>'
           +'<div style="font-size:11px;opacity:.6">📈 '+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+' 단가 마진 (경비 전)</div>'
-          +'<div style="font-size:9px;opacity:.4">쿠팡수입 − 기사세금계산서(명세서 기준) − 고용·산재 − 부가세10%</div>'
+          +'<div style="font-size:9px;opacity:.4">쿠팡수입 − 기사세금계산서(명세서 기준) − 고용·산재 − 부가세10%'+(_nuriExCnt?' · 청주 캠프 '+_nuriExCnt+'명 제외':'')+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
           +'<div style="font-size:20px;font-weight:900;color:#a78bfa">₩'+fmt(totMargin)+'</div>'
