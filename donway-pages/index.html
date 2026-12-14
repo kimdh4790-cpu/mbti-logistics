@@ -39478,6 +39478,8 @@ function pageStats(){
       if(!byMonthExp[mo])byMonthExp[mo]=0;
       byMonthExp[mo]+=(e.amount||e.amt||0);
     });
+    var _nuriNoExp=_isNuriCo(null);  // ★ 누리 전용: 통계에서 경비 차감·표시 없음(사용자 2026-12-14)
+    if(_nuriNoExp){byMonthExp={};fixedMonthlyTotal=0;}
 
     // ★ 실시간 onSnapshot
     var unsub=_db.collection('settlements').where('dealerId','==',did)
@@ -39675,9 +39677,9 @@ function pageStats(){
          {l:'총 매출(VAT포함)',v:'₩'+fmt(total.totalVat),c:'var(--green)'},
          {l:'기사 실지급 합계',v:'₩'+fmt(total.net),c:'#f59e0b'},
          {l:'회사 보험료 합계',v:'-₩'+fmt(total.insComp),c:'#dc2626'},
-         {l:'경비 합계',v:totalExp>0?'-₩'+fmt(totalExp):'없음',c:totalExp>0?'#f97316':'var(--text3)'},
+         (_nuriNoExp?null:{l:'경비 합계',v:totalExp>0?'-₩'+fmt(totalExp):'없음',c:totalExp>0?'#f97316':'var(--text3)'}),
          {l:'순수익 합계',v:'₩'+fmt(total.profit),c:'#059669'},
-        ].forEach(function(x){
+        ].filter(Boolean).forEach(function(x){
           totalHtml+='<div style="background:var(--bg3);border-radius:10px;padding:12px">'+
             '<div style="font-size:10px;color:var(--text3);margin-bottom:4px">'+x.l+'</div>'+
             '<div style="font-size:16px;font-weight:900;color:'+x.c+'">'+x.v+'</div></div>';
@@ -42090,6 +42092,7 @@ function _buildNavRender(nav,cur,companyDoc){
       openSections.push({s:g.s,items:g.items.filter(function(m){return m&&m.p;}),gi:gi});
       return;
     }
+    if(_isNuriCo(d)&&g.items.some(function(m){return m&&m.p==='expenses';}))return;  // ★ 누리 전용: 경비 메뉴 숨김(사용자 2026-12-14 "다른화면에도 경비라는 내용은 삭제해")
     // ★ 가입 때 고르지 않은 서비스 묶음: 보이되 잠금 표시
     var svcLockedItems=g.items.filter(function(m){return m&&m.p&&m._svcLocked;});
     if(svcLockedItems.length){
