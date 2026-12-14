@@ -31011,7 +31011,7 @@ function _addCampDcnt(map,s,cc,init){
 }
 // ★ 누리 전용(2026-12-14): 기사 카드 자리 = 주 캠프 안에서 건수 많은 시간대 ('부산5 심야'), 시간대 기록 없으면 캠프만
 // ★ 누리 전용(사용자 2026-12-14 "청주 총건수×30원, 제주 총건수×50원 회사마진"): 이 캠프들은 단가 마진 대신 총 건수 × 건당 금액
-var _NURI_CAMP_UNIT_MARGIN={'청주':30,'제주':50};
+var _NURI_CAMP_UNIT_MARGIN={};  // ★ 누리: 2026-12-14 사용자 "청주·제주도 다른 캠프와 동일하게 적용" → 건당 마진(청주30·제주50) 폐지, 모든 캠프 = 쿠팡 총수입 − 기사 세금계산서
 function _nuriUnitMarginOf(camp){
   var c=String(camp||'');var ks=Object.keys(_NURI_CAMP_UNIT_MARGIN);
   for(var i=0;i<ks.length;i++){if(c.indexOf(ks[i])===0)return _NURI_CAMP_UNIT_MARGIN[ks[i]];}
