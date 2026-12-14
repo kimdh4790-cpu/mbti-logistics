@@ -30737,7 +30737,7 @@ function pageSettle(){
         byCamp[_ck].cnt++;byCamp[_ck].net+=r.net||0;byCamp[_ck].ncnt+=(+s.nocontCnt||0);byCamp[_ck].tax=(byCamp[_ck].tax||0)+taxBase2;
         // ★ 누리 전용(2026-12-14 "회사마진 금액도 같이표시"): 위쪽 단가 마진과 같은 식(쿠팡수입 − 세금계산서 − 고용·산재 − 부가세10%)을 기사 카드 몫으로
         var _mgR=(_isCreated?0:(ct?Math.round(ct*1.1):(r.income||0)))-(_isCreated?0:(r.income||r.totalAmt||0))-((r.empComp||0)+(r.workComp||0)+(r.emp||0)+(r.work||0));
-        byCamp[_ck].mg=(byCamp[_ck].mg||0)+(_mgR-Math.round(_mgR*0.1));
+        byCamp[_ck].mg=(byCamp[_ck].mg||0)+_mgR;  // ★ 누리: 부가세 10% 안 뺌(사용자 2026-12-14)
         byCamp[_ck].totalVat+=cTotalVat2;byCamp[_ck].profit+=campProfit2;
         totRcntN+=(+s.rcnt||0);totNcntN+=(+s.nocontCnt||0);
         return;
@@ -30748,7 +30748,7 @@ function pageSettle(){
       if(_nuriExMargin){
         byCamp[cc].tax=(byCamp[cc].tax||0)+taxBase2;
         var _mgR2=(_isCreated?0:(ct?Math.round(ct*1.1):(r.income||0)))-(_isCreated?0:(r.income||r.totalAmt||0))-((r.empComp||0)+(r.workComp||0)+(r.emp||0)+(r.work||0));
-        byCamp[cc].mg=(byCamp[cc].mg||0)+(_mgR2-Math.round(_mgR2*0.1));  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
+        byCamp[cc].mg=(byCamp[cc].mg||0)+_mgR2;  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
         var _rc=s.campRcnt;
         if(_rc&&Object.keys(_rc).length){Object.keys(_rc).forEach(function(k){var kk=String(k).replace('캠프','').trim();if(!byCamp[kk])byCamp[kk]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};byCamp[kk].rcnt=(byCamp[kk].rcnt||0)+(_rc[k]||0);});}
         else byCamp[cc].rcnt=(byCamp[cc].rcnt||0)+(+s.rcnt||0);
@@ -30778,7 +30778,7 @@ function pageSettle(){
           var ins3=(mw3>=800000?Math.floor(mw3*0.008/10)*10:0)+Math.floor(mw3*0.0088/10)*10+
                    (mw3>=800000?Math.floor(mw3*0.009/10)*10:0)+Math.floor(mw3*0.0007/10)*10;
           var mbv3=ctv3-tb3-ins3;
-          var cp3=mbv3-Math.round(mbv3*0.1);
+          var cp3=_nuriExMargin?mbv3:mbv3-Math.round(mbv3*0.1);
           if(_nuriExMargin&&s.campCSD&&Object.keys(s.campCSD).length){var _pk=_nuriCardKey(s,cc);if(!prevCamp[_pk])prevCamp[_pk]={dcnt:0,profit:0};Object.keys(s.campCSD).forEach(function(k){var kk=String(k).replace('캠프','').replace('|',' ').trim();if(!prevCamp[kk])prevCamp[kk]={dcnt:0,profit:0};prevCamp[kk].dcnt+=(s.campCSD[k]||0);});prevCamp[_pk].profit+=cp3;return;}
           if(!prevCamp[cc])prevCamp[cc]={dcnt:0,profit:0};
           _addCampDcnt(prevCamp,s,cc,function(){return {dcnt:0,profit:0};});prevCamp[cc].profit+=cp3;
@@ -30801,7 +30801,7 @@ function pageSettle(){
     // 마진 = 쿠팡수입 - 기사세금계산서 - 고용·산재(기사+회사) - 부가세10%
     var totInsAll=totEmpComp+totWorkComp+totEmpDrv+totWorkDrv; // 고용·산재 전체
     var totMarginBeforeVat=totCoupang-totTaxBase-totInsAll;
-    var totVat=Math.round(totMarginBeforeVat*0.1); // 부가세 10%
+    var totVat=_nuriExMargin?0:Math.round(totMarginBeforeVat*0.1); // 부가세 10% (★ 누리는 안 뺌, 사용자 2026-12-14)
     var totMargin=totMarginBeforeVat-totVat;
     // 경비 차감 실순수익
     var _expTotal=0;
@@ -30845,7 +30845,7 @@ function pageSettle(){
       +'<div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
         +'<div>'
           +'<div style="font-size:11px;opacity:.6">📈 '+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+' 단가 마진 (경비 전)</div>'
-          +'<div style="font-size:9px;opacity:.4">쿠팡수입 − 기사세금계산서(명세서 기준) − 고용·산재 − 부가세10%'+(_nuriExCnt?' · '+(_unitMKeys.join('·')||'청주')+' 캠프 '+_nuriExCnt+'명 제외':'')+'</div>'
+          +'<div style="font-size:9px;opacity:.4">쿠팡수입 − 기사세금계산서(명세서 기준) − 고용·산재'+(_nuriExMargin?'':' − 부가세10%')+(_nuriExCnt?' · '+(_unitMKeys.join('·')||'청주')+' 캠프 '+_nuriExCnt+'명 제외':'')+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
           +'<div style="font-size:20px;font-weight:900;color:#a78bfa">₩'+fmt(totMargin)+'</div>'
@@ -30853,7 +30853,7 @@ function pageSettle(){
           +'회사: 고용 -₩'+fmt(totEmpComp)+' · 산재 -₩'+fmt(totWorkComp)
           
           +' | 기사: 고용 -₩'+fmt(totEmpDrv)+' · 산재 -₩'+fmt(totWorkDrv)
-          +' | 부가세 -₩'+fmt(totVat)
+          +(_nuriExMargin?'':' | 부가세 -₩'+fmt(totVat))
           +'</div>'
         +'</div>'
       +'</div>'
@@ -30866,7 +30866,7 @@ function pageSettle(){
       +'<div style="background:rgba(0,0,0,.25);border-radius:10px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">'
         +'<div>'
           +'<div style="font-size:11px;opacity:.8;font-weight:700">🏢 실순수익 (경비 차감 후)</div>'
-          +'<div style="font-size:9px;opacity:.5">단가마진(고용·산재·부가세 차감 후)(₩'+fmt(totInsComp)+')'+(_unitMTot?' + 건당 마진':'')+' − 경비'+(_expTotal>0?' (₩'+fmt(_expTotal)+')':'')+'</div>'
+          +'<div style="font-size:9px;opacity:.5">단가마진(고용·산재'+(_nuriExMargin?'':'·부가세')+' 차감 후)(₩'+fmt(totInsComp)+')'+(_unitMTot?' + 건당 마진':'')+' − 경비'+(_expTotal>0?' (₩'+fmt(_expTotal)+')':'')+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
           +'<div style="font-size:22px;font-weight:900;color:'+(totNetProfit>=0?'#4ade80':'#f87171')+'">'+(totNetProfit<0?'−':'')+'₩'+fmt(Math.abs(totNetProfit))+'</div>'
