@@ -2,8 +2,9 @@
 // 실시간 현황 / 라이더 현황 화면이 다 그려지면 글자·표를 읽어 bg.js 로 넘김. 화면을 바꾸거나 숨기는 일은 하지 않음
 'use strict';
 (() => {
-  if (window.__dwCpExt) return;
-  window.__dwCpExt = true;
+  // 이미 돌고 있으면 그만. 단 2분 넘게 멈춰 있던 것(폰이 화면을 재웠던 경우)은 다시 시작
+  if (window.__dwCpExt && Date.now() - window.__dwCpExt < 120e3) return;
+  window.__dwCpExt = Date.now();
   const P = globalThis.CpParse;
   if (!P) return;
   const body = () => (document.body ? document.body.innerText : '');
@@ -14,6 +15,7 @@
   const isRiders = t => /라이더 현황/.test(t) && /(거절\s*\/\s*무시|순서\s*미준수)/.test(t);
   const isLogin = t => /login|signin|auth/i.test(location.href) || (/(로그인|비밀번호|인증번호)/.test(t) && !/로그아웃/.test(t));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const step = x => { window.__dwCpExt = Date.now(); send({ kind: 'step', step: x }); };
   const send = m => { try { const p = chrome.runtime.sendMessage(m); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
   // 뒤쪽에 인사 → 30분 차례로 연 화면이면 full=true (그때만 탭·버튼을 눌러 거점별·라이더까지 읽음. 사람이 볼 때는 누르지 않음)
   const hello = (async () => { try { const r = await chrome.runtime.sendMessage({ kind: 'hello', path: location.pathname.slice(0, 60) }); return !!(r && r.full); } catch (e) { return false; } })();
@@ -61,8 +63,8 @@
   async function press(el) {
     const before = body();
     el.click();
-    await waitFor(() => body() !== before, 8000);
-    await sleep(2500);
+    await waitFor(() => body() !== before, 6000);
+    await sleep(2000);
   }
   // 거점 이름 = '전체' 탭과 같은 줄의 다른 탭 글자 (고정하지 않음: 거점이 늘면 자동)
   function hubNames() {
@@ -85,6 +87,7 @@
   }
 
   async function run() {
+    step('화면 기다리는 중');
     const ready = await waitFor(() => { const t = body(); return isDash(t) || isRiders(t); }, 45000);
     const t0 = body();
     if (!ready) {
@@ -95,7 +98,8 @@
     await sleep(2500);
     const t = body();
     if (isDash(t) && !(await hello)) {
-      // 사람이 직접 연 화면: 누르지 않고 보이는 것만
+      // 사람이 직접 연 화면: 누르지 않고 보이는 것만. 거점 탭이 있는 화면이면 지금 보이는 게 전체인지 거점인지 몰라 보내지 않음(30분 차례에 보냄)
+      if (hubNames().length) return;
       const vals = await readDash();
       if (!vals) return send({ kind: 'bad', diag: diag(t) });
       send({ kind: 'dash', vals });
@@ -104,15 +108,19 @@
       // 1) 전체 탭 (보던 탭이 거점이면 전체로)
       const allTab = btn('전체', true);
       const names = hubNames();
+      step('전체 읽는 중');
       if (allTab && names.length) await press(allTab);
       const vals = await readDash();
       if (!vals) return send({ kind: 'bad', diag: diag(body()) });
       if (!vals.hubs.length && names.length) vals.hubs = names.map(n => ({ n }));
+      // 전체 숫자 먼저 보내 둠 (뒤 단계에서 폰이 멈춰도 이것은 감)
+      send({ kind: 'dash', vals, partial: true });
       // 2) 거점 탭마다 (배민처럼 거점별)
       const sites = {};
       for (const nm of names) {
         const b = btn(nm, true);
         if (!b) continue;
+        step('거점 ' + nm);
         await press(b);
         const sv = await readDash();
         if (sv) { delete sv.hubs; sites[nm] = sv; }
@@ -124,6 +132,7 @@
       if (names.length) { const a = btn('전체', true); if (a) await press(a); }
       const rb = btn('라이더 현황');
       if (rb) {
+        step('라이더 현황');
         await press(rb);
         await waitFor(() => isRiders(body()), 10000);
         await pickMaxRows();
@@ -132,6 +141,7 @@
         if (back) await press(back);
       }
       const links = [...document.querySelectorAll('a[href]')].map(a => a.href).filter(h => /\/page\//.test(h) && /rider/i.test(h));
+      step('다 읽음');
       send({ kind: 'dash', vals, sites, riders, riderUrl: riders ? '' : (links[0] || '') });
     } else if (isRiders(t)) {
       await pickMaxRows();

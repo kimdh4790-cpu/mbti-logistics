@@ -36,25 +36,43 @@ async function openOrReload(url, match, show) {
   return 'new';
 }
 
+// 쿠팡이츠 파트너 탭 찾기: 실시간 현황 주소가 바뀌어도(peak-dashboard → rider-performance, 2026-12-15 폰) 새 탭을 계속 열지 않게
+// 파트너 사이트 탭이 있으면 그 탭을 씀(현황 화면이면 새로고침, 다른 화면이면 실시간 현황으로 이동). 없을 때만 새로 엶
+async function openDash(show) {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
+  const pick = tabs.find(t => /rider-performance|peak-dashboard/.test(t.url || '')) || tabs[0];
+  if (pick) {
+    if (/rider-performance|peak-dashboard/.test(pick.url || '')) await chrome.tabs.reload(pick.id);
+    else await chrome.tabs.update(pick.id, { url: DASH });
+    if (show) { try { await chrome.tabs.update(pick.id, { active: true }); } catch (e) {} }
+    return 'found';
+  }
+  return openOrReload(DASH, DASH + '*', show);
+}
+
 async function collect(force) {
   if (!force && !inWindow()) return;
   const { key, riderUrl } = await st.get(['key', 'riderUrl']);
   if (!key) { badge('키', '#c9a84c'); return; }
-  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null });
-  // 라이더 탭 먼저, 실시간 현황 탭을 마지막에 앞으로 (화면에 보이는 탭이 확실히 그려짐)
-  if (riderUrl) await openOrReload(riderUrl, riderUrl.split('?')[0] + '*', false);
-  const how = await openOrReload(DASH, 'https://partner.coupangeats.com/page/peak-dashboard*', force);
+  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
+  // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
+  const how = await openDash(force);
   await st.set({ tryHow: how, injected: 0 });
-  // 1분 30초 안에 화면 쪽에서 아무 답이 없으면 원인을 남기고 한 번 더 넣어 봄
-  chrome.alarms.create('check', { delayInMinutes: 1.5 });
+  // 3분 안에 화면 쪽 진행이 멈추면 원인을 남기고 한 번 더 넣어 봄
+  chrome.alarms.create('check', { delayInMinutes: 3 });
 }
 
 const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
 // 새로고침 뒤 화면 쪽(content.js) 답이 없을 때: 탭 상태·사이트 접근 허용 여부를 남기고, 읽는 코드를 직접 넣어 봄
 async function check(second) {
-  const s = await st.get(['tryAt', 'lastAt', 'diag', 'helloAt', 'dash']);
+  const s = await st.get(['tryAt', 'lastAt', 'diag', 'helloAt', 'dash', 'step', 'stepAt']);
   if (!s.tryAt) return;
-  if ((s.lastAt && s.lastAt >= s.tryAt) || s.dash || (s.diag && s.diag.at >= s.tryAt)) return;
+  if ((s.lastAt && s.lastAt >= s.tryAt) || (s.diag && s.diag.at >= s.tryAt)) return;
+  // 아직 움직이는 중이면(1분 안에 진행 소식) 1분 더 기다림
+  if (s.stepAt && s.stepAt >= s.tryAt && Date.now() - s.stepAt < 60e3) { chrome.alarms.create(second ? 'check2' : 'check', { delayInMinutes: 1 }); return; }
+  // 전체 숫자는 이미 받았으면 그것만이라도 보냄
+  if (s.dash) { await flush(); return; }
   let perm = null, cp = null;
   try { perm = await chrome.permissions.contains({ origins: ORIGINS }); cp = await chrome.permissions.contains({ origins: [ORIGINS[0]] }); } catch (e) {}
   let tab = null;
@@ -66,10 +84,11 @@ async function check(second) {
   }
   const diag = { at: Date.now(), kind: 'noreply', perm, cp, hello: !!(s.helloAt && s.helloAt >= s.tryAt), tab: !!tab,
     status: tab ? tab.status : '', active: tab ? !!tab.active : false, discarded: tab ? !!tab.discarded : false,
-    path: tab && tab.url ? String(tab.url).replace(/^https:\/\/[^/]+/, '').split('?')[0].slice(0, 60) : '', inj, second: !!second };
+    path: tab && tab.url ? String(tab.url).replace(/^https:\/\/[^/]+/, '').split('?')[0].slice(0, 60) : '', inj, second: !!second,
+    step: s.stepAt && s.stepAt >= s.tryAt ? s.step : '' };
   await st.set({ diag, injected: inj === 'ok' ? Date.now() : 0 });
   badge('?', '#c9a84c');
-  if (!second && inj === 'ok') chrome.alarms.create('check2', { delayInMinutes: 1.5 });
+  if (!second && inj === 'ok') chrome.alarms.create('check2', { delayInMinutes: 3 });
 }
 
 async function post(body) {
@@ -107,13 +126,15 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (!m || !m.kind) return;
     if (m.kind === 'hello') {
       await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) });
-      // 차례마다 한 번만 (탭을 눌러 화면이 새로 열려도 되풀이하지 않게)
-      const { want, fullFor } = await st.get(['want', 'fullFor']);
-      const full = !!(want && Date.now() - want < 5 * 60e3 && fullFor !== want);
-      if (full) await st.set({ fullFor: want });
+      // 차례마다 최대 3번 (주소가 한 번 바뀌어 화면이 다시 열려도 되게, 탭을 눌러 화면이 새로 열려도 끝없이 되풀이하지 않게)
+      const { want, fullFor, fullN } = await st.get(['want', 'fullFor', 'fullN']);
+      const n = fullFor === want ? (fullN || 0) : 0;
+      const full = !!(want && Date.now() - want < 5 * 60e3 && n < 3);
+      if (full) await st.set({ fullFor: want, fullN: n + 1 });
       reply({ full });
       return;
     }
+    if (m.kind === 'step') { await st.set({ step: String(m.step || '').slice(0, 40), stepAt: Date.now() }); return; }
     if (m.kind === 'dash') {
       const up = { dash: { at: Date.now(), vals: m.vals, sites: m.sites || null } };
       if (m.riderUrl) up.riderUrl = m.riderUrl;
@@ -121,8 +142,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (Array.isArray(m.riders)) { up.riders = { at: Date.now(), list: m.riders }; up.riderUrl = ''; }
       await st.set(up);
       const { lastAt, want } = await st.get(['lastAt', 'want']);
-      // 사람이 화면을 자주 열어도 5분에 한 번만 보냄. 30분 차례(want)면 바로
-      if (want || !lastAt || Date.now() - lastAt > 5 * 60e3) chrome.alarms.create('flush', { delayInMinutes: 0.5 });
+      // 사람이 화면을 자주 열어도 5분에 한 번만 보냄. 30분 차례(want)면: 다 읽었으면(done) 바로, 전체만 먼저 온 것이면 3분 뒤(그 사이 다 읽으면 그때)
+      if (want || !lastAt || Date.now() - lastAt > 5 * 60e3) chrome.alarms.create('flush', { delayInMinutes: m.partial ? 3 : 0.1 });
     } else if (m.kind === 'riders') {
       await st.set({ riders: { at: Date.now(), list: m.riders || [] } });
     } else if (m.kind === 'seen' || m.kind === 'bad') {
