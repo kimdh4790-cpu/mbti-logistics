@@ -54,6 +54,10 @@ $('now').onclick = async () => {
   await chrome.runtime.sendMessage({ cmd: 'now' });
   setTimeout(show, 60000);
 };
+$('scout').onclick = async () => {
+  lines($('st'), [['쿠팡이츠 화면으로 넘어가요. 아래 메뉴를 하나씩 저절로 눌러 글자만 읽어요(설정 값은 안 바꿔요). 1~2분 그대로 두었다가 이 창을 열어 [화면 글자 복사]를 눌러 주세요.', '']]);
+  await chrome.runtime.sendMessage({ cmd: 'scout' });
+};
 // 파이어폭스(폰)는 사이트 접근을 따로 허용해야 함
 const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
 async function permCheck() {
@@ -64,7 +68,7 @@ permCheck();
 // 못 읽었을 때 저장된 화면 글자(연락처 가림)를 복사해 보낼 수 있게
 async function dbgShow() {
   const { dbgText, dbgAt, lastAt } = await chrome.storage.local.get(['dbgText', 'dbgAt', 'lastAt']);
-  const on = !!(dbgText && (!lastAt || dbgAt > lastAt - 5 * 60e3));
+  const on = !!(dbgText && (!lastAt || dbgAt > lastAt - 5 * 60e3 || /^\[하단 탭/.test(dbgText)));
   $('dbg').style.display = on ? 'block' : 'none';
   if (on) $('dbgt').value = dbgText;
 }

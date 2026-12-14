@@ -224,9 +224,126 @@
     if (!vals) await keepText('숫자 없음');
     if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip(), err: errs.join(' / ').slice(0, 120) }) });
     vals.hubs = hubs.length ? hubs : names.map(n => ({ n }));
+    // 3) 아래 메뉴 두 번째(시계) = 전체 라이더 표 (사용자 2026-12-15 "두번째 시계표시도 읽어야 기사별 나와")
+    //    먼저 거점 숫자는 저장(3분 뒤 보냄), 라이더 표를 읽으면 같이 보냄. 새 페이지로 넘어가도 저장소 ridersWant 로 이어 읽음
+    const items = navItems();
+    if (items[1]) {
+      await save(vals, sites, riders.length ? riders : null, false);
+      try { await chrome.storage.local.set({ ridersWant: { at: Date.now(), hub: riders.length } }); } catch (e) {}
+      step('기사별(시계) 화면으로' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 50) + ')' : ''));
+      await tryStep('시계 메뉴', () => press(items[1]));
+      return readRiderPage();
+    }
     step('다 읽음' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 60) + ')' : ''));
     await save(vals, sites, riders, true);
   }
+  // 시계 메뉴 화면: 협력사·이름·상태·거절/무시·취소·완료 표. 연락처는 연결용으로만 보내고 서버는 저장 안 함
+  async function readRiderPage() {
+    window.__dwCpExt = Date.now();
+    try { await chrome.storage.local.remove('ridersWant'); } catch (e) {}
+    step('기사별 표 기다리는 중');
+    const ok = await waitFor(() => { const t = body(); return /이름/.test(t) && /(거절|완료)/.test(t); }, 20000);
+    await sleep(2000);
+    await pickMaxRows();
+    await scrollAll();
+    const list = [], seen = new Set();
+    const tbls = P.readTablesInPage();
+    for (const t of tbls) for (const o of P.parseRiderTable(t)) {
+      const k = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
+      if (!seen.has(k)) { seen.add(k); list.push(o); }
+    }
+    if (list.length) {
+      try { await chrome.storage.local.set({ riders: { at: Date.now(), list } }); } catch (e) {}
+      send({ kind: 'riders', riders: list, done: true });
+      step('다 읽음 · 기사 ' + list.length + '명');
+    } else {
+      await keepText(ok ? '기사별 표 못 읽음' : '기사별 표 안 보임');
+      step('기사별 표 못 읽음 (거점 숫자만 보냄)');
+      send({ kind: 'riders', riders: [], done: true });
+    }
+    // 홈(첫 번째 메뉴)으로 돌려 둠. 이번 차례는 끝났으니 홈 화면에서 다시 누르지 않게 표시
+    try { const { want } = await chrome.storage.local.get('want'); await chrome.storage.local.set({ fullFor: want, fullN: 99 }); } catch (e) {}
+    const it = navItems(); if (it[0]) { try { it[0].click(); } catch (e) {} }
+  }
+  // ── 하단 탭 둘러보기 (사용자 2026-12-15 "하단 탭들 전부 읽어놔, 나중에 정산서 파일 끌어와 정산 등록까지")
+  // 팝업 [하단 탭 모두 읽기] 를 누를 때만. 아래 메뉴(홈·기록·과녁·정산서·설정)를 차례로 눌러 화면 글자만 모음.
+  // 각 화면 안의 버튼·스위치는 절대 누르지 않음(쿠팡 쪽 값 안 바꿈). 7자리 넘는 숫자(연락처)는 가림.
+  const mask = x => String(x || '').replace(/\d[\d-]{6,}/g, '#');
+  function navItems() {
+    const H = window.innerHeight, W = window.innerWidth;
+    const cand = [...document.querySelectorAll('a,button,[role=tab],[role=button],[role=link],li,div')].filter(e => {
+      const r = e.getBoundingClientRect();
+      if (!r.width || !r.height || r.top < H - 140 || r.bottom > H + 4 || r.height > 120 || r.width > W / 2.2) return false;
+      if (!e.querySelector('svg,img') && !tx(e)) return false;
+      const cs = getComputedStyle(e);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    });
+    // 같은 자리(가로 중심)에 겹친 것 중 가장 바깥 것 하나
+    const out = [];
+    for (const e of cand) {
+      const r = e.getBoundingClientRect(), cx = r.left + r.width / 2;
+      const same = out.find(o => Math.abs(o.cx - cx) < 20);
+      if (!same) out.push({ e, cx, w: r.width });
+      else if (r.width > same.w && same.e !== e && e.contains(same.e)) { same.e = e; same.w = r.width; }
+    }
+    return out.sort((a, b) => a.cx - b.cx).slice(0, 8).map(o => o.e);
+  }
+  const shortList = () => {
+    const seen = new Set(), L = [];
+    for (const e of document.querySelectorAll('a,button,[role=tab],[role=button]')) {
+      const t = tx(e).slice(0, 30); if (!t || seen.has(t)) continue; seen.add(t);
+      const h = e.getAttribute && e.getAttribute('href'); L.push(t + (h && !/^javascript/i.test(h) ? ' <' + h.split('?')[0].slice(0, 60) + '>' : ''));
+      if (L.length >= 60) break;
+    }
+    return L.join(' | ');
+  };
+  async function scoutGet() { try { return (await chrome.storage.local.get('scout')).scout || null; } catch (e) { return null; } }
+  async function scoutSet(v) { try { await chrome.storage.local.set({ scout: v }); } catch (e) {} }
+  async function scoutWrite(sc) {
+    const txt = sc.out.map(o => '===== [' + o.label + '] ' + o.path + '\n[버튼] ' + o.btns + '\n' + o.text).join('\n\n');
+    try { await chrome.storage.local.set({ dbgText: '[하단 탭 모두 읽기 ' + (sc.done ? '끝' : sc.out.length + '개째') + ']\n' + txt.slice(0, 60000), dbgAt: Date.now() }); } catch (e) {}
+  }
+  // scout = { at, out:[], next: 다음에 누를 메뉴 번호, pending: 지금 화면을 적어야 함 }. 페이지가 새로 열려도 저장소로 이어 감
+  async function scout(sc) {
+    window.__dwCpExt = Date.now();
+    await waitFor(() => body().replace(/\s/g, '').length > 30, 20000);
+    await sleep(3000);
+    for (let guard = 0; guard < 12; guard++) {
+      window.__dwCpExt = Date.now();
+      if (sc.pending) {
+        await scrollAll();
+        const label = sc.next === 0 ? '시작 화면' : '아래 메뉴 ' + sc.next + '번째';
+        sc.out.push({ label, path: location.pathname.slice(0, 80), btns: mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000) });
+        sc.pending = false;
+        await scoutSet(sc); await scoutWrite(sc);
+        step('하단 탭 읽는 중 ' + sc.out.length);
+      }
+      const items = navItems();
+      if (sc.next === 0) sc.n = items.length;
+      if (!items.length || sc.next >= Math.min(sc.n || items.length, 8)) {
+        if (!items.length) sc.out.push({ label: '아래 메뉴 못 찾음', path: location.pathname, btns: '', text: '' });
+        sc.done = true; await scoutSet(sc); await scoutWrite(sc);
+        if (items[0]) { try { items[0].click(); } catch (e) {} } // 홈으로
+        step('하단 탭 다 읽음 → 팝업에서 글자 복사');
+        return;
+      }
+      const it = items[sc.next];
+      sc.next++; sc.pending = true;
+      await scoutSet(sc);
+      const before = location.href + '|' + body().slice(0, 300);
+      try { it.click(); } catch (e) {}
+      // 새 페이지로 넘어가면 여기서 끝나고 새 화면의 content.js 가 이어서 적음
+      await waitFor(() => (location.href + '|' + body().slice(0, 300)) !== before, 8000);
+      await sleep(3500);
+    }
+  }
+  async function main() {
+    const sc = await scoutGet();
+    if (sc && !sc.done && Date.now() - sc.at < 6 * 60e3) return scout(sc);
+    let rw = null; try { rw = (await chrome.storage.local.get('ridersWant')).ridersWant; } catch (e) {}
+    if (rw && Date.now() - rw.at < 3 * 60e3) return readRiderPage();
+    return run();
+  }
   // 어떤 이유로든 멈추면 마지막 단계와 화면 글자를 남김
-  run().catch(e => send({ kind: 'seen', diag: Object.assign(diag(body()), { err: String(e && e.message || e).slice(0, 80), snip: snip() }) }));
+  main().catch(e => send({ kind: 'seen', diag: Object.assign(diag(body()), { err: String(e && e.message || e).slice(0, 80), snip: snip() }) }));
 })();
