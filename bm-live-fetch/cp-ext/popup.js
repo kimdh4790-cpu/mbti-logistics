@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -20,6 +20,7 @@ async function show() {
   } else if (s.key) L.push(['아직 보낸 적 없음', '']);
   if (s.tryAt && (!s.lastAt || s.tryAt > s.lastAt)) L.push(['마지막 시도: ' + t(s.tryAt) + (s.tryHow === 'new' ? ' (실시간 현황 탭을 새로 엶)' : s.tryHow === 'found' ? ' (열린 탭 새로고침)' : ''), '']);
   if (s.step && s.stepAt && s.tryAt && s.stepAt >= s.tryAt && (!s.lastAt || s.stepAt > s.lastAt)) L.push(['진행: ' + s.step + ' (' + t(s.stepAt) + ')', '']);
+  if (s.navInfo && s.tryAt && s.navInfo.at >= s.tryAt) L.push(['아래 메뉴: ' + (s.navInfo.n ? s.navInfo.n + '개 찾음' : '못 찾음 (주소로 이동)'), s.navInfo.n ? '' : 'bad']);
   const d = s.diag;
   if (d && d.kind === 'noreply' && (!s.lastAt || d.at > s.lastAt)) {
     let why = '쿠팡이츠 화면에서 답이 없음';

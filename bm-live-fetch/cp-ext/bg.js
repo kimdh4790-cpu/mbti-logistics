@@ -110,15 +110,23 @@ async function flush() {
   const body = { vals: s.dash.vals };
   if (s.dash.sites && Object.keys(s.dash.sites).length) body.sites = s.dash.sites;
   if (s.riders && Date.now() - s.riders.at < 10 * 60e3) body.riders = s.riders.list;
+  await sendBody(body, 0);
+}
+// 보내기 + 연결이 끊겨 실패하면(04:01 폰 'NetworkError') 2분 뒤 두 번까지 다시 보냄
+async function sendBody(body, tries) {
   const r = await post(body);
   const ok = r.status >= 200 && r.status < 300;
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text, lastPct: s.dash.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null });
+  const retry = !ok && r.status === 0 && tries < 2 && !/연결 키/.test(r.text);
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
+  if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
   badge(ok ? '' : '오류', '#d64545');
 }
+async function retrySend() { const { pend } = await st.get('pend'); if (pend && pend.body) await sendBody(pend.body, pend.tries); }
 
 chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'cp') collect(false);
   if (a.name === 'flush') flush();
+  if (a.name === 'retry') retrySend();
   if (a.name === 'check') check(false);
   if (a.name === 'check2') check(true);
 });

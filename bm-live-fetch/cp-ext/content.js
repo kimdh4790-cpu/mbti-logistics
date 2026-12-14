@@ -202,21 +202,7 @@
       if (P.looksValid(sv)) sites[nm] = sv; else { errs.push(nm + ' 숫자 없음'); await keepText(nm + ' 숫자 없음'); }
       const cur = P.looksValid(allV) ? allV : sumSites(sites);
       if (cur) { cur.hubs = hubs.length ? hubs : names.map(n => ({ n })); await save(cur, sites, riders.length ? riders : null, false); }
-      const rb = btn('라이더 현황');
-      if (!rb) { errs.push(nm + ' 라이더 버튼 없음'); await keepText(nm + ' 라이더 버튼 없음'); continue; }
-      step('라이더 ' + nm);
-      await tryStep(nm + ' 라이더', async () => {
-        await press(rb);
-        await waitFor(() => isRiders(body()), 10000);
-        await pickMaxRows();
-        for (const o of P.parseRiderTable(P.findTable(P.readTablesInPage(), /이름/))) {
-          if (!o.h) o.h = nm;
-          const k = o.h + '|' + o.n + '|' + (o.ph || '');
-          if (!seen.has(k)) { seen.add(k); riders.push(o); }
-        }
-      });
-      const back = btn('실시간 현황');
-      if (back) await tryStep('실시간 현황 복귀', () => press(back));
+      // 거점 '라이더 현황' 버튼 화면은 오프라인 라이더 이름 목록뿐(2026-12-15 폰) → 기사별은 아래 시계 메뉴 표에서 읽음
     }
     // 전체 탭으로 돌려 둠
     const a2 = btn('전체', true); if (a2 && names.length) await tryStep('전체 복귀', () => press(a2));
@@ -229,7 +215,8 @@
     // 시계 메뉴를 못 찾으면 그 메뉴 주소(/page/rider-performance, 2026-12-15 폰에서 확인)로 바로 감
     const items = navItems();
     await save(vals, sites, riders.length ? riders : null, false);
-    try { await chrome.storage.local.set({ ridersWant: { at: Date.now(), hub: riders.length, nav: navDesc().slice(0, 300) } }); } catch (e) {}
+    const nd = navDesc();
+    try { await chrome.storage.local.set({ ridersWant: { at: Date.now(), hub: riders.length, nav: nd.slice(0, 300) }, navInfo: { at: Date.now(), n: items.length, desc: nd.slice(0, 200) } }); } catch (e) {}
     step('기사별(시계) 화면으로' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 50) + ')' : ''));
     const before = location.href + '|' + body().slice(0, 300);
     if (items[1]) { try { goNav(items[1]); } catch (e) {} }
@@ -308,11 +295,17 @@
   }
   const navDesc = () => navItems().map((e, i) => (i + 1) + ':' + e.tagName.toLowerCase() + (e.getAttribute('href') ? ' ' + e.getAttribute('href').split('?')[0] : '') + (e.getAttribute('aria-label') ? ' [' + e.getAttribute('aria-label') + ']' : '') + (tx(e) ? ' "' + tx(e).slice(0, 12) + '"' : '')).join(' | ');
   // 메뉴 누르기: 주소가 있는 링크면 그 주소로 (사람이 누르는 것과 같음), 아니면 누름
+  // 1.0.8 폰: 메뉴 칸(바깥 상자)을 눌러도 안 넘어감 → 손가락이 닿는 자리(칸 한가운데 맨 위 요소)를 사람이 누르듯 누름
   function goNav(e) {
-    const h = e.getAttribute && e.getAttribute('href');
-    if (h && /^\/(?!\/)/.test(h) && e.tagName === 'A') { e.click(); return; }
-    const a = e.querySelector && e.querySelector('a[href^="/"]');
-    (a || e).click();
+    const a = (e.tagName === 'A' && e.getAttribute('href')) ? e : (e.querySelector && e.querySelector('a[href]'));
+    // 메뉴가 주소 링크면(1.0.8 폰: /page/rider-performance 등) 그 주소로 바로 감 = 사람이 주소를 연 것과 같음
+    const hh = a && a.getAttribute('href');
+    if (hh && /^\/page\//.test(hh)) { location.assign(location.origin + hh.split('#')[0]); return; }
+    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const t = document.elementFromPoint(x, y) || a || e;
+    const o = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, view: window, button: 0, pointerType: 'touch', isPrimary: true };
+    try { t.dispatchEvent(new PointerEvent('pointerdown', o)); t.dispatchEvent(new MouseEvent('mousedown', o)); t.dispatchEvent(new PointerEvent('pointerup', o)); t.dispatchEvent(new MouseEvent('mouseup', o)); } catch (err) {}
+    t.click();
   }
   const shortList = () => {
     const seen = new Set(), L = [];
@@ -338,14 +331,15 @@
       window.__dwCpExt = Date.now();
       if (sc.pending) {
         await scrollAll();
-        const label = sc.next === 0 ? '시작 화면' : '아래 메뉴 ' + sc.next + '번째';
+        const label = sc.next === 0 ? '시작 화면' : '아래 메뉴 ' + sc.next + '번째 ' + location.pathname;
         sc.out.push({ label, path: location.pathname.slice(0, 80), btns: '[메뉴] ' + navDesc() + ' || ' + mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000) });
         sc.pending = false;
+        if (sc.next === 0) sc.next = 1; // 첫 메뉴(홈)는 시작 화면과 같아서 건너뜀
         await scoutSet(sc); await scoutWrite(sc);
         step('하단 탭 읽는 중 ' + sc.out.length);
       }
       const items = navItems();
-      if (sc.next === 0) sc.n = items.length;
+      if (sc.n == null) sc.n = items.length;
       if (!items.length || sc.next >= Math.min(sc.n || items.length, 8)) {
         if (!items.length) sc.out.push({ label: '아래 메뉴 못 찾음', path: location.pathname, btns: '', text: '' });
         sc.done = true; await scoutSet(sc); await scoutWrite(sc);
