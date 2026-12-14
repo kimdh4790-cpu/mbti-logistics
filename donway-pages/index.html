@@ -30854,7 +30854,7 @@ function pageSettle(){
       +'</div>'
       // ★ 누리 전용: 건당 마진 줄
       +(_unitMKeys.length?'<div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
-        +'<div><div style="font-size:11px;opacity:.6">📦 건당 회사 마진</div>'
+        +'<div><div style="font-size:11px;opacity:.6">📦 '+_unitMKeys.map(function(cn){return esc(cn.replace(/\d+$/,''));}).sort(function(x,y){return x==='청주'?-1:y==='청주'?1:0;}).join('&amp;')+' 건당 마진</div>'
         +'<div style="font-size:10px;opacity:.55">'+_unitMKeys.map(function(cn){var u=_unitM[cn];return esc(cn)+' '+fmt(u.cnt)+'건 × '+u.unit+'원 = ₩'+fmt(u.amt);}).join(' · ')+'</div></div>'
         +'<div style="font-size:20px;font-weight:900;color:#f0abfc">₩'+fmt(_unitMTot)+'</div></div>':'')
       // 실순수익 박스
