@@ -1,0 +1,79 @@
+'use strict';
+const $ = id => document.getElementById(id);
+// 상태 줄: [글자, 'ok'|'bad'|''] 목록을 안전하게 그림 (innerHTML 안 씀)
+function lines(box, L) {
+  box.textContent = '';
+  L.forEach((x, i) => { if (i) box.appendChild(document.createElement('br')); const s = document.createElement('span'); s.textContent = x[0]; if (x[1]) s.className = x[1]; box.appendChild(s); });
+}
+const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
+async function show() {
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt']);
+  if (s.key && !$('key').value) $('key').value = s.key;
+  const L = [];
+  if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
+  if (s.needLogin) L.push(['쿠팡이츠 로그인이 풀렸어요. 파트너 사이트에 다시 로그인해 주세요.', 'bad']);
+  if (s.lastAt) {
+    const ok = s.lastStatus >= 200 && s.lastStatus < 300;
+    L.push(['마지막 전송: ' + t(s.lastAt) + ' ' + (ok ? '성공' : '실패 (' + (s.lastStatus || '연결 안 됨') + ')'), ok ? 'ok' : 'bad']);
+    if (ok && s.lastPct != null) L.push(['오늘 달성 ' + s.lastPct + '%' + (s.lastRiders != null ? ' · 라이더 ' + s.lastRiders + '명' : ''), '']);
+    if (!ok && s.lastText) L.push(['' + String(s.lastText).replace(/[<>&]/g, '') + '', 'bad']);
+  } else if (s.key) L.push(['아직 보낸 적 없음', '']);
+  if (s.tryAt && (!s.lastAt || s.tryAt > s.lastAt)) L.push(['마지막 시도: ' + t(s.tryAt) + (s.tryHow === 'new' ? ' (실시간 현황 탭을 새로 엶)' : s.tryHow === 'found' ? ' (열린 탭 새로고침)' : ''), '']);
+  if (s.step && s.stepAt && s.tryAt && s.stepAt >= s.tryAt && (!s.lastAt || s.stepAt > s.lastAt)) L.push(['진행: ' + s.step + ' (' + t(s.stepAt) + ')', '']);
+  const d = s.diag;
+  if (d && d.kind === 'noreply' && (!s.lastAt || d.at > s.lastAt)) {
+    let why = '쿠팡이츠 화면에서 답이 없음';
+    if (d.cp === false) why = '쿠팡이츠 사이트 접근이 허용 안 됨 → 아래 [접근 허용] 버튼을 눌러 주세요';
+    else if (!d.tab) why = '쿠팡이츠 탭이 안 보임 → 실시간 현황 화면을 열어 두세요';
+    else if (d.discarded || !d.active) why = '쿠팡 화면이 뒤로 가서 멈춤 → 쿠팡 화면을 앞에 띄워 두고 기다려 주세요';
+    L.push(['못 읽음: ' + why, 'bad']);
+    L.push(['단서: ' + (d.path || '-') + ' · 접근 ' + (d.perm ? 'O' : d.cp ? '쿠팡만' : 'X') + ' · 화면 연결 ' + (d.hello ? 'O' : 'X') + ' · 탭 ' + (d.status || '-') + (d.active ? ' 앞' : ' 뒤') + ' · 다시 넣기 ' + (d.inj || '-') + (d.second ? ' (2차)' : '') + (d.step ? ' · 멈춘 곳 ' + d.step : ''), '']);
+    if (d.snip) L.push(['화면 글자: ' + d.snip, '']);
+  } else if (d && (!s.lastAt || d.at > s.lastAt)) {
+    let why = '화면에서 숫자를 못 찾음';
+    if (d.denied) why = '쿠팡이 접속을 막음 (Access Denied)';
+    else if (d.login) why = '로그인 화면이 보임';
+    else if (!d.len) why = '화면이 비어 있음 (탭이 뒤에 있으면 안 그려질 수 있음)';
+    else if (!d.peak) why = '실시간 현황 화면이 아님';
+    L.push(['못 읽음: ' + why, 'bad']);
+    L.push(['단서: ' + d.path + ' · 글자 ' + d.len + ' · 피크 ' + (d.peak ? 'O' : 'X') + ' · 목표/완료 ' + (d.tgt ? 'O' : 'X') + ' · 오늘 실적 ' + (d.today ? 'O' : 'X') + (d.hidden ? ' · 뒤쪽 탭' : '') + (d.err ? ' · 오류 ' + d.err : ''), '']);
+    if (d.snip) L.push(['화면 글자: ' + d.snip, '']);
+  }
+  lines($('st'), L);
+}
+$('eye').onclick = () => { const k = $('key'); k.type = k.type === 'password' ? 'text' : 'password'; $('eye').textContent = k.type === 'password' ? '보기' : '숨김'; };
+$('save').onclick = async () => {
+  const v = $('key').value.trim();
+  if (v && !/^[^.\s\/?#]{1,80}\.[0-9a-f]{40,128}$/.test(v)) { lines($('st'), [['연결 키 모양이 아니에요. DONWAY 화면에서 다시 복사해 주세요.', 'bad']]); return; }
+  await chrome.storage.local.set({ key: v });
+  lines($('st'), [['저장했어요.', 'ok']]);
+  setTimeout(show, 800);
+};
+$('now').onclick = async () => {
+  lines($('st'), [['쿠팡이츠 화면으로 넘어가요. 2분 동안 그 화면을 그대로 두세요(탭·버튼이 저절로 눌려요). 그다음 이 창을 열어 확인하세요.', '']]);
+  await chrome.runtime.sendMessage({ cmd: 'now' });
+  setTimeout(show, 60000);
+};
+// 파이어폭스(폰)는 사이트 접근을 따로 허용해야 함
+const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
+async function permCheck() {
+  try { const ok = await chrome.permissions.contains({ origins: ORIGINS }); $('perm').style.display = ok ? 'none' : 'block'; } catch (e) {}
+}
+$('perm').onclick = async () => { try { await chrome.permissions.request({ origins: ORIGINS }); } catch (e) {} permCheck(); };
+permCheck();
+// 못 읽었을 때 저장된 화면 글자(연락처 가림)를 복사해 보낼 수 있게
+async function dbgShow() {
+  const { dbgText, dbgAt, lastAt } = await chrome.storage.local.get(['dbgText', 'dbgAt', 'lastAt']);
+  const on = !!(dbgText && (!lastAt || dbgAt > lastAt - 5 * 60e3));
+  $('dbg').style.display = on ? 'block' : 'none';
+  if (on) $('dbgt').value = dbgText;
+}
+$('copy').onclick = async () => {
+  const v = $('dbgt').value;
+  try { await navigator.clipboard.writeText(v); $('copy').textContent = '복사했어요'; }
+  catch (e) { $('dbgt').focus(); $('dbgt').select(); $('copy').textContent = '아래 글자를 길게 눌러 모두 선택 → 복사'; }
+};
+dbgShow();
+chrome.storage.onChanged.addListener(dbgShow);
+chrome.storage.onChanged.addListener(show);
+show();

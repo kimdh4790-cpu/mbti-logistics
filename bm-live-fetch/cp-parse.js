@@ -1,12 +1,13 @@
 // 쿠팡이츠 파트너(partner.coupangeats.com) '실시간 현황'(peak-dashboard)·'라이더 현황' 화면 → DONWAY 이츠 실시간 값
-// 2026-12-08 사용자 캡처 6장 기준으로 만든 파서. 실제 화면 글자 구조는 첫 수집(last-cp-*.txt)으로 다시 확인할 것
+// 2026-12-08 사용자 캡처 6장 기준으로 만든 파서. 2026-12-15 폰 화면: '배정 물량 110'(건 없음)·'총 거절 3.6'(수 없음). 이 파일은 cp-ext/cp-parse.js 로 그대로 복사해 씀(make-cp-ext.js). 실제 화면 글자 구조는 첫 수집(last-cp-*.txt)으로 다시 확인할 것
 'use strict';
 
 // 피크타임 5칸 (쿠팡이츠 화면 이름 그대로). 요일별 표에서는 모닝/런치/포스트런치/디너/포스트디너로 부름
 const PEAKS = ['아침', '점심 피크', '점심 논피크', '저녁 피크', '저녁 논피크'];
 const PEAK_ST = ['진행중', '예정', '종료', '달성', '미달', '완료', '소진 중', '소진중'];
 
-const sp = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+// 폭 없는 공백(쿠팡 화면에 섞일 수 있음)은 지우고, 특수 공백은 보통 빈칸으로
+const sp = s => String(s == null ? '' : s).replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/\s+/g, ' ').trim();
 function num(s) {
   if (s == null) return null;
   const m = String(s).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
@@ -37,20 +38,38 @@ function parseDash(text) {
   const T = v.today;
   T.pct = grab(today, /실적\s*([\d.,]+)\s*%/);
   const st = today.match(/(하루 목표\s*[가-힣]+|목표\s*달성)/); if (st) T.st = st[1].slice(0, 20);
-  T.asg = grab(today, /배정\s*물량\s*([\d.,]+)\s*건/);
-  T.proc = grab(today, /처리\s*물량\s*([\d.,]+)\s*건/);
-  T.left = grab(today, /잔여\s*물량\s*([\d.,]+)\s*건/);
-  T.rejN = grab(today, /총\s*거절\s*수\s*([\d.,]+)/);
+  T.asg = grab(today, /배정\s*물량\s*([\d.,]+)/);
+  T.proc = grab(today, /처리\s*물량\s*([\d.,]+)/);
+  T.left = grab(today, /잔여\s*물량\s*([\d.,]+)/);
+  T.rejN = grab(today, /총\s*거절(?:\s*수)?\s*([\d.,]+)/);
   T.rejP = grab(today, /거절률\s*([\d.,]+)\s*%/);
   T.canB = grab(today, /수락\s*전\s*취소\s*([\d.,]+)/);
   T.canA = grab(today, /수락\s*후\s*취소\s*([\d.,]+)/);
+  // 라벨 줄이 먼저 다 나오고 숫자 줄이 뒤에 모여 나오는 화면(표 모양)도 읽음: '배정 물량 처리 물량 잔여 물량 110 34.4 75.6'
+  const seq = (labels, keys) => {
+    const re = new RegExp(labels.map(l => l.replace(/ /g, '\\s*')).join('\\s*') + '\\s*' + labels.map(() => '(-|[\\d.,]+)\\s*%?\\s*(?:건)?').join('\\s*'));
+    const m = today.match(re);
+    if (m) keys.forEach((k, i) => { T[k] = num(m[i + 1]); });
+  };
+  seq(['배정 물량', '처리 물량', '잔여 물량'], ['asg', 'proc', 'left']);
+  seq(['총 거절', '거절률', '수락전 취소', '수락후 취소'], ['rejN', 'rejP', 'canB', 'canA']);
 
   // 피크타임별: 이름 줄(정확히 같은 줄)로 칸을 나눔
   if (iP >= 0) {
     const ends = [iH, iW, lineIdx(lines, l => /오늘 누적 현황/.test(l), iP)].filter(x => x > iP);
     const end = ends.length ? Math.min(...ends) : Math.min(lines.length, iP + 80);
-    const pos = PEAKS.map(n => lineIdx(lines, l => l === n || l.indexOf(n + ' ') === 0 && !/논피크/.test(l.slice(n.length)), iP));
-    PEAKS.forEach((n, k) => {
+    // 시간대 이름은 고정하지 않음(사용자 2026-12-15 "5개 시간대", 화면에 '밤논피크' 등도 있음): 다음 줄이 'n%' 인 짧은 한글 줄 = 시간대 이름
+    const found = [];
+    for (let i = iP + 1; i < end - 1; i++) {
+      const l = lines[i];
+      if (/^[가-힣]{1,6}(\s?[가-힣]{1,4})?$/.test(l) && !/^(잔여|목표|완료|진행중|예정|종료|달성|미달|정산서 받기)/.test(l) && /^[\d.,]+\s*%/.test(lines[i + 1] || '')) found.push(l);
+    }
+    // 기본 5칸 순서는 그대로 두고, 화면에만 있는 시간대(예: 밤 논피크)는 뒤에 붙임
+    const extra = [...new Set(found)].filter(n => PEAKS.indexOf(n) < 0).slice(0, 4);
+    const names = PEAKS.concat(extra);
+    extra.forEach(n => v.peaks.push({ n, pct: null, left: null, tg: null, done: null, st: '' }));
+    const pos = names.map(n => lineIdx(lines, l => l === n || l.indexOf(n + ' ') === 0 && !/논피크/.test(l.slice(n.length)), iP));
+    names.forEach((n, k) => {
       const a = pos[k]; if (a < 0 || a >= end) return;
       const nx = pos.filter(p => p > a && p < end).sort((x, y) => x - y)[0];
       const blk = lines.slice(a, nx != null ? nx : end).join(' ').slice(n.length);
@@ -59,6 +78,9 @@ function parseDash(text) {
       o.left = grab(blk, /잔여\s*([\d.,]+)/);
       const tc = blk.match(/목표\s*\/\s*완료\s*([\d.,-]+)\s*\/\s*([\d.,-]+)/);
       if (tc) { o.tg = num(tc[1]); o.done = num(tc[2]); }
+      // 라벨 둘이 먼저, 숫자 둘이 뒤에: '잔여 목표/완료 14.4 17/2.6'
+      const t2 = blk.match(/잔여\s*목표\s*\/\s*완료\s*([\d.,-]+)\s*([\d.,-]+)\s*\/\s*([\d.,-]+)/);
+      if (t2) { o.left = num(t2[1]); o.tg = num(t2[2]); o.done = num(t2[3]); }
       const sb = blk.replace(/목표\s*\/\s*완료/g, '');
       o.st = PEAK_ST.find(t => sb.indexOf(t) >= 0) || '';
     });
@@ -124,7 +146,8 @@ function parseRiderTable(tbl) {
     const cell = sp(r[iN]).replace(/[>›]\s*$/, '').trim();
     const ph = (cell.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/) || [''])[0];
     const n = sp(ph ? cell.replace(ph, '') : cell).replace(/[>›]/g, '').trim();
-    if (!n || n.length > 30 || /이름/.test(n)) continue;
+    // 거점 화면의 '우선순위 n · 비어있음' 칸은 라이더가 아님 (2026-12-15 폰 화면)
+    if (!n || n.length > 30 || /이름/.test(n) || /^(비어\s*있음|-)$/.test(n)) continue;
     const o = { h: iH >= 0 ? sp(r[iH]).slice(0, 30) : '', n, rej: iRej >= 0 ? num(r[iRej]) : null, can: iCan >= 0 ? num(r[iCan]) : null,
       done: iDone >= 0 ? num(r[iDone]) : null, order: iOrd >= 0 ? num(r[iOrd]) : null,
       lp: iL >= 0 ? num(r[iL]) : null, dp: iD >= 0 ? num(r[iD]) : null, np: iNp >= 0 ? num(r[iNp]) : null };
@@ -142,4 +165,45 @@ function inWindow(ms) {
   return h >= 9 || (h === 0 && m < 15);
 }
 
-module.exports = { PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, inWindow };
+// 화면의 표(<table> 또는 role=table/grid) 전부 → [{cols, rows}]. 묶음 머리글(colspan)은 '묶음 칸' 으로 합침. 브라우저 안에서 실행
+function readTablesInPage() {
+  const clean = x => String(x || '').replace(/\s+/g, ' ').replace(/[↑↓⇅↕▲▼]/g, '').trim();
+  const out = [];
+  for (const tb of document.querySelectorAll('table')) {
+    const grid = [];
+    [...tb.querySelectorAll('thead tr')].forEach((tr, ri) => {
+      grid[ri] = grid[ri] || [];
+      let ci = 0;
+      [...tr.children].forEach(td => {
+        while (grid[ri][ci] !== undefined) ci++;
+        const cs = +td.colSpan || 1, rs = +td.rowSpan || 1, t = clean(td.innerText);
+        for (let a = 0; a < rs; a++) { grid[ri + a] = grid[ri + a] || []; for (let b = 0; b < cs; b++) grid[ri + a][ci + b] = t; }
+        ci += cs;
+      });
+    });
+    const n = Math.max(0, ...grid.map(r => r.length));
+    const cols = [];
+    for (let c = 0; c < n; c++) { const p = []; grid.forEach(r => { const t = r[c] || ''; if (t && p[p.length - 1] !== t) p.push(t); }); cols.push(p.join(' ')); }
+    const rows = [...tb.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => clean(td.innerText)));
+    // 머리글과 몸통이 따로 된 표(가로 스크롤 표)는 thead 만 있는 표 + tbody 만 있는 표로 나뉨 → 뒤에서 이어 붙임
+    out.push({ cols, rows });
+  }
+  for (const tb of document.querySelectorAll('[role=table],[role=grid]')) {
+    if (tb.tagName === 'TABLE') continue;
+    const rs = [...tb.querySelectorAll('[role=row]')];
+    const hd = rs.filter(r => r.querySelector('[role=columnheader]'));
+    const cols = hd.length ? [...hd[hd.length - 1].querySelectorAll('[role=columnheader]')].map(x => clean(x.innerText)) : [];
+    const rows = rs.filter(r => !r.querySelector('[role=columnheader]')).map(r => [...r.querySelectorAll('[role=cell],[role=gridcell]')].map(x => clean(x.innerText)));
+    out.push({ cols, rows });
+  }
+  // thead 만 있는 표 다음에 tbody 만 있는 표가 오면 합침
+  for (let i = 0; i < out.length - 1; i++) {
+    if (out[i].cols.length && !out[i].rows.length && !out[i + 1].cols.length && out[i + 1].rows.length) { out[i].rows = out[i + 1].rows; out.splice(i + 1, 1); }
+  }
+  return out;
+}
+const findTable = (tables, re) => tables.find(t => re.test(t.cols.join(' | ')));
+
+const _cpApi = { PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, inWindow, readTablesInPage, findTable };
+// 노드(cp-fetch.js·시험)와 크롬 확장 프로그램(cp-ext, 화면 안에서 실행) 둘 다에서 씀
+if (typeof module !== 'undefined' && module.exports) module.exports = _cpApi; else globalThis.CpParse = _cpApi;

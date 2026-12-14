@@ -1,0 +1,154 @@
+// DONWAY 쿠팡이츠 실시간 연결 — 확장 프로그램 뒤쪽 (2026-12-14, 사용자 "자동으로 되는 방식")
+// 1시간마다 24시간 내내(사용자 2026-12-15 "24시간 1시간별로") 사용자가 로그인해 둔 쿠팡이츠 '실시간 현황' 탭을 새로고침 → content.js 가 읽은 값을 DONWAY 로 보냄
+// 쿠팡이츠 화면은 평범한 브라우저 탭 그대로 씀. 로그인이 풀리면 DONWAY 에 알리고 아이콘에 '!' 표시(다시 로그인은 사람이 함)
+'use strict';
+const DASH = 'https://partner.coupangeats.com/page/peak-dashboard';
+const API = 'https://donway.ai.kr/api/cp-live-push';
+const EVERY = 60;
+
+const st = {
+  get: k => chrome.storage.local.get(k),
+  set: o => chrome.storage.local.set(o),
+};
+const kstHour = () => new Date(Date.now() + 9 * 3600e3);
+function inWindow() { // 지금은 안 씀(24시간)
+  const k = kstHour(), h = k.getUTCHours(), m = k.getUTCMinutes(); return h >= 9 || (h === 0 && m < 15); }
+const quiet = p => { if (p && p.catch) p.catch(() => {}); };
+const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
+
+function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); }
+chrome.runtime.onInstalled.addListener(setup);
+chrome.runtime.onStartup.addListener(setup);
+
+// 탭 찾기 → 있으면 새로고침, 없으면 뒤쪽에 새로 염(창이 하나도 없으면 작은 창)
+// show=true: 그 탭을 앞으로 (폰 파이어폭스는 뒤쪽 탭을 그리지 않아 숫자를 못 읽을 수 있음)
+async function openOrReload(url, match, show) {
+  const tabs = await chrome.tabs.query({ url: match });
+  if (tabs.length) {
+    await chrome.tabs.reload(tabs[0].id);
+    if (show) { try { await chrome.tabs.update(tabs[0].id, { active: true }); } catch (e) {} }
+    return 'found';
+  }
+  try { await chrome.tabs.create({ url, active: !!show, pinned: true }); }
+  catch (e) {
+    try { await chrome.tabs.create({ url, active: !!show }); }
+    catch (e2) { if (chrome.windows) await chrome.windows.create({ url, focused: false, state: 'minimized' }); }
+  }
+  return 'new';
+}
+
+// 쿠팡이츠 파트너 탭 찾기: 실시간 현황 주소가 바뀌어도(peak-dashboard → rider-performance, 2026-12-15 폰) 새 탭을 계속 열지 않게
+// 파트너 사이트 탭이 있으면 그 탭을 씀(현황 화면이면 새로고침, 다른 화면이면 실시간 현황으로 이동). 없을 때만 새로 엶
+async function openDash(show) {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
+  const pick = tabs.find(t => /peak-dashboard/.test(t.url || '')) || tabs.find(t => /rider-performance/.test(t.url || '')) || tabs[0];
+  if (pick) {
+    // 실시간 현황(peak-dashboard)이면 새로고침, 다른 화면(라이더 목록 rider-performance 등)이면 실시간 현황 주소로 이동
+    if (/peak-dashboard/.test(pick.url || '')) await chrome.tabs.reload(pick.id);
+    else await chrome.tabs.update(pick.id, { url: DASH });
+    if (show) { try { await chrome.tabs.update(pick.id, { active: true }); } catch (e) {} }
+    return 'found';
+  }
+  return openOrReload(DASH, DASH + '*', show);
+}
+
+async function collect(force) {
+  const { key, riderUrl } = await st.get(['key', 'riderUrl']);
+  if (!key) { badge('키', '#c9a84c'); return; }
+  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
+  // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
+  const how = await openDash(force);
+  await st.set({ tryHow: how, injected: 0 });
+  // 3분 안에 화면 쪽 진행이 멈추면 원인을 남기고 한 번 더 넣어 봄
+  chrome.alarms.create('check', { delayInMinutes: 3 });
+}
+
+const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
+// 새로고침 뒤 화면 쪽(content.js) 답이 없을 때: 탭 상태·사이트 접근 허용 여부를 남기고, 읽는 코드를 직접 넣어 봄
+async function check(second) {
+  const s = await st.get(['tryAt', 'lastAt', 'diag', 'helloAt', 'dash', 'step', 'stepAt', 'snip']);
+  if (!s.tryAt) return;
+  if ((s.lastAt && s.lastAt >= s.tryAt) || (s.diag && s.diag.at >= s.tryAt)) return;
+  // 아직 움직이는 중이면(1분 안에 진행 소식) 1분 더 기다림
+  if (s.stepAt && s.stepAt >= s.tryAt && Date.now() - s.stepAt < 60e3) { chrome.alarms.create(second ? 'check2' : 'check', { delayInMinutes: 1 }); return; }
+  // 전체 숫자는 이미 받았으면 그것만이라도 보냄
+  if (s.dash) { await flush(); return; }
+  let perm = null, cp = null;
+  try { perm = await chrome.permissions.contains({ origins: ORIGINS }); cp = await chrome.permissions.contains({ origins: [ORIGINS[0]] }); } catch (e) {}
+  let tab = null;
+  try { const tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); tab = tabs.find(x => /peak-dashboard/.test(x.url || '')) || tabs[0] || null; } catch (e) {}
+  let inj = '';
+  if (!second && tab && chrome.scripting) {
+    try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['cp-parse.js', 'content.js'] }); inj = 'ok'; }
+    catch (e) { inj = String(e.message || e).slice(0, 80); }
+  }
+  const diag = { at: Date.now(), kind: 'noreply', perm, cp, hello: !!(s.helloAt && s.helloAt >= s.tryAt), tab: !!tab,
+    status: tab ? tab.status : '', active: tab ? !!tab.active : false, discarded: tab ? !!tab.discarded : false,
+    path: tab && tab.url ? String(tab.url).replace(/^https:\/\/[^/]+/, '').split('?')[0].slice(0, 60) : '', inj, second: !!second,
+    step: s.stepAt && s.stepAt >= s.tryAt ? s.step : '', snip: s.stepAt && s.stepAt >= s.tryAt ? s.snip : '' };
+  await st.set({ diag, injected: inj === 'ok' ? Date.now() : 0 });
+  badge('?', '#c9a84c');
+  if (!second && inj === 'ok') chrome.alarms.create('check2', { delayInMinutes: 3 });
+}
+
+async function post(body) {
+  const { key } = await st.get('key');
+  if (!key) return { status: 0, text: '연결 키 없음' };
+  try {
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bm-Key': key }, body: JSON.stringify(body) });
+    return { status: r.status, text: (await r.text()).slice(0, 200) };
+  } catch (e) { return { status: 0, text: String(e.message || e).slice(0, 200) }; }
+}
+
+// 실시간 현황 + 라이더 현황을 모아 한 번에 보냄 (라이더 탭이 조금 늦게 올 수 있어 30초 기다림)
+async function flush() {
+  const s = await st.get(['dash', 'riders', 'lastAt']);
+  if (!s.dash) return;
+  const body = { vals: s.dash.vals };
+  if (s.dash.sites && Object.keys(s.dash.sites).length) body.sites = s.dash.sites;
+  if (s.riders && Date.now() - s.riders.at < 10 * 60e3) body.riders = s.riders.list;
+  const r = await post(body);
+  const ok = r.status >= 200 && r.status < 300;
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text, lastPct: s.dash.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null });
+  badge(ok ? '' : '오류', '#d64545');
+}
+
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name === 'cp') collect(false);
+  if (a.name === 'flush') flush();
+  if (a.name === 'check') check(false);
+  if (a.name === 'check2') check(true);
+});
+
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  (async () => {
+    if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
+    if (!m || !m.kind) return;
+    if (m.kind === 'hello') { await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) }); return; }
+    if (m.kind === 'step') { const { stepT } = await st.get('stepT'); if (stepT && m.t && m.t < stepT) return; await st.set({ stepT: m.t || Date.now() }); await st.set({ step: String(m.step || '').slice(0, 90), stepAt: Date.now(), snip: String(m.snip || '').slice(0, 90) }); return; }
+    if (m.kind === 'dash') {
+      const up = { dash: { at: Date.now(), vals: m.vals, sites: m.sites || null } };
+      if (!m.partial) Object.assign(up, { step: '다 읽음', stepAt: Date.now(), stepT: Date.now() });
+      if (m.riderUrl) up.riderUrl = m.riderUrl;
+      // 같은 화면 안 '라이더 현황' 버튼으로 읽었으면 그대로 씀 (따로 탭 안 엶)
+      if (Array.isArray(m.riders) && m.riders.length) { up.riders = { at: Date.now(), list: m.riders }; up.riderUrl = ''; }
+      await st.set(up);
+      const { lastAt, want } = await st.get(['lastAt', 'want']);
+      // 사람이 화면을 자주 열어도 5분에 한 번만 보냄. 30분 차례(want)면: 다 읽었으면(done) 바로, 전체만 먼저 온 것이면 3분 뒤(그 사이 다 읽으면 그때)
+      if (want || !lastAt || Date.now() - lastAt > 5 * 60e3) chrome.alarms.create('flush', { delayInMinutes: m.partial ? 3 : 0.1 });
+    } else if (m.kind === 'riders') {
+      await st.set({ riders: { at: Date.now(), list: m.riders || [] } });
+    } else if (m.kind === 'seen' || m.kind === 'bad') {
+      // 화면을 다 못 읽음: 무엇이 보였는지만 남김(글자 내용은 안 남김) → 팝업에 표시
+      await st.set({ diag: Object.assign({ at: Date.now(), kind: m.kind }, m.diag || {}) });
+      badge('?', '#c9a84c');
+    } else if (m.kind === 'login') {
+      const { loginSentAt } = await st.get('loginSentAt');
+      badge('!', '#d64545');
+      await st.set({ needLogin: true });
+      if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
+    }
+  })();
+  return !!(m && m.cmd === 'now');
+});
