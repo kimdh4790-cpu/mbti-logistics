@@ -42,9 +42,10 @@ async function openOrReload(url, match, show) {
 async function openDash(show) {
   let tabs = [];
   try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
-  const pick = tabs.find(t => /rider-performance|peak-dashboard/.test(t.url || '')) || tabs[0];
+  const pick = tabs.find(t => /peak-dashboard/.test(t.url || '')) || tabs.find(t => /rider-performance/.test(t.url || '')) || tabs[0];
   if (pick) {
-    if (/rider-performance|peak-dashboard/.test(pick.url || '')) await chrome.tabs.reload(pick.id);
+    // 실시간 현황(peak-dashboard)이면 새로고침, 다른 화면(라이더 목록 rider-performance 등)이면 실시간 현황 주소로 이동
+    if (/peak-dashboard/.test(pick.url || '')) await chrome.tabs.reload(pick.id);
     else await chrome.tabs.update(pick.id, { url: DASH });
     if (show) { try { await chrome.tabs.update(pick.id, { active: true }); } catch (e) {} }
     return 'found';
@@ -125,12 +126,13 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
     if (m.kind === 'hello') { await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) }); return; }
-    if (m.kind === 'step') { await st.set({ step: String(m.step || '').slice(0, 40), stepAt: Date.now(), snip: String(m.snip || '').slice(0, 90) }); return; }
+    if (m.kind === 'step') { const { stepT } = await st.get('stepT'); if (stepT && m.t && m.t < stepT) return; await st.set({ stepT: m.t || Date.now() }); await st.set({ step: String(m.step || '').slice(0, 90), stepAt: Date.now(), snip: String(m.snip || '').slice(0, 90) }); return; }
     if (m.kind === 'dash') {
       const up = { dash: { at: Date.now(), vals: m.vals, sites: m.sites || null } };
+      if (!m.partial) Object.assign(up, { step: '다 읽음', stepAt: Date.now(), stepT: Date.now() });
       if (m.riderUrl) up.riderUrl = m.riderUrl;
       // 같은 화면 안 '라이더 현황' 버튼으로 읽었으면 그대로 씀 (따로 탭 안 엶)
-      if (Array.isArray(m.riders)) { up.riders = { at: Date.now(), list: m.riders }; up.riderUrl = ''; }
+      if (Array.isArray(m.riders) && m.riders.length) { up.riders = { at: Date.now(), list: m.riders }; up.riderUrl = ''; }
       await st.set(up);
       const { lastAt, want } = await st.get(['lastAt', 'want']);
       // 사람이 화면을 자주 열어도 5분에 한 번만 보냄. 30분 차례(want)면: 다 읽었으면(done) 바로, 전체만 먼저 온 것이면 3분 뒤(그 사이 다 읽으면 그때)

@@ -17,7 +17,7 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // 멈췄을 때 원인이 보이게: 단계 이름 + 그때 화면 글자 앞부분(숫자 7자리 이상은 가림 = 연락처 안 남김)
   const snip = () => body().replace(/\s+/g, ' ').replace(/\d[\d-]{6,}/g, '#').slice(0, 90);
-  const step = x => { window.__dwCpExt = Date.now(); send({ kind: 'step', step: x, snip: snip() }); };
+  const step = x => { window.__dwCpExt = Date.now(); send({ kind: 'step', step: x, snip: snip(), t: Date.now() }); };
   const send = m => { try { const p = chrome.runtime.sendMessage(m); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
   // 뒤쪽에 인사(팝업 '화면 연결 O' 용, 답은 안 기다림)
   send({ kind: 'hello', path: location.pathname.slice(0, 60) });
@@ -105,75 +105,98 @@
     return vals;
   }
 
+  // 결과를 본체에 보내고 + 저장소에도 직접 적어 둠(본체가 메시지를 못 받아도 3분 확인 때 보냄)
+  async function save(vals, sites, riders, done) {
+    const up = { dash: { at: Date.now(), vals, sites: sites || null } };
+    if (riders) up.riders = { at: Date.now(), list: riders };
+    try { await chrome.storage.local.set(up); } catch (e) {}
+    send({ kind: 'dash', vals, sites, riders, partial: !done });
+  }
+  // 거점별 숫자를 더해 전체를 만듦 ('전체' 탭에는 오늘의 실적·피크 숫자가 없고 협력사 표만 있음, 2026-12-15 폰)
+  function sumSites(sites) {
+    const v = P.parseDash('');
+    const L = Object.values(sites);
+    if (!L.length) return null;
+    const add = (a, b) => (b == null ? a : (a == null ? 0 : a) + b);
+    const r1 = x => Math.round(x * 10) / 10;
+    for (const k of ['asg', 'proc', 'left', 'rejN', 'canB', 'canA']) for (const x of L) v.today[k] = add(v.today[k], x.today[k]);
+    for (const k of ['asg', 'proc', 'left', 'rejN', 'canB', 'canA']) if (v.today[k] != null) v.today[k] = r1(v.today[k]);
+    if (v.today.asg) v.today.pct = r1(v.today.proc / v.today.asg * 100);
+    for (const x of L) for (const p of x.peaks) {
+      let o = v.peaks.find(q => q.n === p.n);
+      if (!o) { o = { n: p.n, pct: null, left: null, tg: null, done: null, st: '' }; v.peaks.push(o); }
+      o.tg = add(o.tg, p.tg); o.done = add(o.done, p.done); o.left = add(o.left, p.left);
+    }
+    for (const o of v.peaks) { ['tg', 'done', 'left'].forEach(k => { if (o[k] != null) o[k] = r1(o[k]); }); if (o.tg) o.pct = r1(o.done / o.tg * 100); }
+    v.agg = true;
+    return v;
+  }
+  const errs = [];
+  const tryStep = async (name, fn) => { try { return await fn(); } catch (e) { errs.push(name + ': ' + String(e && e.message || e).slice(0, 60)); step(name + ' 오류'); return null; } };
+
   async function run() {
     step('화면 기다리는 중');
-    // 다 그려졌다는 조건을 느슨하게: 피크타임 표 또는 '오늘의 실적' 숫자 또는 라이더 표
+    // 다 그려졌다는 조건을 느슨하게: 거점 화면(오늘의 실적·피크) 또는 전체 화면(협력사 표) 또는 라이더 표
     const looseDash = t => isDash(t) || (/오늘의 실적/.test(t) && /배정\s*물량/.test(t));
-    const ready = await waitFor(() => { const t = body(); return looseDash(t) || isRiders(t); }, 40000);
+    const hubBoard = t => /오늘 누적 현황/.test(t) || (/협력사/.test(t) && /현재 시간대 현황/.test(t));
+    const any = t => looseDash(t) || hubBoard(t) || isRiders(t);
+    const ready = await waitFor(() => any(body()), 40000);
     step(ready ? '화면 보임' : '40초 지나 보이는 대로 읽음');
     const t0 = body();
-    if (!ready) {
-      if (isLogin(t0)) return send({ kind: 'login', url: location.origin + location.pathname });
-      // 조건은 안 맞아도 숫자를 읽을 수 있으면 보냄
-      const v0 = P.parseDash(t0);
-      if (P.looksValid(v0)) { v0.hubs = []; return send({ kind: 'dash', vals: v0 }); }
-      return send({ kind: 'seen', diag: Object.assign(diag(t0), { snip: snip() }) });
-    }
+    if (!ready && isLogin(t0)) return send({ kind: 'login', url: location.origin + location.pathname });
     await sleep(2500);
-    const t = body();
-    const full = looseDash(t) ? await decideFull() : false;
-    step(full ? '차례 읽기 시작' : '보이는 것만 읽기');
-    if (looseDash(t) && !full) {
-      // 사람이 직접 연 화면: 누르지 않고 보이는 것만. 거점 탭이 있는 화면이면 지금 보이는 게 전체인지 거점인지 몰라 보내지 않음(30분 차례에 보냄)
-      if (hubNames().length) return;
-      const vals = await readDash();
-      if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(t), { snip: snip() }) });
-      send({ kind: 'dash', vals });
-    } else if (looseDash(t)) {
-      try { window.scrollTo(0, 0); } catch (e) {}
-      // 1) 전체 탭 (보던 탭이 거점이면 전체로)
-      const allTab = btn('전체', true);
-      const names = hubNames();
-      step('전체 읽는 중');
-      if (allTab && names.length) await press(allTab);
-      const vals = await readDash();
-      if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip() }) });
-      if (!vals.hubs.length && names.length) vals.hubs = names.map(n => ({ n }));
-      // 전체 숫자 먼저 보내 둠 (뒤 단계에서 폰이 멈춰도 이것은 감)
-      send({ kind: 'dash', vals, partial: true });
-      // 2) 거점 탭마다 (배민처럼 거점별)
-      const sites = {};
-      for (const nm of names) {
-        const b = btn(nm, true);
-        if (!b) continue;
-        step('거점 ' + nm);
-        await press(b);
-        const sv = await readDash();
-        if (sv) { delete sv.hubs; sites[nm] = sv; }
-      }
-      const same = Object.values(sites).map(v => JSON.stringify([v.today, v.peaks]));
-      if (same.length > 1 && new Set(same).size === 1 && same[0] === JSON.stringify([vals.today, vals.peaks])) for (const k in sites) delete sites[k];
-      // 3) 전체 탭 → 라이더 현황 버튼 (같은 화면 안 버튼)
-      let riders = null;
-      if (names.length) { const a = btn('전체', true); if (a) await press(a); }
+    const names = hubNames();
+    const full = await decideFull();
+    if (!full) {
+      // 사람이 직접 연 화면: 누르지 않음. 거점 탭이 있으면 보내지 않음(1시간 차례에 보냄)
+      if (names.length) { step('사람이 보는 화면이라 안 누름'); return; }
+      const v = P.parseDash(body());
+      if (!P.looksValid(v)) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip() }) });
+      v.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
+      return save(v, null, null, true);
+    }
+    try { window.scrollTo(0, 0); } catch (e) {}
+    // 1) 전체 탭: 협력사 표(거점 목록·거절율 등)
+    step('전체 읽는 중');
+    const allTab = btn('전체', true);
+    if (allTab && names.length) await tryStep('전체 탭', () => press(allTab));
+    const hubs = (await tryStep('협력사 표', () => P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/)))) || [];
+    const allV = P.parseDash(body());
+    // 2) 거점 탭마다: 오늘의 실적·시간대별 + 라이더 현황
+    const sites = {}, riders = [], seen = new Set();
+    for (const nm of names) {
+      step('거점 ' + nm);
+      const b = btn(nm, true);
+      if (!b) { errs.push(nm + ' 탭 못 찾음'); continue; }
+      await tryStep(nm + ' 탭', () => press(b));
+      await waitFor(() => looseDash(body()), 15000);
+      const sv = P.parseDash(body());
+      if (P.looksValid(sv)) sites[nm] = sv; else errs.push(nm + ' 숫자 없음');
+      const cur = P.looksValid(allV) ? allV : sumSites(sites);
+      if (cur) { cur.hubs = hubs.length ? hubs : names.map(n => ({ n })); await save(cur, sites, riders.length ? riders : null, false); }
       const rb = btn('라이더 현황');
-      if (rb) {
-        step('라이더 현황');
+      if (!rb) { errs.push(nm + ' 라이더 버튼 없음'); continue; }
+      step('라이더 ' + nm);
+      await tryStep(nm + ' 라이더', async () => {
         await press(rb);
         await waitFor(() => isRiders(body()), 10000);
         await pickMaxRows();
-        riders = P.parseRiderTable(P.findTable(P.readTablesInPage(), /이름/));
-        const back = btn('실시간 현황');
-        if (back) await press(back);
-      }
-      const links = [...document.querySelectorAll('a[href]')].map(a => a.href).filter(h => /\/page\//.test(h) && /rider/i.test(h));
-      step('다 읽음');
-      send({ kind: 'dash', vals, sites, riders, riderUrl: riders ? '' : (links[0] || '') });
-    } else if (isRiders(t)) {
-      await pickMaxRows();
-      const riders = P.parseRiderTable(P.findTable(P.readTablesInPage(), /이름/));
-      send({ kind: 'riders', riders });
+        for (const o of P.parseRiderTable(P.findTable(P.readTablesInPage(), /이름/))) {
+          if (!o.h) o.h = nm;
+          const k = o.h + '|' + o.n + '|' + (o.ph || '');
+          if (!seen.has(k)) { seen.add(k); riders.push(o); }
+        }
+      });
+      const back = btn('실시간 현황');
+      if (back) await tryStep('실시간 현황 복귀', () => press(back));
     }
+    // 전체 탭으로 돌려 둠
+    const a2 = btn('전체', true); if (a2 && names.length) await tryStep('전체 복귀', () => press(a2));
+    const vals = P.looksValid(allV) ? allV : sumSites(sites);
+    if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip(), err: errs.join(' / ').slice(0, 120) }) });
+    vals.hubs = hubs.length ? hubs : names.map(n => ({ n }));
+    step('다 읽음' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 60) + ')' : ''));
+    await save(vals, sites, riders, true);
   }
   // 어떤 이유로든 멈추면 마지막 단계와 화면 글자를 남김
   run().catch(e => send({ kind: 'seen', diag: Object.assign(diag(body()), { err: String(e && e.message || e).slice(0, 80), snip: snip() }) }));
