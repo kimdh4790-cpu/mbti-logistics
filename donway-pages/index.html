@@ -4704,7 +4704,9 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             var _shRaw=String(row[rColShift]||'').replace(/\s/g,'');
             var _shK=(_shRaw.indexOf('심야')>=0||_shRaw.indexOf('야간')>=0)?'심야':(_shRaw.indexOf('주간')>=0?'주간':'');
             if(_shK){
-              if(campName&&campName!=='기타'){if(!drvMap[cleanId].rowCSCnt)drvMap[cleanId].rowCSCnt={};var _csK=campName+'|'+_shK;drvMap[cleanId].rowCSCnt[_csK]=(drvMap[cleanId].rowCSCnt[_csK]||0)+dcnt+rcnt;}  // ★ 누리 전용
+              if(campName&&campName!=='기타'){if(!drvMap[cleanId].rowCSCnt)drvMap[cleanId].rowCSCnt={};var _csK=campName+'|'+_shK;drvMap[cleanId].rowCSCnt[_csK]=(drvMap[cleanId].rowCSCnt[_csK]||0)+dcnt+rcnt;
+                if(!drvMap[cleanId].rowCSD)drvMap[cleanId].rowCSD={};if(!drvMap[cleanId].rowCSR)drvMap[cleanId].rowCSR={};
+                drvMap[cleanId].rowCSD[_csK]=(drvMap[cleanId].rowCSD[_csK]||0)+dcnt;drvMap[cleanId].rowCSR[_csK]=(drvMap[cleanId].rowCSR[_csK]||0)+rcnt;}  // ★ 누리 전용 (캠프×시간대 배송·반품 따로, 2026-12-14)
               var _rr=drvMap[cleanId].routes[route];
               if(!_rr.shift)_rr.shift={};
               if(!_rr.shift[_shK])_rr.shift[_shK]={cnt:0,ret:0,ex:0};
@@ -5100,6 +5102,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             campFromRows:!!dm.rowCampCnt,
             campDcnt:dm.rowCampDcnt||null,
             campRcnt:dm.rowCampRcnt||null,  // ★ 누리 전용: 캠프별 반품건수
+            campCSD:dm.rowCSD||null,campCSR:dm.rowCSR||null,  // ★ 누리 전용: 캠프×시간대 배송·반품 건수 (정산 현황 카드)
             campShiftCnt:dm.rowCSCnt||null,  // ★ 누리 전용: 캠프×시간대 건수 (미계약 단가 고를 때)  // ★ 누리 전용: 캠프별 배송건수 (두 캠프 오간 기사는 나눠 셈)
             coupangTotal:coupangRawTotal,  // 쿠팡→대리점 원본금액(VAT제외)
             seasonDetails:seasonDetails,  // 재계약 시즌 기간별 상세
@@ -30721,6 +30724,17 @@ function pageSettle(){
                (mw2>=800000?Math.floor(mw2*0.009/10)*10:0)+Math.floor(mw2*0.0007/10)*10;
       var mbv2=cTotalVat2-taxBase2-ins2;
       var campProfit2=mbv2-Math.round(mbv2*0.1);
+      var _csD=_nuriExMargin&&s.campCSD&&Object.keys(s.campCSD).length?s.campCSD:null;  // ★ 누리 전용(2026-12-14 "주간·심야 분리해서 나눠"): 캠프×시간대 카드
+      if(_csD){
+        var _ck=_nuriCardKey(s,cc),_ini=function(){return {cnt:0,net:0,dcnt:0,rcnt:0,ncnt:0,totalVat:0,profit:0};};
+        var _add=function(m,f){Object.keys(m||{}).forEach(function(k){var kk=String(k).replace('캠프','').replace('|',' ').trim();if(!byCamp[kk])byCamp[kk]=_ini();byCamp[kk][f]+=(m[k]||0);});};
+        _add(_csD,'dcnt');_add(s.campCSR,'rcnt');
+        if(!byCamp[_ck])byCamp[_ck]=_ini();
+        byCamp[_ck].cnt++;byCamp[_ck].net+=r.net||0;byCamp[_ck].ncnt+=(+s.nocontCnt||0);
+        byCamp[_ck].totalVat+=cTotalVat2;byCamp[_ck].profit+=campProfit2;
+        totRcntN+=(+s.rcnt||0);totNcntN+=(+s.nocontCnt||0);
+        return;
+      }
       if(!byCamp[cc])byCamp[cc]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};
       byCamp[cc].cnt++;byCamp[cc].net+=r.net||0;
       _addCampDcnt(byCamp,s,cc,function(){return {cnt:0,net:0,dcnt:0,totalVat:0,profit:0};});
@@ -30755,6 +30769,7 @@ function pageSettle(){
                    (mw3>=800000?Math.floor(mw3*0.009/10)*10:0)+Math.floor(mw3*0.0007/10)*10;
           var mbv3=ctv3-tb3-ins3;
           var cp3=mbv3-Math.round(mbv3*0.1);
+          if(_nuriExMargin&&s.campCSD&&Object.keys(s.campCSD).length){var _pk=_nuriCardKey(s,cc);if(!prevCamp[_pk])prevCamp[_pk]={dcnt:0,profit:0};Object.keys(s.campCSD).forEach(function(k){var kk=String(k).replace('캠프','').replace('|',' ').trim();if(!prevCamp[kk])prevCamp[kk]={dcnt:0,profit:0};prevCamp[kk].dcnt+=(s.campCSD[k]||0);});prevCamp[_pk].profit+=cp3;return;}
           if(!prevCamp[cc])prevCamp[cc]={dcnt:0,profit:0};
           _addCampDcnt(prevCamp,s,cc,function(){return {dcnt:0,profit:0};});prevCamp[cc].profit+=cp3;
         });
@@ -30843,10 +30858,11 @@ function pageSettle(){
     var campGrid=document.createElement('div');
     campGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px';
     campKeys.forEach(function(cc){
-      var col=_campColor(cc);var bc=byCamp[cc];
+      var _cc0=String(cc).split(' ')[0];  // ★ 누리: '부산5 심야' → 캠프 '부산5'
+      var col=_campColor(_cc0);var bc=byCamp[cc];
       var card=document.createElement('div');
       card.style.cssText='background:var(--bg);border:1.5px solid '+col+'44;border-radius:12px;padding:14px 16px;cursor:pointer;transition:all .2s;border-top:3px solid '+col;
-      card.onclick=function(){goPage('settlements');setTimeout(function(){filterSettleC(cc);},200);};
+      card.onclick=function(){goPage('settlements');setTimeout(function(){filterSettleC(_cc0);},200);};
       var marginRate=bc.totalVat>0?((bc.profit/bc.totalVat)*100).toFixed(1):0;
       var prevBc=prevCamp[cc]||null;
       var dcntDiff=prevBc?bc.dcnt-prevBc.dcnt:null;
@@ -30959,6 +30975,12 @@ function _addCampDcnt(map,s,cc,init){
   if(cd&&Object.keys(cd).length){
     Object.keys(cd).forEach(function(k){var kk=String(k).replace('캠프','').trim();if(!map[kk])map[kk]=init();map[kk].dcnt+=(cd[k]||0);});
   } else { if(!map[cc])map[cc]=init(); map[cc].dcnt+=(s.dcnt||0); }
+}
+// ★ 누리 전용(2026-12-14): 기사 카드 자리 = 주 캠프 안에서 건수 많은 시간대 ('부산5 심야'), 시간대 기록 없으면 캠프만
+function _nuriCardKey(s,cc){
+  var m=(s&&s.campShiftCnt)||{},best='',bn=-1;
+  Object.keys(m).forEach(function(k){var p=String(k).split('|');if(String(p[0]).replace('캠프','').trim()===cc&&(m[k]||0)>bn){bn=m[k]||0;best=p[1]||'';}});
+  return best?cc+' '+best:cc;
 }
 function _getSettleCamp(x){
   // ★ 누리 전용(2026-12-12): 라우트 번호가 캠프끼리 겹쳐서 라우트로 캠프를 고르면 틀림 → 엑셀 줄 캠프로 저장한 값 사용
