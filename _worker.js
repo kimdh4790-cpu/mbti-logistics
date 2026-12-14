@@ -4291,7 +4291,7 @@ function doRegister(){
         headers: {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Email',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Email, X-Bm-Key',
         }
       });
     }
@@ -7617,7 +7617,8 @@ service cloud.firestore {
     // 연결 키는 배민과 같은 키 하나(사용자 2026-12-08) → delivery_sessions/{did}_bmlive.pushKeyHash 로 확인, 값은 {did}_cplive 에 저장
     // riders: 연락처(ph)는 DONWAY 기사 연결에만 쓰고 저장 안 함
     if (path === '/api/cp-live-push' && method === 'POST') {
-      const _cpH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      // 파이어폭스 확장이 보낼 때 CORS 로 막히지 않게 (2026-12-15, 1.0.6 폰 'NetworkError')
+      const _cpH = {'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
       const _cpErr = (st,m) => new Response(JSON.stringify({ok:false,error:m}),{status:st,headers:_cpH});
       try {
         const _cpKey = String(request.headers.get('X-Bm-Key')||'');
