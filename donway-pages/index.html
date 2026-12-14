@@ -30812,6 +30812,7 @@ function pageSettle(){
     } else {
       _expTotal=(expByMonth[curMonthFilter]||0)+fixedMonthly;
     }
+    if(_nuriExMargin)_expTotal=0;  // ★ 누리: 경비 내용 삭제(사용자 2026-12-14 "경비내용은 삭제")
     // ★ 누리 전용: 청주·제주 건당 마진 (총 건수 = 배송+반품+미계약, 캠프 카드 기준)
     var _unitM={},_unitMTot=0;
     if(_nuriExMargin){
@@ -30845,7 +30846,7 @@ function pageSettle(){
       // 구분선 — 단가 마진
       +'<div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
         +'<div>'
-          +'<div style="font-size:11px;opacity:.6">📈 '+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+' 단가 마진 (경비 전)</div>'
+          +'<div style="font-size:11px;opacity:.6">📈 '+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+' 단가 마진'+(_nuriExMargin?'':' (경비 전)')+'</div>'
           +'<div style="font-size:9px;opacity:.4">쿠팡수입 − 기사세금계산서(명세서 기준)'+(_nuriExMargin?'':' − 고용·산재 − 부가세10%')+(_nuriExCnt?' · '+(_unitMKeys.join('·')||'청주')+' 캠프 '+_nuriExCnt+'명 제외':'')+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
@@ -30866,8 +30867,8 @@ function pageSettle(){
       // 실순수익 박스
       +'<div style="background:rgba(0,0,0,.25);border-radius:10px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">'
         +'<div>'
-          +'<div style="font-size:11px;opacity:.8;font-weight:700">🏢 실순수익 (경비 차감 후)</div>'
-          +'<div style="font-size:9px;opacity:.5">단가마진'+(_nuriExMargin?'':'(고용·산재·부가세 차감 후)')+'(₩'+fmt(_nuriExMargin?totMargin:totInsComp)+')'+(_unitMTot?' + 건당 마진':'')+' − 경비'+(_expTotal>0?' (₩'+fmt(_expTotal)+')':'')+'</div>'
+          +'<div style="font-size:11px;opacity:.8;font-weight:700">🏢 '+(_nuriExMargin?'회사 마진 합계':'실순수익 (경비 차감 후)')+'</div>'
+          +'<div style="font-size:9px;opacity:.5">단가마진'+(_nuriExMargin?'':'(고용·산재·부가세 차감 후)')+'(₩'+fmt(_nuriExMargin?totMargin:totInsComp)+')'+(_unitMTot?' + 건당 마진':'')+(_nuriExMargin?'':' − 경비')+(_expTotal>0?' (₩'+fmt(_expTotal)+')':'')+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
           +'<div style="font-size:22px;font-weight:900;color:'+(totNetProfit>=0?'#4ade80':'#f87171')+'">'+(totNetProfit<0?'−':'')+'₩'+fmt(Math.abs(totNetProfit))+'</div>'
