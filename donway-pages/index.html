@@ -30735,6 +30735,9 @@ function pageSettle(){
         _add(_csD,'dcnt');_add(s.campCSR,'rcnt');
         if(!byCamp[_ck])byCamp[_ck]=_ini();
         byCamp[_ck].cnt++;byCamp[_ck].net+=r.net||0;byCamp[_ck].ncnt+=(+s.nocontCnt||0);byCamp[_ck].tax=(byCamp[_ck].tax||0)+taxBase2;
+        // ★ 누리 전용(2026-12-14 "회사마진 금액도 같이표시"): 위쪽 단가 마진과 같은 식(쿠팡수입 − 세금계산서 − 고용·산재 − 부가세10%)을 기사 카드 몫으로
+        var _mgR=(_isCreated?0:(ct?Math.round(ct*1.1):(r.income||0)))-(_isCreated?0:(r.income||r.totalAmt||0))-((r.empComp||0)+(r.workComp||0)+(r.emp||0)+(r.work||0));
+        byCamp[_ck].mg=(byCamp[_ck].mg||0)+(_mgR-Math.round(_mgR*0.1));
         byCamp[_ck].totalVat+=cTotalVat2;byCamp[_ck].profit+=campProfit2;
         totRcntN+=(+s.rcnt||0);totNcntN+=(+s.nocontCnt||0);
         return;
@@ -30743,7 +30746,9 @@ function pageSettle(){
       byCamp[cc].cnt++;byCamp[cc].net+=r.net||0;
       _addCampDcnt(byCamp,s,cc,function(){return {cnt:0,net:0,dcnt:0,totalVat:0,profit:0};});
       if(_nuriExMargin){
-        byCamp[cc].tax=(byCamp[cc].tax||0)+taxBase2;  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
+        byCamp[cc].tax=(byCamp[cc].tax||0)+taxBase2;
+        var _mgR2=(_isCreated?0:(ct?Math.round(ct*1.1):(r.income||0)))-(_isCreated?0:(r.income||r.totalAmt||0))-((r.empComp||0)+(r.workComp||0)+(r.emp||0)+(r.work||0));
+        byCamp[cc].mg=(byCamp[cc].mg||0)+(_mgR2-Math.round(_mgR2*0.1));  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
         var _rc=s.campRcnt;
         if(_rc&&Object.keys(_rc).length){Object.keys(_rc).forEach(function(k){var kk=String(k).replace('캠프','').trim();if(!byCamp[kk])byCamp[kk]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};byCamp[kk].rcnt=(byCamp[kk].rcnt||0)+(_rc[k]||0);});}
         else byCamp[cc].rcnt=(byCamp[cc].rcnt||0)+(+s.rcnt||0);
@@ -30885,7 +30890,10 @@ function pageSettle(){
       var card=document.createElement('div');
       card.style.cssText='background:var(--bg);border:1.5px solid '+col+'44;border-radius:12px;padding:14px 16px;cursor:pointer;transition:all .2s;border-top:3px solid '+col;
       card.onclick=function(){goPage('settlements');setTimeout(function(){filterSettleC(_cc0);},200);};
-      var marginRate=bc.totalVat>0?((bc.profit/bc.totalVat)*100).toFixed(1):0;
+      // ★ 누리 전용: 카드 회사 마진 (청주·제주는 총 건수 × 건당 금액)
+      var _cu=_nuriExMargin?_nuriUnitMarginOf(cc):0;
+      var _cmg=_nuriExMargin?(_cu?((bc.dcnt||0)+(bc.rcnt||0)+(bc.ncnt||0))*_cu:(bc.mg||0)):null;
+      var marginRate=bc.totalVat>0?(((_cmg!==null?_cmg:bc.profit)/bc.totalVat)*100).toFixed(1):0;
       var prevBc=prevCamp[cc]||null;
       var dcntDiff=prevBc?bc.dcnt-prevBc.dcnt:null;
       var dcntPct=prevBc&&prevBc.dcnt>0?((dcntDiff/prevBc.dcnt)*100).toFixed(0):null;
@@ -30901,7 +30909,8 @@ function pageSettle(){
         '</div>'+
         '<div style="font-size:17px;font-weight:900;color:var(--text);margin-bottom:2px">&#x20A9;'+fmt(bc.net)+'</div>'+
         '<div style="font-size:10px;color:var(--text3)">실지급 합계</div>'+
-        (_nuriExMargin?'<div style="font-size:13px;font-weight:800;color:#b45309;margin-top:6px">&#x20A9;'+fmt(bc.tax||0)+'</div><div style="font-size:10px;color:var(--text3)">세금계산서 합계</div>':'')+  // ★ 누리 전용(2026-12-14)
+        (_nuriExMargin?'<div style="font-size:13px;font-weight:800;color:#b45309;margin-top:6px">&#x20A9;'+fmt(bc.tax||0)+'</div><div style="font-size:10px;color:var(--text3)">세금계산서 합계</div>'
+          +'<div style="font-size:13px;font-weight:800;color:'+(_cmg<0?'#dc2626':'#7c3aed')+';margin-top:6px">'+(_cmg<0?'−':'')+'&#x20A9;'+fmt(Math.abs(_cmg))+'</div><div style="font-size:10px;color:var(--text3)">회사 마진'+(_cu?' ('+fmt((bc.dcnt||0)+(bc.rcnt||0)+(bc.ncnt||0))+'건 × '+_cu+'원)':'')+'</div>':'')+  // ★ 누리 전용(2026-12-14)
         '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border)">'+
         '<div style="font-size:10px;color:var(--text3)">배송 '+fmt(bc.dcnt)+'건'+(_nuriExMargin?' · 반품 '+fmt(bc.rcnt||0)+' · 미계약 '+fmt(bc.ncnt||0)+'<br>합계 '+fmt((bc.dcnt||0)+(bc.rcnt||0)+(bc.ncnt||0))+'건':'')+
         (dcntPct!==null?' <span style="color:'+(parseInt(dcntPct)>=0?'#059669':'#dc2626')+';font-weight:700">'+(parseInt(dcntPct)>=0?'▲':'▼')+Math.abs(dcntPct)+'%</span>':'')+
