@@ -44,7 +44,32 @@ async function collect(force) {
   // 라이더 탭 먼저, 실시간 현황 탭을 마지막에 앞으로 (화면에 보이는 탭이 확실히 그려짐)
   if (riderUrl) await openOrReload(riderUrl, riderUrl.split('?')[0] + '*', false);
   const how = await openOrReload(DASH, 'https://partner.coupangeats.com/page/peak-dashboard*', force);
-  await st.set({ tryHow: how });
+  await st.set({ tryHow: how, injected: 0 });
+  // 1분 30초 안에 화면 쪽에서 아무 답이 없으면 원인을 남기고 한 번 더 넣어 봄
+  chrome.alarms.create('check', { delayInMinutes: 1.5 });
+}
+
+const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
+// 새로고침 뒤 화면 쪽(content.js) 답이 없을 때: 탭 상태·사이트 접근 허용 여부를 남기고, 읽는 코드를 직접 넣어 봄
+async function check(second) {
+  const s = await st.get(['tryAt', 'lastAt', 'diag', 'helloAt', 'dash']);
+  if (!s.tryAt) return;
+  if ((s.lastAt && s.lastAt >= s.tryAt) || s.dash || (s.diag && s.diag.at >= s.tryAt)) return;
+  let perm = null, cp = null;
+  try { perm = await chrome.permissions.contains({ origins: ORIGINS }); cp = await chrome.permissions.contains({ origins: [ORIGINS[0]] }); } catch (e) {}
+  let tab = null;
+  try { const tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); tab = tabs.find(x => /peak-dashboard/.test(x.url || '')) || tabs[0] || null; } catch (e) {}
+  let inj = '';
+  if (!second && tab && chrome.scripting) {
+    try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['cp-parse.js', 'content.js'] }); inj = 'ok'; }
+    catch (e) { inj = String(e.message || e).slice(0, 80); }
+  }
+  const diag = { at: Date.now(), kind: 'noreply', perm, cp, hello: !!(s.helloAt && s.helloAt >= s.tryAt), tab: !!tab,
+    status: tab ? tab.status : '', active: tab ? !!tab.active : false, discarded: tab ? !!tab.discarded : false,
+    path: tab && tab.url ? String(tab.url).replace(/^https:\/\/[^/]+/, '').split('?')[0].slice(0, 60) : '', inj, second: !!second };
+  await st.set({ diag, injected: inj === 'ok' ? Date.now() : 0 });
+  badge('?', '#c9a84c');
+  if (!second && inj === 'ok') chrome.alarms.create('check2', { delayInMinutes: 1.5 });
 }
 
 async function post(body) {
@@ -61,6 +86,7 @@ async function flush() {
   const s = await st.get(['dash', 'riders', 'lastAt']);
   if (!s.dash) return;
   const body = { vals: s.dash.vals };
+  if (s.dash.sites && Object.keys(s.dash.sites).length) body.sites = s.dash.sites;
   if (s.riders && Date.now() - s.riders.at < 10 * 60e3) body.riders = s.riders.list;
   const r = await post(body);
   const ok = r.status >= 200 && r.status < 300;
@@ -71,15 +97,28 @@ async function flush() {
 chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'cp') collect(false);
   if (a.name === 'flush') flush();
+  if (a.name === 'check') check(false);
+  if (a.name === 'check2') check(true);
 });
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
+    if (m.kind === 'hello') {
+      await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) });
+      // 차례마다 한 번만 (탭을 눌러 화면이 새로 열려도 되풀이하지 않게)
+      const { want, fullFor } = await st.get(['want', 'fullFor']);
+      const full = !!(want && Date.now() - want < 5 * 60e3 && fullFor !== want);
+      if (full) await st.set({ fullFor: want });
+      reply({ full });
+      return;
+    }
     if (m.kind === 'dash') {
-      const up = { dash: { at: Date.now(), vals: m.vals } };
+      const up = { dash: { at: Date.now(), vals: m.vals, sites: m.sites || null } };
       if (m.riderUrl) up.riderUrl = m.riderUrl;
+      // 같은 화면 안 '라이더 현황' 버튼으로 읽었으면 그대로 씀 (따로 탭 안 엶)
+      if (Array.isArray(m.riders)) { up.riders = { at: Date.now(), list: m.riders }; up.riderUrl = ''; }
       await st.set(up);
       const { lastAt, want } = await st.get(['lastAt', 'want']);
       // 사람이 화면을 자주 열어도 5분에 한 번만 보냄. 30분 차례(want)면 바로
@@ -97,5 +136,5 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
     }
   })();
-  return m && m.cmd === 'now';
+  return !!(m && (m.cmd === 'now' || m.kind === 'hello'));
 });

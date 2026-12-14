@@ -1,5 +1,5 @@
 // 쿠팡이츠 파트너(partner.coupangeats.com) '실시간 현황'(peak-dashboard)·'라이더 현황' 화면 → DONWAY 이츠 실시간 값
-// 2026-12-08 사용자 캡처 6장 기준으로 만든 파서. 이 파일은 cp-ext/cp-parse.js 로 그대로 복사해 씀(make-cp-ext.js). 실제 화면 글자 구조는 첫 수집(last-cp-*.txt)으로 다시 확인할 것
+// 2026-12-08 사용자 캡처 6장 기준으로 만든 파서. 2026-12-15 폰 화면: '배정 물량 110'(건 없음)·'총 거절 3.6'(수 없음). 이 파일은 cp-ext/cp-parse.js 로 그대로 복사해 씀(make-cp-ext.js). 실제 화면 글자 구조는 첫 수집(last-cp-*.txt)으로 다시 확인할 것
 'use strict';
 
 // 피크타임 5칸 (쿠팡이츠 화면 이름 그대로). 요일별 표에서는 모닝/런치/포스트런치/디너/포스트디너로 부름
@@ -37,10 +37,10 @@ function parseDash(text) {
   const T = v.today;
   T.pct = grab(today, /실적\s*([\d.,]+)\s*%/);
   const st = today.match(/(하루 목표\s*[가-힣]+|목표\s*달성)/); if (st) T.st = st[1].slice(0, 20);
-  T.asg = grab(today, /배정\s*물량\s*([\d.,]+)\s*건/);
-  T.proc = grab(today, /처리\s*물량\s*([\d.,]+)\s*건/);
-  T.left = grab(today, /잔여\s*물량\s*([\d.,]+)\s*건/);
-  T.rejN = grab(today, /총\s*거절\s*수\s*([\d.,]+)/);
+  T.asg = grab(today, /배정\s*물량\s*([\d.,]+)/);
+  T.proc = grab(today, /처리\s*물량\s*([\d.,]+)/);
+  T.left = grab(today, /잔여\s*물량\s*([\d.,]+)/);
+  T.rejN = grab(today, /총\s*거절(?:\s*수)?\s*([\d.,]+)/);
   T.rejP = grab(today, /거절률\s*([\d.,]+)\s*%/);
   T.canB = grab(today, /수락\s*전\s*취소\s*([\d.,]+)/);
   T.canA = grab(today, /수락\s*후\s*취소\s*([\d.,]+)/);
@@ -124,7 +124,8 @@ function parseRiderTable(tbl) {
     const cell = sp(r[iN]).replace(/[>›]\s*$/, '').trim();
     const ph = (cell.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/) || [''])[0];
     const n = sp(ph ? cell.replace(ph, '') : cell).replace(/[>›]/g, '').trim();
-    if (!n || n.length > 30 || /이름/.test(n)) continue;
+    // 거점 화면의 '우선순위 n · 비어있음' 칸은 라이더가 아님 (2026-12-15 폰 화면)
+    if (!n || n.length > 30 || /이름/.test(n) || /^(비어\s*있음|-)$/.test(n)) continue;
     const o = { h: iH >= 0 ? sp(r[iH]).slice(0, 30) : '', n, rej: iRej >= 0 ? num(r[iRej]) : null, can: iCan >= 0 ? num(r[iCan]) : null,
       done: iDone >= 0 ? num(r[iDone]) : null, order: iOrd >= 0 ? num(r[iOrd]) : null,
       lp: iL >= 0 ? num(r[iL]) : null, dp: iD >= 0 ? num(r[iD]) : null, np: iNp >= 0 ? num(r[iNp]) : null };

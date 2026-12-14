@@ -20,7 +20,14 @@ async function show() {
   } else if (s.key) L.push(['아직 보낸 적 없음', '']);
   if (s.tryAt && (!s.lastAt || s.tryAt > s.lastAt)) L.push(['마지막 시도: ' + t(s.tryAt) + (s.tryHow === 'new' ? ' (실시간 현황 탭을 새로 엶)' : s.tryHow === 'found' ? ' (열린 탭 새로고침)' : ''), '']);
   const d = s.diag;
-  if (d && (!s.lastAt || d.at > s.lastAt)) {
+  if (d && d.kind === 'noreply' && (!s.lastAt || d.at > s.lastAt)) {
+    let why = '쿠팡이츠 화면에서 답이 없음';
+    if (d.cp === false) why = '쿠팡이츠 사이트 접근이 허용 안 됨 → 아래 [접근 허용] 버튼을 눌러 주세요';
+    else if (!d.tab) why = '쿠팡이츠 탭이 안 보임 → 실시간 현황 화면을 열어 두세요';
+    else if (d.discarded) why = '폰이 탭을 잠재움 → 실시간 현황 화면을 앞에 띄워 두세요';
+    L.push(['못 읽음: ' + why, 'bad']);
+    L.push(['단서: ' + (d.path || '-') + ' · 접근 ' + (d.perm ? 'O' : d.cp ? '쿠팡만' : 'X') + ' · 화면 연결 ' + (d.hello ? 'O' : 'X') + ' · 탭 ' + (d.status || '-') + (d.active ? ' 앞' : ' 뒤') + ' · 다시 넣기 ' + (d.inj || '-') + (d.second ? ' (2차)' : ''), '']);
+  } else if (d && (!s.lastAt || d.at > s.lastAt)) {
     let why = '화면에서 숫자를 못 찾음';
     if (d.denied) why = '쿠팡이 접속을 막음 (Access Denied)';
     else if (d.login) why = '로그인 화면이 보임';

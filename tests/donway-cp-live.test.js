@@ -54,3 +54,16 @@ test('표 읽기 함수도 파서에서 꺼낼 수 있음', () => {
   assert.strictEqual(typeof p.readTablesInPage, 'function');
   assert.ok(p.findTable([{ cols: ['협력사', '목표'], rows: [] }], /협력사/));
 });
+
+// 2026-12-15 사용자 폰 화면: '배정 물량 110'(건 없음)·'총 거절 3.6'(수 없음), 거점 화면 라이더 표의 '비어있음' 칸
+test('폰 화면 글자 모양도 읽음', () => {
+  const t = ['수영중앙', '실시간 현황', '실시간 오늘의 실적', '31.3%', '하루 목표 미달중', '오늘의 실적', '배정 물량', '110', '처리 물량', '34.4', '잔여 물량', '75.6',
+    '거절/취소', '총 거절', '3.6', '거절률', '9.5%', '수락전 취소', '3.6', '수락후 취소', '0', '피크타임별 현황', '아침', '66.7%', '잔여', '1', '목표/완료', '3/2',
+    '점심 피크', '15.3%', '잔여', '14.4', '목표/완료', '17/2.6'].join('\n');
+  const v = parseDash(t);
+  assert.deepStrictEqual([v.today.pct, v.today.asg, v.today.proc, v.today.left, v.today.rejN, v.today.rejP, v.today.canB, v.today.canA], [31.3, 110, 34.4, 75.6, 3.6, 9.5, 3.6, 0]);
+  assert.deepStrictEqual([v.peaks[0].tg, v.peaks[0].done, v.peaks[1].tg, v.peaks[1].done, v.peaks[1].left], [3, 2, 17, 2.6, 14.4]);
+  const r = parseRiderTable({ cols: ['우선순위', '이름 / 연락처 총 3명', '우선순위 변경', '상태 온라인 0명', '거절/무시 1.6건', '취소 0건', '완료 28건'],
+    rows: [['우선순위 1', '비어있음', '교체', '', '', '', ''], ['-', '김가나 010-1111-2222', '', '오프라인', '1.6건', '0건', '28건']] });
+  assert.deepStrictEqual(r.map(x => [x.n, x.rej, x.done]), [['김가나', 1.6, 28]]);
+});

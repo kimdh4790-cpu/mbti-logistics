@@ -14,7 +14,9 @@
   const isRiders = t => /라이더 현황/.test(t) && /(거절\s*\/\s*무시|순서\s*미준수)/.test(t);
   const isLogin = t => /login|signin|auth/i.test(location.href) || (/(로그인|비밀번호|인증번호)/.test(t) && !/로그아웃/.test(t));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const send = m => { try { chrome.runtime.sendMessage(m); } catch (e) {} };
+  const send = m => { try { const p = chrome.runtime.sendMessage(m); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
+  // 뒤쪽에 인사 → 30분 차례로 연 화면이면 full=true (그때만 탭·버튼을 눌러 거점별·라이더까지 읽음. 사람이 볼 때는 누르지 않음)
+  const hello = (async () => { try { const r = await chrome.runtime.sendMessage({ kind: 'hello', path: location.pathname.slice(0, 60) }); return !!(r && r.full); } catch (e) { return false; } })();
 
   // 화면 글자가 바뀔 때마다 확인 (뒤쪽 탭은 타이머가 느려져서 MutationObserver 로)
   function waitFor(test, ms) {
@@ -47,6 +49,41 @@
     } catch (e) {}
   }
 
+  // 화면 위쪽 버튼(거점 탭 전체/동래중앙(Z)/수영중앙, 실시간 현황·라이더 현황 버튼)을 글자로 찾음. 보이는 것만
+  const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  function btn(text, topOnly) {
+    const c = [...document.querySelectorAll('button,a,li,div,span,p,[role=tab]')]
+      .filter(e => e.textContent.trim() === text && vis(e) && ![...e.children].some(k => k.textContent.trim() === text));
+    const ok = topOnly ? c.filter(e => e.getBoundingClientRect().top + window.scrollY < 260) : c;
+    return ok[0] || null;
+  }
+  // 누르고 화면 글자가 바뀌길 기다림 (최대 8초) + 다 그려질 때까지 잠깐
+  async function press(el) {
+    const before = body();
+    el.click();
+    await waitFor(() => body() !== before, 8000);
+    await sleep(2500);
+  }
+  // 거점 이름 = '전체' 탭과 같은 줄의 다른 탭 글자 (고정하지 않음: 거점이 늘면 자동)
+  function hubNames() {
+    const all = btn('전체', true);
+    if (!all) return [];
+    let row = all.parentElement;
+    for (let i = 0; i < 4 && row; i++, row = row.parentElement) {
+      const ks = [...row.children].map(k => k.textContent.trim()).filter(Boolean);
+      if (ks.length >= 2 && ks.includes('전체')) return ks.filter(t => t !== '전체' && t.length <= 20).slice(0, 10);
+    }
+    return [];
+  }
+
+  async function readDash() {
+    const t = body();
+    const vals = P.parseDash(t);
+    if (!P.looksValid(vals)) return null;
+    vals.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
+    return vals;
+  }
+
   async function run() {
     const ready = await waitFor(() => { const t = body(); return isDash(t) || isRiders(t); }, 45000);
     const t0 = body();
@@ -57,13 +94,45 @@
     }
     await sleep(2500);
     const t = body();
-    if (isDash(t)) {
-      const vals = P.parseDash(t);
-      if (!P.looksValid(vals)) return send({ kind: 'bad', diag: diag(t) });
-      vals.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
-      // 라이더 현황 메뉴 주소(고정하지 않고 화면 메뉴에서 찾음)
+    if (isDash(t) && !(await hello)) {
+      // 사람이 직접 연 화면: 누르지 않고 보이는 것만
+      const vals = await readDash();
+      if (!vals) return send({ kind: 'bad', diag: diag(t) });
+      send({ kind: 'dash', vals });
+    } else if (isDash(t)) {
+      try { window.scrollTo(0, 0); } catch (e) {}
+      // 1) 전체 탭 (보던 탭이 거점이면 전체로)
+      const allTab = btn('전체', true);
+      const names = hubNames();
+      if (allTab && names.length) await press(allTab);
+      const vals = await readDash();
+      if (!vals) return send({ kind: 'bad', diag: diag(body()) });
+      if (!vals.hubs.length && names.length) vals.hubs = names.map(n => ({ n }));
+      // 2) 거점 탭마다 (배민처럼 거점별)
+      const sites = {};
+      for (const nm of names) {
+        const b = btn(nm, true);
+        if (!b) continue;
+        await press(b);
+        const sv = await readDash();
+        if (sv) { delete sv.hubs; sites[nm] = sv; }
+      }
+      const same = Object.values(sites).map(v => JSON.stringify([v.today, v.peaks]));
+      if (same.length > 1 && new Set(same).size === 1 && same[0] === JSON.stringify([vals.today, vals.peaks])) for (const k in sites) delete sites[k];
+      // 3) 전체 탭 → 라이더 현황 버튼 (같은 화면 안 버튼)
+      let riders = null;
+      if (names.length) { const a = btn('전체', true); if (a) await press(a); }
+      const rb = btn('라이더 현황');
+      if (rb) {
+        await press(rb);
+        await waitFor(() => isRiders(body()), 10000);
+        await pickMaxRows();
+        riders = P.parseRiderTable(P.findTable(P.readTablesInPage(), /이름/));
+        const back = btn('실시간 현황');
+        if (back) await press(back);
+      }
       const links = [...document.querySelectorAll('a[href]')].map(a => a.href).filter(h => /\/page\//.test(h) && /rider/i.test(h));
-      send({ kind: 'dash', vals, riderUrl: links[0] || '' });
+      send({ kind: 'dash', vals, sites, riders, riderUrl: riders ? '' : (links[0] || '') });
     } else if (isRiders(t)) {
       await pickMaxRows();
       const riders = P.parseRiderTable(P.findTable(P.readTablesInPage(), /이름/));
