@@ -20099,15 +20099,18 @@ function _clPvHead(pd,sub){return '<div style="display:flex;align-items:center;g
   +'<div class="bs-sub" style="margin:2px 0 0">'+_clPvSrc(pd)+'. 실시간 숫자가 아니에요.'+(sub?' '+sub:'')+'</div>';}
 // 배민 실시간 카드와 같은 어두운 모션 카드 (사용자 2026-12-09 "이런식으로" — 배민 기사 앱 캡처)
 // 엑셀엔 목표·수락률이 없어서: 원형 게이지 = 수락률(대리점이 거절을 입력했을 때만), 없으면 완료 건수. 시간대 막대 = 그날 완료 중 비중
-function _clPvAcc(done,rej){return rej>0?Math.round(done/(done+rej)*1000)/10:null;}
+// 수락률: 거절·취소 자료(쿠팡 라이더 현황 붙여넣기)가 있으면 거절 0건이어도 100% (사용자 2026-12-14 "누구는 완료건, 누구는 수락률 — 수락률로 보여야 프로 적용되는지 알지")
+function _clPvAcc(done,rej,has){rej=+rej||0;return rej>0||(has&&done>0)?Math.round(done/(done+rej)*1000)/10:null;}
+// 그 줄에 거절·취소 자료가 들어왔는지: 붙여넣기로 만든 날, 쿠팡 실적(cpd)이 붙은 줄(붙여넣기에서 옴), 거절·취소가 있는 줄, 주별 합계에서 자료 있던 줄(ra)
+function _clPvHas(x,pd){if(x&&x.ra===false)return false;return !!(pd&&pd.src==='paste'||x&&(x.ra||x.cpd!=null&&x.cpd!==''||+x.rej>0||+x.can>0));}
 function _clPvCard(o){
   var cu=function(x,suf){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>'+(suf?'<i class="cl-u" style="font-style:normal;font-size:13px">'+suf+'</i>':'');};
   // 숫자가 길면(101.2건 등) 글자를 줄여 옆 칸과 안 겹치게 (사용자 2026-12-11 "숫자 안겹치게해")
   var stat=function(l,x,c){var n=String(x).replace(/<[^>]*>/g,'').length,fs=n>=7?13:n>=6?15:n>=5?17:20,us=n>=6?11:13;return '<div style="display:grid;gap:2px;min-width:0;overflow:hidden"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b class="cl-fs'+us+'" style="font-size:'+fs+'px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;'+(c||'')+'">'+x+'</b></div>';};
-  var acc=o.acc,C=2*Math.PI*44,fill=acc==null?100:Math.max(0,Math.min(100,acc)),off=C*(1-fill/100),col=acc==null?'#c9a84c':_accCol(acc,'cpe',true);
+  var acc=o.acc,C=2*Math.PI*44,fill=acc==null?0:Math.max(0,Math.min(100,acc)),off=C*(1-fill/100),col=acc==null?'#c9a84c':_accCol(acc,'cpe',true);
   var ring='<div style="position:relative;width:104px;height:104px;flex:none"><svg viewBox="0 0 100 100" width="104" height="104" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
     +'<circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
-    +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:22px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums">'+(acc==null?cu(o.done,'건'):cu(acc,'%'))+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">'+(acc==null?'완료':'수락률')+'</span></div></div>';
+    +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:22px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums">'+(acc==null?'-':cu(acc,'%'))+'</b><span style="font-size:11px;color:rgba(255,255,255,.6)">'+(acc==null?'수락률 미입력':'수락률')+'</span></div></div>';
   var pk=o.pk||{},ks=_CLPV_ORD.filter(function(l){return pk[l];}).concat(Object.keys(pk).filter(function(l){return _CLPV_ORD.indexOf(l)<0&&pk[l];})),tot=ks.reduce(function(a,k){return a+(+pk[k]||0);},0),mx=Math.max.apply(null,ks.map(function(k){return +pk[k]||0;}).concat([1]));
   var bars=ks.map(function(k,i){var v=+pk[k]||0,top=v===mx,sh=tot?Math.round(v/tot*100):0;
     return '<div style="display:grid;gap:4px"><div style="display:flex;justify-content:space-between;align-items:center;font-size:14px"><span style="font-weight:700">'+esc(k)+'</span><span style="font-variant-numeric:tabular-nums;font-size:13px">완료 <b>'+cu(v)+'</b>건</span></div>'
@@ -20129,7 +20132,7 @@ function _clPvHubsHtml(pd,only,adm){
   var H=(pd.hubs||[]).filter(function(x){return (!only||!only.length||only.indexOf(x.h)>=0)&&(!reg.length||reg.indexOf(K(x.h))>=0);});if(!H.length)return '';
   // 전체 합계 카드 (사용자 2026-12-10 "거점별 또는 전체별은?") — 대리점 화면, 거점 2곳 이상일 때 맨 위
   var tot='';if(adm&&H.length>1){var t={h:'전체',n:0,riders:(pd.riders||[]).length,rej:0,can:0,multi:0,pk:{}};
-    var hc=H.some(function(x){return x.cpd!=null&&x.cpd!=='';});if(hc)t.cpd=0;
+    var hc=H.some(function(x){return x.cpd!=null&&x.cpd!=='';});if(hc)t.cpd=0;t.ra=H.some(function(x){return _clPvHas(x,pd);});
     H.forEach(function(x){t.n+=+x.n||0;if(hc)t.cpd+=+_clPvDone(x.n,x.cpd)||0;t.rej+=+x.rej||0;t.can+=+x.can||0;t.multi+=+x.multi||0;Object.keys(x.pk||{}).forEach(function(k){t.pk[k]=(t.pk[k]||0)+(+x.pk[k]||0);});});
     t.n=Math.round(t.n*10)/10;if(hc)t.cpd=Math.round(t.cpd*10)/10;tot=_clPvHubCard(t,pd,'거점 '+H.length+'곳 합계');}
   return tot+H.map(function(x){return _clPvHubCard(x,pd);}).join('');
@@ -20142,19 +20145,19 @@ var _CLPV_PERF_NOTE='실적 = 쿠팡이 인정하는 건수(묶음배달은 나�
 function _clPvOrdTxt(n,cpd){return '';} // 총 건수는 칸으로 보여 줌 (2026-12-11)
 function _clPvHubCard(x,pd,sub){
   var rej=+x.rej||0,can=+x.can||0,dn=_clPvDone(x.n,x.cpd); // 큰 숫자 = 쿠팡 실적 건수 (사용자 2026-12-11 "쿠팡에서 인정하는 건수로", 12/10 '엑셀 주문 수' 결정 대체)
-  return _clPvCard({title:esc(x.h),tag:pd.wkEnd?'주 합계':undefined,sub:_clPvDL(pd)+' '+(sub||(pd.wkEnd?'주 합계':'하루 현황'))+_clPvOrdTxt(x.n,x.cpd),badge:'기사 '+x.riders+'명',acc:_clPvAcc(+dn||0,rej),done:dn,pk:x.pk,at:pd.at,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
+  return _clPvCard({title:esc(x.h),tag:pd.wkEnd?'주 합계':undefined,sub:_clPvDL(pd)+' '+(sub||(pd.wkEnd?'주 합계':'하루 현황'))+_clPvOrdTxt(x.n,x.cpd),badge:'기사 '+x.riders+'명',acc:_clPvAcc(+dn||0,rej,_clPvHas(x,pd)),done:dn,pk:x.pk,at:pd.at,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
       perfNote:1,stats:[['실적',dn,'건'],['총 건수',_clPvTot(x.n,x.cpd,pd.src==='paste'),'건'],['묶음배달',pd.src==='paste'?null:(x.multi||0),'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['기사',x.riders,'명']]});
 }
 // 대리점 기사별 그래프 카드 (사용자 2026-12-10 "기사별로 보는 것도 그래프로")
 function _clPvRiderCard(r,pd){
   var rej=+r.rej||0,can=+r.can||0,hs=r.hs||[],dn=_clPvDone(r.done,r.cpd);
-  return _clPvCard({title:esc(r.n),tag:pd.wkEnd?'주 합계':undefined,sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDL(pd)+_clPvOrdTxt(r.done,r.cpd),acc:_clPvAcc(+dn||0,rej),done:dn,pk:r.pk||{},at:pd.at,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
+  return _clPvCard({title:esc(r.n),tag:pd.wkEnd?'주 합계':undefined,sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDL(pd)+_clPvOrdTxt(r.done,r.cpd),acc:_clPvAcc(+dn||0,rej,_clPvHas(r,pd)),done:dn,pk:r.pk||{},at:pd.at,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
     perfNote:1,stats:[['실적',dn,'건'],['총 건수',_clPvTot(r.done,r.cpd,pd.src==='paste'),'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['총 거리',r.km,'km']]});
 }
 function _clPvMineHtml(r,pd){
   var rej=+r.rej||0,can=+r.can||0,hs=r.hs||[],pk=r.pk||{},best=_CLPV_ORD.concat(Object.keys(pk)).filter(function(l){return pk[l];}).sort(function(a,b){return pk[b]-pk[a];})[0];
   var dn=_clPvDone(r.done,r.cpd),msg=_DW_CHEER_OFF?'':'어제 '+_clF(dn)+'건 수고 많으셨어요!'+(best?' 가장 많이 탄 시간대는 '+best+'('+_clF(pk[best])+'건)예요.':'');
-  return _clPvCard({title:(r.n?esc(r.n)+' 님':'내 현황'),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+' 내 현황'+_clPvOrdTxt(r.done,r.cpd),acc:_clPvAcc(+dn||0,rej),done:dn,pk:pk,at:pd.at,msg:msg,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
+  return _clPvCard({title:(r.n?esc(r.n)+' 님':'내 현황'),sub:(hs.length?esc(hs.join(' · '))+(hs.length>1?' 합산':'')+' · ':'')+_clPvDate(pd.date)+' 내 현황'+_clPvOrdTxt(r.done,r.cpd),acc:_clPvAcc(+dn||0,rej,_clPvHas(r,pd)),done:dn,pk:pk,at:pd.at,msg:msg,rejNote:rej||can,paste:pd.src==='paste',upd:pd.upd,
     perfNote:1,stats:[['실적',dn,'건'],['총 건수',_clPvTot(r.done,r.cpd,pd.src==='paste'),'건'],['묶음배달',pd.src==='paste'?null:(r.multi||0),'건'],['거절',rej,'건',rej?'color:#ff6b6b':''],['취소',can,'건'],['총 거리',r.km,'km']]});
 }
 // 날짜 고르기: pdHist(날짜별) + prevDay. 고른 날짜(window._clPvD)가 없으면 가장 최근 날
@@ -20176,8 +20179,8 @@ function _clPvWeekAgg(h,ws){
   var we=_bmAddDays(ws,6),ks=Object.keys(h).filter(function(D){return D>=ws&&D<=we;}).sort();if(!ks.length)return null;
   var HB={},RD={},allPaste=true,num=function(v){return +v||0;},pkAdd=function(t,p){Object.keys(p||{}).forEach(function(k){t[k]=(t[k]||0)+num(p[k]);});};
   ks.forEach(function(D){var d=h[D]||{},paste=d.src==='paste';if(!paste)allPaste=false;
-    (d.hubs||[]).forEach(function(x){var t=HB[x.h]||(HB[x.h]={h:x.h,n:0,cpd:0,rej:0,can:0,multi:0,pk:{},_r:{}});t.n+=num(x.n);t.cpd+=num(_clPvDone(x.n,x.cpd));t.rej+=num(x.rej);t.can+=num(x.can);t.multi+=num(x.multi);pkAdd(t.pk,x.pk);});
-    (d.riders||[]).forEach(function(r){var k=r.u||String(r.n||'').replace(/\d+$/,'');if(!k)return;var t=RD[k]||(RD[k]={n:r.n,u:r.u||'',hs:[],done:0,cpd:0,rej:0,can:0,multi:0,km:0,pk:{},days:0});
+    (d.hubs||[]).forEach(function(x){var t=HB[x.h]||(HB[x.h]={h:x.h,n:0,cpd:0,rej:0,can:0,multi:0,pk:{},_r:{},ra:false});if(_clPvHas(x,d))t.ra=true;t.n+=num(x.n);t.cpd+=num(_clPvDone(x.n,x.cpd));t.rej+=num(x.rej);t.can+=num(x.can);t.multi+=num(x.multi);pkAdd(t.pk,x.pk);});
+    (d.riders||[]).forEach(function(r){var k=r.u||String(r.n||'').replace(/\d+$/,'');if(!k)return;var t=RD[k]||(RD[k]={n:r.n,u:r.u||'',hs:[],done:0,cpd:0,rej:0,can:0,multi:0,km:0,pk:{},days:0,ra:false});if(_clPvHas(r,d))t.ra=true;
       t.done+=num(r.done);t.cpd+=num(_clPvDone(r.done,r.cpd));t.rej+=num(r.rej);t.can+=num(r.can);t.multi+=num(r.multi);t.km+=num(r.km);t.days++;pkAdd(t.pk,r.pk);
       (r.hs||[]).forEach(function(x){if(t.hs.indexOf(x)<0)t.hs.push(x);var hb=HB[x];if(hb)hb._r[k]=1;});});});
   var R1=function(v){return Math.round(v*10)/10;};
