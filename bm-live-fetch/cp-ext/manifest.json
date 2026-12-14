@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DONWAY 쿠팡이츠 실시간 연결",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "직접 로그인해 둔 쿠팡이츠 파트너 '실시간 현황' 화면을 30분마다 새로 읽어 DONWAY 로 보냅니다.",
   "permissions": [
     "alarms",

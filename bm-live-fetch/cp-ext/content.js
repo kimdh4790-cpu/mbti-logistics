@@ -8,6 +8,9 @@
   if (!P) return;
   const body = () => (document.body ? document.body.innerText : '');
   const isDash = t => /피크타임별 현황/.test(t) && /목표\s*\/\s*완료/.test(t);
+  // 못 읽었을 때 팝업에 보여 줄 단서 (화면 글자 자체는 보내지 않음)
+  const diag = t => ({ path: location.pathname.slice(0, 60), len: t.length, peak: /피크타임/.test(t), tgt: /목표\s*\/\s*완료/.test(t),
+    today: /오늘의 실적/.test(t), denied: /Access Denied|접근이 거부/i.test(t), login: isLogin(t), hidden: document.hidden });
   const isRiders = t => /라이더 현황/.test(t) && /(거절\s*\/\s*무시|순서\s*미준수)/.test(t);
   const isLogin = t => /login|signin|auth/i.test(location.href) || (/(로그인|비밀번호|인증번호)/.test(t) && !/로그아웃/.test(t));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -49,13 +52,14 @@
     const t0 = body();
     if (!ready) {
       if (isLogin(t0)) send({ kind: 'login', url: location.origin + location.pathname });
+      else send({ kind: 'seen', diag: diag(t0) });
       return;
     }
     await sleep(2500);
     const t = body();
     if (isDash(t)) {
       const vals = P.parseDash(t);
-      if (!P.looksValid(vals)) return send({ kind: 'bad', what: 'dash' });
+      if (!P.looksValid(vals)) return send({ kind: 'bad', diag: diag(t) });
       vals.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
       // 라이더 현황 메뉴 주소(고정하지 않고 화면 메뉴에서 찾음)
       const links = [...document.querySelectorAll('a[href]')].map(a => a.href).filter(h => /\/page\//.test(h) && /rider/i.test(h));

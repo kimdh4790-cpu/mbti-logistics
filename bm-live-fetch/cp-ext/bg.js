@@ -20,23 +20,31 @@ chrome.runtime.onInstalled.addListener(setup);
 chrome.runtime.onStartup.addListener(setup);
 
 // 탭 찾기 → 있으면 새로고침, 없으면 뒤쪽에 새로 염(창이 하나도 없으면 작은 창)
-async function openOrReload(url, match) {
+// show=true: 그 탭을 앞으로 (폰 파이어폭스는 뒤쪽 탭을 그리지 않아 숫자를 못 읽을 수 있음)
+async function openOrReload(url, match, show) {
   const tabs = await chrome.tabs.query({ url: match });
-  if (tabs.length) { await chrome.tabs.reload(tabs[0].id); return; }
-  try { await chrome.tabs.create({ url, active: false, pinned: true }); }
+  if (tabs.length) {
+    await chrome.tabs.reload(tabs[0].id);
+    if (show) { try { await chrome.tabs.update(tabs[0].id, { active: true }); } catch (e) {} }
+    return 'found';
+  }
+  try { await chrome.tabs.create({ url, active: !!show, pinned: true }); }
   catch (e) {
-    try { await chrome.tabs.create({ url, active: false }); }
+    try { await chrome.tabs.create({ url, active: !!show }); }
     catch (e2) { if (chrome.windows) await chrome.windows.create({ url, focused: false, state: 'minimized' }); }
   }
+  return 'new';
 }
 
 async function collect(force) {
   if (!force && !inWindow()) return;
   const { key, riderUrl } = await st.get(['key', 'riderUrl']);
   if (!key) { badge('키', '#c9a84c'); return; }
-  await st.set({ want: Date.now(), dash: null, riders: null });
-  await openOrReload(DASH, 'https://partner.coupangeats.com/page/peak-dashboard*');
-  if (riderUrl) await openOrReload(riderUrl, riderUrl.split('?')[0] + '*');
+  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null });
+  // 라이더 탭 먼저, 실시간 현황 탭을 마지막에 앞으로 (화면에 보이는 탭이 확실히 그려짐)
+  if (riderUrl) await openOrReload(riderUrl, riderUrl.split('?')[0] + '*', false);
+  const how = await openOrReload(DASH, 'https://partner.coupangeats.com/page/peak-dashboard*', force);
+  await st.set({ tryHow: how });
 }
 
 async function post(body) {
@@ -56,7 +64,7 @@ async function flush() {
   if (s.riders && Date.now() - s.riders.at < 10 * 60e3) body.riders = s.riders.list;
   const r = await post(body);
   const ok = r.status >= 200 && r.status < 300;
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text, lastPct: s.dash.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0 });
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text, lastPct: s.dash.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null });
   badge(ok ? '' : '오류', '#d64545');
 }
 
@@ -78,6 +86,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (want || !lastAt || Date.now() - lastAt > 5 * 60e3) chrome.alarms.create('flush', { delayInMinutes: 0.5 });
     } else if (m.kind === 'riders') {
       await st.set({ riders: { at: Date.now(), list: m.riders || [] } });
+    } else if (m.kind === 'seen' || m.kind === 'bad') {
+      // 화면을 다 못 읽음: 무엇이 보였는지만 남김(글자 내용은 안 남김) → 팝업에 표시
+      await st.set({ diag: Object.assign({ at: Date.now(), kind: m.kind }, m.diag || {}) });
+      badge('?', '#c9a84c');
     } else if (m.kind === 'login') {
       const { loginSentAt } = await st.get('loginSentAt');
       badge('!', '#d64545');
