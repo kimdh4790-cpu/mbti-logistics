@@ -30698,7 +30698,7 @@ function pageSettle(){
       var r=calcNet(s);
       // ★ 신규생성(아이디지원/팀장 배송없음)은 쿠팡 수입 아니므로 총매출 제외
       var _isCreated=s.isIdSupportCreated||s.isTLCreated;
-      var _exM=_nuriExMargin&&/^청주/.test(_getSettleCamp(s)||'');
+      var _exM=_nuriExMargin&&_nuriUnitMarginOf(_getSettleCamp(s)||'')>0;  // ★ 누리: 건당 마진 캠프(청주·제주)는 단가 마진에서 뺌
       if(_exM)_nuriExCnt++;
       var ct=_isCreated?0:(s.coupangTotal||(((s.damt||0)+(s.ramt||0)+(s.fresh||0)+(s.inc||0)+(s.nocont||0)))||0);
       if(!_exM){
@@ -30734,7 +30734,7 @@ function pageSettle(){
         var _add=function(m,f){Object.keys(m||{}).forEach(function(k){var kk=String(k).replace('캠프','').replace('|',' ').trim();if(!byCamp[kk])byCamp[kk]=_ini();byCamp[kk][f]+=(m[k]||0);});};
         _add(_csD,'dcnt');_add(s.campCSR,'rcnt');
         if(!byCamp[_ck])byCamp[_ck]=_ini();
-        byCamp[_ck].cnt++;byCamp[_ck].net+=r.net||0;byCamp[_ck].ncnt+=(+s.nocontCnt||0);
+        byCamp[_ck].cnt++;byCamp[_ck].net+=r.net||0;byCamp[_ck].ncnt+=(+s.nocontCnt||0);byCamp[_ck].tax=(byCamp[_ck].tax||0)+taxBase2;
         byCamp[_ck].totalVat+=cTotalVat2;byCamp[_ck].profit+=campProfit2;
         totRcntN+=(+s.rcnt||0);totNcntN+=(+s.nocontCnt||0);
         return;
@@ -30742,7 +30742,8 @@ function pageSettle(){
       if(!byCamp[cc])byCamp[cc]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};
       byCamp[cc].cnt++;byCamp[cc].net+=r.net||0;
       _addCampDcnt(byCamp,s,cc,function(){return {cnt:0,net:0,dcnt:0,totalVat:0,profit:0};});
-      if(_nuriExMargin){  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
+      if(_nuriExMargin){
+        byCamp[cc].tax=(byCamp[cc].tax||0)+taxBase2;  // ★ 누리 전용(2026-12-14): 캠프별 반품·미계약 건수 (미계약은 기사 주 캠프)
         var _rc=s.campRcnt;
         if(_rc&&Object.keys(_rc).length){Object.keys(_rc).forEach(function(k){var kk=String(k).replace('캠프','').trim();if(!byCamp[kk])byCamp[kk]={cnt:0,net:0,dcnt:0,totalVat:0,profit:0};byCamp[kk].rcnt=(byCamp[kk].rcnt||0)+(_rc[k]||0);});}
         else byCamp[cc].rcnt=(byCamp[cc].rcnt||0)+(+s.rcnt||0);
@@ -30805,7 +30806,19 @@ function pageSettle(){
     } else {
       _expTotal=(expByMonth[curMonthFilter]||0)+fixedMonthly;
     }
-    var totNetProfit=totMargin-_expTotal;
+    // ★ 누리 전용: 청주·제주 건당 마진 (총 건수 = 배송+반품+미계약, 캠프 카드 기준)
+    var _unitM={},_unitMTot=0;
+    if(_nuriExMargin){
+      Object.keys(byCamp).forEach(function(k){
+        var u=_nuriUnitMarginOf(k);if(!u)return;
+        var cn=String(k).split(' ')[0];var b=byCamp[k];
+        if(!_unitM[cn])_unitM[cn]={cnt:0,unit:u};
+        _unitM[cn].cnt+=(b.dcnt||0)+(b.rcnt||0)+(b.ncnt||0);
+      });
+      Object.keys(_unitM).forEach(function(cn){_unitM[cn].amt=_unitM[cn].cnt*_unitM[cn].unit;_unitMTot+=_unitM[cn].amt;});
+    }
+    var _unitMKeys=Object.keys(_unitM).sort();
+    var totNetProfit=totMargin+_unitMTot-_expTotal;
     // 선택 월 표시
     var monthLabel=curMonthFilter==='all'?'전체 누적':curMonthFilter;
     hero.innerHTML='<div style="position:absolute;top:-30px;right:-30px;width:200px;height:200px;background:rgba(255,255,255,.04);border-radius:50%"></div>'
@@ -30815,10 +30828,10 @@ function pageSettle(){
       +'<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px">'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">🏢 쿠팡 수입</div>'
           +'<div style="font-size:18px;font-weight:900;color:#34d399">₩'+fmt(totCoupang)+'</div>'
-          +'<div style="font-size:9px;opacity:.45">VAT포함'+(_nuriExCnt?' · 청주 제외':'')+'</div></div>'
+          +'<div style="font-size:9px;opacity:.45">VAT포함'+(_nuriExCnt?' · '+(_unitMKeys.join('·')||'청주')+' 제외':'')+'</div></div>'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">🧾 기사 세금계산서</div>'
           +'<div style="font-size:18px;font-weight:900;color:#fbbf24">₩'+fmt(totTaxBase)+'</div>'
-          +'<div style="font-size:9px;opacity:.45">'+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+'→기사 발행금액'+(_nuriExCnt?' · 청주 제외':'')+'</div></div>'
+          +'<div style="font-size:9px;opacity:.45">'+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+'→기사 발행금액'+(_nuriExCnt?' · '+(_unitMKeys.join('·')||'청주')+' 제외':'')+'</div></div>'
         +'<div><div style="font-size:10px;opacity:.6;margin-bottom:3px">💰 기사 실지급액</div>'
           +'<div style="font-size:18px;font-weight:900;color:#60a5fa">₩'+fmt(totNet)+'</div>'
           +'<div style="font-size:9px;opacity:.45">'+(_nuriExMargin?'배송 '+fmt(totDcnt)+' · 반품 '+fmt(totRcntN)+' · 미계약 '+fmt(totNcntN)+' = '+fmt(totDcnt+totRcntN+totNcntN)+'건':fmt(totDcnt)+'건')+' · 보험 공제 후</div></div>'
@@ -30827,7 +30840,7 @@ function pageSettle(){
       +'<div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
         +'<div>'
           +'<div style="font-size:11px;opacity:.6">📈 '+((_CU&&(_CU.companyName||_CU.name))||'\uD68C\uC0AC')+' 단가 마진 (경비 전)</div>'
-          +'<div style="font-size:9px;opacity:.4">쿠팡수입 − 기사세금계산서(명세서 기준) − 고용·산재 − 부가세10%'+(_nuriExCnt?' · 청주 캠프 '+_nuriExCnt+'명 제외':'')+'</div>'
+          +'<div style="font-size:9px;opacity:.4">쿠팡수입 − 기사세금계산서(명세서 기준) − 고용·산재 − 부가세10%'+(_nuriExCnt?' · '+(_unitMKeys.join('·')||'청주')+' 캠프 '+_nuriExCnt+'명 제외':'')+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
           +'<div style="font-size:20px;font-weight:900;color:#a78bfa">₩'+fmt(totMargin)+'</div>'
@@ -30839,11 +30852,16 @@ function pageSettle(){
           +'</div>'
         +'</div>'
       +'</div>'
+      // ★ 누리 전용: 건당 마진 줄
+      +(_unitMKeys.length?'<div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
+        +'<div><div style="font-size:11px;opacity:.6">📦 건당 회사 마진</div>'
+        +'<div style="font-size:10px;opacity:.55">'+_unitMKeys.map(function(cn){var u=_unitM[cn];return esc(cn)+' '+fmt(u.cnt)+'건 × '+u.unit+'원 = ₩'+fmt(u.amt);}).join(' · ')+'</div></div>'
+        +'<div style="font-size:20px;font-weight:900;color:#f0abfc">₩'+fmt(_unitMTot)+'</div></div>':'')
       // 실순수익 박스
       +'<div style="background:rgba(0,0,0,.25);border-radius:10px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">'
         +'<div>'
           +'<div style="font-size:11px;opacity:.8;font-weight:700">🏢 실순수익 (경비 차감 후)</div>'
-          +'<div style="font-size:9px;opacity:.5">단가마진(고용·산재·부가세 차감 후)(₩'+fmt(totInsComp)+') − 경비'+(_expTotal>0?' (₩'+fmt(_expTotal)+')':'')+'</div>'
+          +'<div style="font-size:9px;opacity:.5">단가마진(고용·산재·부가세 차감 후)(₩'+fmt(totInsComp)+')'+(_unitMTot?' + 건당 마진':'')+' − 경비'+(_expTotal>0?' (₩'+fmt(_expTotal)+')':'')+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
           +'<div style="font-size:22px;font-weight:900;color:'+(totNetProfit>=0?'#4ade80':'#f87171')+'">'+(totNetProfit<0?'−':'')+'₩'+fmt(Math.abs(totNetProfit))+'</div>'
@@ -30883,6 +30901,7 @@ function pageSettle(){
         '</div>'+
         '<div style="font-size:17px;font-weight:900;color:var(--text);margin-bottom:2px">&#x20A9;'+fmt(bc.net)+'</div>'+
         '<div style="font-size:10px;color:var(--text3)">실지급 합계</div>'+
+        (_nuriExMargin?'<div style="font-size:13px;font-weight:800;color:#b45309;margin-top:6px">&#x20A9;'+fmt(bc.tax||0)+'</div><div style="font-size:10px;color:var(--text3)">세금계산서 합계</div>':'')+  // ★ 누리 전용(2026-12-14)
         '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border)">'+
         '<div style="font-size:10px;color:var(--text3)">배송 '+fmt(bc.dcnt)+'건'+(_nuriExMargin?' · 반품 '+fmt(bc.rcnt||0)+' · 미계약 '+fmt(bc.ncnt||0)+'<br>합계 '+fmt((bc.dcnt||0)+(bc.rcnt||0)+(bc.ncnt||0))+'건':'')+
         (dcntPct!==null?' <span style="color:'+(parseInt(dcntPct)>=0?'#059669':'#dc2626')+';font-weight:700">'+(parseInt(dcntPct)>=0?'▲':'▼')+Math.abs(dcntPct)+'%</span>':'')+
@@ -30981,6 +31000,13 @@ function _addCampDcnt(map,s,cc,init){
   } else { if(!map[cc])map[cc]=init(); map[cc].dcnt+=(s.dcnt||0); }
 }
 // ★ 누리 전용(2026-12-14): 기사 카드 자리 = 주 캠프 안에서 건수 많은 시간대 ('부산5 심야'), 시간대 기록 없으면 캠프만
+// ★ 누리 전용(사용자 2026-12-14 "청주 총건수×30원, 제주 총건수×50원 회사마진"): 이 캠프들은 단가 마진 대신 총 건수 × 건당 금액
+var _NURI_CAMP_UNIT_MARGIN={'청주':30,'제주':50};
+function _nuriUnitMarginOf(camp){
+  var c=String(camp||'');var ks=Object.keys(_NURI_CAMP_UNIT_MARGIN);
+  for(var i=0;i<ks.length;i++){if(c.indexOf(ks[i])===0)return _NURI_CAMP_UNIT_MARGIN[ks[i]];}
+  return 0;
+}
 function _nuriCardKey(s,cc){
   var m=(s&&s.campShiftCnt)||{},best='',bn=-1;
   Object.keys(m).forEach(function(k){var p=String(k).split('|');if(String(p[0]).replace('캠프','').trim()===cc&&(m[k]||0)>bn){bn=m[k]||0;best=p[1]||'';}});
