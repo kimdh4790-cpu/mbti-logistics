@@ -226,21 +226,23 @@
     vals.hubs = hubs.length ? hubs : names.map(n => ({ n }));
     // 3) 아래 메뉴 두 번째(시계) = 전체 라이더 표 (사용자 2026-12-15 "두번째 시계표시도 읽어야 기사별 나와")
     //    먼저 거점 숫자는 저장(3분 뒤 보냄), 라이더 표를 읽으면 같이 보냄. 새 페이지로 넘어가도 저장소 ridersWant 로 이어 읽음
+    // 시계 메뉴를 못 찾으면 그 메뉴 주소(/page/rider-performance, 2026-12-15 폰에서 확인)로 바로 감
     const items = navItems();
-    if (items[1]) {
-      await save(vals, sites, riders.length ? riders : null, false);
-      try { await chrome.storage.local.set({ ridersWant: { at: Date.now(), hub: riders.length } }); } catch (e) {}
-      step('기사별(시계) 화면으로' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 50) + ')' : ''));
-      await tryStep('시계 메뉴', () => press(items[1]));
-      return readRiderPage();
-    }
-    step('다 읽음' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 60) + ')' : ''));
-    await save(vals, sites, riders, true);
+    await save(vals, sites, riders.length ? riders : null, false);
+    try { await chrome.storage.local.set({ ridersWant: { at: Date.now(), hub: riders.length, nav: navDesc().slice(0, 300) } }); } catch (e) {}
+    step('기사별(시계) 화면으로' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 50) + ')' : ''));
+    const before = location.href + '|' + body().slice(0, 300);
+    if (items[1]) { try { goNav(items[1]); } catch (e) {} }
+    else location.assign(location.origin + '/page/rider-performance');
+    const moved = await waitFor(() => (location.href + '|' + body().slice(0, 300)) !== before, 8000);
+    if (!moved && items[1]) location.assign(location.origin + '/page/rider-performance');
+    await sleep(2500);
+    return readRiderPage();
   }
   // 시계 메뉴 화면: 협력사·이름·상태·거절/무시·취소·완료 표. 연락처는 연결용으로만 보내고 서버는 저장 안 함
   async function readRiderPage() {
     window.__dwCpExt = Date.now();
-    try { await chrome.storage.local.remove('ridersWant'); } catch (e) {}
+    let nv = ''; try { nv = ((await chrome.storage.local.get('ridersWant')).ridersWant || {}).nav || ''; await chrome.storage.local.remove('ridersWant'); } catch (e) {}
     step('기사별 표 기다리는 중');
     const ok = await waitFor(() => { const t = body(); return /이름/.test(t) && /(거절|완료)/.test(t); }, 20000);
     await sleep(2000);
@@ -257,36 +259,60 @@
       send({ kind: 'riders', riders: list, done: true });
       step('다 읽음 · 기사 ' + list.length + '명');
     } else {
-      await keepText(ok ? '기사별 표 못 읽음' : '기사별 표 안 보임');
+      await keepText((ok ? '기사별 표 못 읽음' : '기사별 표 안 보임') + ' · 메뉴 ' + (navDesc() || nv || '못 찾음'));
       step('기사별 표 못 읽음 (거점 숫자만 보냄)');
       send({ kind: 'riders', riders: [], done: true });
     }
     // 홈(첫 번째 메뉴)으로 돌려 둠. 이번 차례는 끝났으니 홈 화면에서 다시 누르지 않게 표시
     try { const { want } = await chrome.storage.local.get('want'); await chrome.storage.local.set({ fullFor: want, fullN: 99 }); } catch (e) {}
-    const it = navItems(); if (it[0]) { try { it[0].click(); } catch (e) {} }
+    const it = navItems(); if (it[0]) { try { goNav(it[0]); } catch (e) {} } else if (!/peak-dashboard/.test(location.pathname)) location.assign(location.origin + '/page/peak-dashboard');
   }
   // ── 하단 탭 둘러보기 (사용자 2026-12-15 "하단 탭들 전부 읽어놔, 나중에 정산서 파일 끌어와 정산 등록까지")
   // 팝업 [하단 탭 모두 읽기] 를 누를 때만. 아래 메뉴(홈·기록·과녁·정산서·설정)를 차례로 눌러 화면 글자만 모음.
   // 각 화면 안의 버튼·스위치는 절대 누르지 않음(쿠팡 쪽 값 안 바꿈). 7자리 넘는 숫자(연락처)는 가림.
   const mask = x => String(x || '').replace(/\d[\d-]{6,}/g, '#');
+  // 아래(세로 화면) 또는 왼쪽(가로 화면)에 고정된 메뉴 막대의 버튼들 (아이콘만 있음: 홈·시계·과녁·정산서·설정)
+  // 1.0.7 폰: 화면 아래쪽 표 칸을 메뉴로 잘못 잡음 → 고정(fixed/sticky) 막대 안에서만 찾음
+  function navBar() {
+    const W = window.innerWidth, H = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const fixedUp = el => { for (let e = el; e && e !== document.body; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return e; } return null; };
+    const tryPts = (pts, ok) => {
+      for (const [x, y] of pts) for (const el of document.elementsFromPoint(x, y)) {
+        const f = fixedUp(el); if (!f) continue;
+        const r = f.getBoundingClientRect(); if (ok(r)) return f;
+      }
+      return null;
+    };
+    const bottom = tryPts([[W * 0.5, H - 25], [W * 0.3, H - 25], [W * 0.7, H - 25], [W * 0.5, H - 50]], r => r.height < 170 && r.width > W * 0.5 && r.bottom > H - 60);
+    if (bottom) return { bar: bottom, dir: 'x' };
+    const left = tryPts([[25, H * 0.4], [25, H * 0.6], [40, H * 0.5]], r => r.width < 200 && r.height > H * 0.4 && r.left < 40);
+    if (left) return { bar: left, dir: 'y' };
+    return null;
+  }
   function navItems() {
-    const H = window.innerHeight, W = window.innerWidth;
-    const cand = [...document.querySelectorAll('a,button,[role=tab],[role=button],[role=link],li,div')].filter(e => {
-      const r = e.getBoundingClientRect();
-      if (!r.width || !r.height || r.top < H - 140 || r.bottom > H + 4 || r.height > 120 || r.width > W / 2.2) return false;
-      if (!e.querySelector('svg,img') && !tx(e)) return false;
-      const cs = getComputedStyle(e);
-      return cs.visibility !== 'hidden' && cs.display !== 'none';
-    });
-    // 같은 자리(가로 중심)에 겹친 것 중 가장 바깥 것 하나
-    const out = [];
-    for (const e of cand) {
-      const r = e.getBoundingClientRect(), cx = r.left + r.width / 2;
-      const same = out.find(o => Math.abs(o.cx - cx) < 20);
-      if (!same) out.push({ e, cx, w: r.width });
-      else if (r.width > same.w && same.e !== e && e.contains(same.e)) { same.e = e; same.w = r.width; }
+    const nb = navBar();
+    if (!nb) return [];
+    let L = [...nb.bar.querySelectorAll('a,button,[role=tab],[role=button],[role=link],[role=menuitem]')];
+    if (L.length < 3) { // 버튼 표시가 없으면 아이콘 칸(자식) 단위로
+      let box = nb.bar; while (box.children.length === 1) box = box.children[0];
+      L = [...box.children];
     }
-    return out.sort((a, b) => a.cx - b.cx).slice(0, 8).map(o => o.e);
+    const out = [];
+    for (const e of L) {
+      const r = e.getBoundingClientRect(); if (!r.width || !r.height) continue;
+      const c = nb.dir === 'x' ? r.left + r.width / 2 : r.top + r.height / 2;
+      const same = out.find(o => Math.abs(o.c - c) < 15);
+      if (!same) out.push({ e, c }); else if (e.contains(same.e)) same.e = e;
+    }
+    return out.sort((x, y) => x.c - y.c).slice(0, 8).map(o => o.e);
+  }
+  const navDesc = () => navItems().map((e, i) => (i + 1) + ':' + e.tagName.toLowerCase() + (e.getAttribute('href') ? ' ' + e.getAttribute('href').split('?')[0] : '') + (e.getAttribute('aria-label') ? ' [' + e.getAttribute('aria-label') + ']' : '') + (tx(e) ? ' "' + tx(e).slice(0, 12) + '"' : '')).join(' | ');
+  // 메뉴 누르기: 주소가 있는 링크면 그 주소로 (사람이 누르는 것과 같음), 아니면 누름
+  function goNav(e) {
+    const h = e.getAttribute && e.getAttribute('href');
+    if (h && /^\/(?!\/)/.test(h) && e.tagName === 'A') { e.click(); return; }
+    const a = e.querySelector && e.querySelector('a[href^="/"]');
+    (a || e).click();
   }
   const shortList = () => {
     const seen = new Set(), L = [];
@@ -313,7 +339,7 @@
       if (sc.pending) {
         await scrollAll();
         const label = sc.next === 0 ? '시작 화면' : '아래 메뉴 ' + sc.next + '번째';
-        sc.out.push({ label, path: location.pathname.slice(0, 80), btns: mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000) });
+        sc.out.push({ label, path: location.pathname.slice(0, 80), btns: '[메뉴] ' + navDesc() + ' || ' + mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000) });
         sc.pending = false;
         await scoutSet(sc); await scoutWrite(sc);
         step('하단 탭 읽는 중 ' + sc.out.length);
@@ -323,7 +349,7 @@
       if (!items.length || sc.next >= Math.min(sc.n || items.length, 8)) {
         if (!items.length) sc.out.push({ label: '아래 메뉴 못 찾음', path: location.pathname, btns: '', text: '' });
         sc.done = true; await scoutSet(sc); await scoutWrite(sc);
-        if (items[0]) { try { items[0].click(); } catch (e) {} } // 홈으로
+        if (items[0]) { try { goNav(items[0]); } catch (e) {} } // 홈으로
         step('하단 탭 다 읽음 → 팝업에서 글자 복사');
         return;
       }
@@ -331,7 +357,7 @@
       sc.next++; sc.pending = true;
       await scoutSet(sc);
       const before = location.href + '|' + body().slice(0, 300);
-      try { it.click(); } catch (e) {}
+      try { goNav(it); } catch (e) {}
       // 새 페이지로 넘어가면 여기서 끝나고 새 화면의 content.js 가 이어서 적음
       await waitFor(() => (location.href + '|' + body().slice(0, 300)) !== before, 8000);
       await sleep(3500);
