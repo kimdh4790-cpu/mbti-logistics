@@ -12,7 +12,8 @@ const st = {
 };
 const kstHour = () => new Date(Date.now() + 9 * 3600e3);
 function inWindow() { const k = kstHour(), h = k.getUTCHours(), m = k.getUTCMinutes(); return h >= 9 || (h === 0 && m < 15); }
-const badge = (text, color) => { try { chrome.action.setBadgeText({ text }); if (color) chrome.action.setBadgeBackgroundColor({ color }); } catch (e) {} };
+const quiet = p => { if (p && p.catch) p.catch(() => {}); };
+const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
 function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); }
 chrome.runtime.onInstalled.addListener(setup);
