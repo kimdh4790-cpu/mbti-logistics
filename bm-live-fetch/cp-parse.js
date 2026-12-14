@@ -6,7 +6,8 @@
 const PEAKS = ['아침', '점심 피크', '점심 논피크', '저녁 피크', '저녁 논피크'];
 const PEAK_ST = ['진행중', '예정', '종료', '달성', '미달', '완료', '소진 중', '소진중'];
 
-const sp = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+// 폭 없는 공백(쿠팡 화면에 섞일 수 있음)은 지우고, 특수 공백은 보통 빈칸으로
+const sp = s => String(s == null ? '' : s).replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/\s+/g, ' ').trim();
 function num(s) {
   if (s == null) return null;
   const m = String(s).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
@@ -44,6 +45,14 @@ function parseDash(text) {
   T.rejP = grab(today, /거절률\s*([\d.,]+)\s*%/);
   T.canB = grab(today, /수락\s*전\s*취소\s*([\d.,]+)/);
   T.canA = grab(today, /수락\s*후\s*취소\s*([\d.,]+)/);
+  // 라벨 줄이 먼저 다 나오고 숫자 줄이 뒤에 모여 나오는 화면(표 모양)도 읽음: '배정 물량 처리 물량 잔여 물량 110 34.4 75.6'
+  const seq = (labels, keys) => {
+    const re = new RegExp(labels.map(l => l.replace(/ /g, '\\s*')).join('\\s*') + '\\s*' + labels.map(() => '(-|[\\d.,]+)\\s*%?\\s*(?:건)?').join('\\s*'));
+    const m = today.match(re);
+    if (m) keys.forEach((k, i) => { T[k] = num(m[i + 1]); });
+  };
+  seq(['배정 물량', '처리 물량', '잔여 물량'], ['asg', 'proc', 'left']);
+  seq(['총 거절', '거절률', '수락전 취소', '수락후 취소'], ['rejN', 'rejP', 'canB', 'canA']);
 
   // 피크타임별: 이름 줄(정확히 같은 줄)로 칸을 나눔
   if (iP >= 0) {
@@ -69,6 +78,9 @@ function parseDash(text) {
       o.left = grab(blk, /잔여\s*([\d.,]+)/);
       const tc = blk.match(/목표\s*\/\s*완료\s*([\d.,-]+)\s*\/\s*([\d.,-]+)/);
       if (tc) { o.tg = num(tc[1]); o.done = num(tc[2]); }
+      // 라벨 둘이 먼저, 숫자 둘이 뒤에: '잔여 목표/완료 14.4 17/2.6'
+      const t2 = blk.match(/잔여\s*목표\s*\/\s*완료\s*([\d.,-]+)\s*([\d.,-]+)\s*\/\s*([\d.,-]+)/);
+      if (t2) { o.left = num(t2[1]); o.tg = num(t2[2]); o.done = num(t2[3]); }
       const sb = blk.replace(/목표\s*\/\s*완료/g, '');
       o.st = PEAK_ST.find(t => sb.indexOf(t) >= 0) || '';
     });

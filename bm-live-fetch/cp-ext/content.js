@@ -7,12 +7,15 @@
   window.__dwCpExt = Date.now();
   const P = globalThis.CpParse;
   if (!P) return;
-  const body = () => (document.body ? document.body.innerText : '');
-  const isDash = t => /피크타임별 현황/.test(t) && /목표\s*\/\s*완료/.test(t);
+  // 화면 글자. 쿠팡 화면은 빈칸이 특수 공백(nbsp·폭 없는 공백)일 수 있어 보통 빈칸으로 바꿈 (1.0.5 폰: '오늘의 실적' 이 있는데 못 찾음)
+  const nrm = x => String(x || '').replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, ' ');
+  const body = () => (document.body ? nrm(document.body.innerText) : '');
+  const tx = e => nrm(e.textContent).replace(/\s+/g, ' ').trim();
+  const isDash = t => /피크타임별\s*현황/.test(t) && /목표\s*\/\s*완료/.test(t);
   // 못 읽었을 때 팝업에 보여 줄 단서 (화면 글자 자체는 보내지 않음)
   const diag = t => ({ path: location.pathname.slice(0, 60), len: t.length, peak: /피크타임/.test(t), tgt: /목표\s*\/\s*완료/.test(t),
-    today: /오늘의 실적/.test(t), denied: /Access Denied|접근이 거부/i.test(t), login: isLogin(t), hidden: document.hidden });
-  const isRiders = t => /라이더 현황/.test(t) && /(거절\s*\/\s*무시|순서\s*미준수)/.test(t);
+    today: /오늘의\s*실적/.test(t), denied: /Access Denied|접근이 거부/i.test(t), login: isLogin(t), hidden: document.hidden });
+  const isRiders = t => /라이더\s*현황/.test(t) && /(거절\s*\/\s*무시|순서\s*미준수)/.test(t);
   const isLogin = t => /login|signin|auth/i.test(location.href) || (/(로그인|비밀번호|인증번호)/.test(t) && !/로그아웃/.test(t));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // 멈췄을 때 원인이 보이게: 단계 이름 + 그때 화면 글자 앞부분(숫자 7자리 이상은 가림 = 연락처 안 남김)
@@ -74,7 +77,7 @@
   const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   function btn(text, topOnly) {
     const c = [...document.querySelectorAll('button,a,li,div,span,p,[role=tab]')]
-      .filter(e => e.textContent.trim() === text && vis(e) && ![...e.children].some(k => k.textContent.trim() === text));
+      .filter(e => tx(e) === text && vis(e) && ![...e.children].some(k => tx(k) === text));
     const ok = topOnly ? c.filter(e => e.getBoundingClientRect().top + window.scrollY < 260) : c;
     return ok[0] || null;
   }
@@ -86,15 +89,36 @@
     await sleep(2000);
   }
   // 거점 이름 = '전체' 탭과 같은 줄의 다른 탭 글자 (고정하지 않음: 거점이 늘면 자동)
+  // 거점 이름 = '전체' 탭과 같은 높이에 있는 글자 칸들 (1.0.5 폰: 탭 묶음이 한 덩어리로 잡혀 '동래중앙(Z)수영중앙' 이 됨 → 낱개 글자 칸만)
   function hubNames() {
     const all = btn('전체', true);
     if (!all) return [];
-    let row = all.parentElement;
-    for (let i = 0; i < 4 && row; i++, row = row.parentElement) {
-      const ks = [...row.children].map(k => k.textContent.trim()).filter(Boolean);
-      if (ks.length >= 2 && ks.includes('전체')) return ks.filter(t => t !== '전체' && t.length <= 20).slice(0, 10);
+    const r0 = all.getBoundingClientRect(), mid = r0.top + r0.height / 2;
+    const out = [];
+    for (const e of document.querySelectorAll('button,a,li,div,span,p,[role=tab]')) {
+      if (!vis(e) || e === all) continue;
+      const t = tx(e);
+      if (!t || t === '전체' || t.length > 20) continue;
+      // 자식 중에 글자가 있는 칸이 있으면(묶음) 건너뜀 → 맨 안쪽 글자 칸만
+      if ([...e.children].some(k => tx(k))) continue;
+      const r = e.getBoundingClientRect();
+      if (Math.abs(r.top + r.height / 2 - mid) > Math.max(12, r0.height / 2)) continue;
+      if (r.left < r0.left) continue;
+      if (!out.includes(t)) out.push(t);
     }
-    return [];
+    return out.slice(0, 10);
+  }
+  // 아래쪽이 스크롤해야 그려지는 화면일 수 있어 한 번 끝까지 내렸다 올림
+  async function scrollAll() {
+    try {
+      const H = document.documentElement.scrollHeight;
+      for (let y = 0; y < H; y += Math.max(300, window.innerHeight * 0.8)) { window.scrollTo(0, y); await sleep(250); }
+      window.scrollTo(0, H); await sleep(600); window.scrollTo(0, 0); await sleep(400);
+    } catch (e) {}
+  }
+  // 못 읽었을 때: 화면 글자 전체를 저장(연락처처럼 7자리 넘는 숫자는 가림) → 팝업 '화면 글자 복사' 로 받아 파서를 맞춤
+  async function keepText(tag) {
+    try { await chrome.storage.local.set({ dbgText: '[' + tag + '] ' + location.pathname + '\n' + body().replace(/\d[\d-]{6,}/g, '#').slice(0, 20000), dbgAt: Date.now() }); } catch (e) {}
   }
 
   async function readDash() {
@@ -137,13 +161,14 @@
   async function run() {
     step('화면 기다리는 중');
     // 다 그려졌다는 조건을 느슨하게: 거점 화면(오늘의 실적·피크) 또는 전체 화면(협력사 표) 또는 라이더 표
-    const looseDash = t => isDash(t) || (/오늘의 실적/.test(t) && /배정\s*물량/.test(t));
-    const hubBoard = t => /오늘 누적 현황/.test(t) || (/협력사/.test(t) && /현재 시간대 현황/.test(t));
+    const looseDash = t => isDash(t) || (/오늘의\s*실적/.test(t) && /배정\s*물량/.test(t));
+    const hubBoard = t => /오늘\s*누적\s*현황/.test(t) || (/협력사/.test(t) && /현재\s*시간대\s*현황/.test(t));
     const any = t => looseDash(t) || hubBoard(t) || isRiders(t);
     const ready = await waitFor(() => any(body()), 40000);
     step(ready ? '화면 보임' : '40초 지나 보이는 대로 읽음');
     const t0 = body();
     if (!ready && isLogin(t0)) return send({ kind: 'login', url: location.origin + location.pathname });
+    if (!ready) await keepText('40초 기다림');
     await sleep(2500);
     const names = hubNames();
     const full = await decideFull();
@@ -161,6 +186,8 @@
     const allTab = btn('전체', true);
     if (allTab && names.length) await tryStep('전체 탭', () => press(allTab));
     const hubs = (await tryStep('협력사 표', () => P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/)))) || [];
+    // 거점 목록은 협력사 표에 있는 이름을 우선 (위쪽 탭 줄에 다른 글자가 섞여도 안전)
+    if (hubs.length) { const tn = hubs.map(h => h.n).filter(n => btn(n, true)); if (tn.length) names.splice(0, names.length, ...tn); }
     const allV = P.parseDash(body());
     // 2) 거점 탭마다: 오늘의 실적·시간대별 + 라이더 현황
     const sites = {}, riders = [], seen = new Set();
@@ -170,12 +197,13 @@
       if (!b) { errs.push(nm + ' 탭 못 찾음'); continue; }
       await tryStep(nm + ' 탭', () => press(b));
       await waitFor(() => looseDash(body()), 15000);
+      await scrollAll();
       const sv = P.parseDash(body());
-      if (P.looksValid(sv)) sites[nm] = sv; else errs.push(nm + ' 숫자 없음');
+      if (P.looksValid(sv)) sites[nm] = sv; else { errs.push(nm + ' 숫자 없음'); await keepText(nm + ' 숫자 없음'); }
       const cur = P.looksValid(allV) ? allV : sumSites(sites);
       if (cur) { cur.hubs = hubs.length ? hubs : names.map(n => ({ n })); await save(cur, sites, riders.length ? riders : null, false); }
       const rb = btn('라이더 현황');
-      if (!rb) { errs.push(nm + ' 라이더 버튼 없음'); continue; }
+      if (!rb) { errs.push(nm + ' 라이더 버튼 없음'); await keepText(nm + ' 라이더 버튼 없음'); continue; }
       step('라이더 ' + nm);
       await tryStep(nm + ' 라이더', async () => {
         await press(rb);
@@ -193,6 +221,7 @@
     // 전체 탭으로 돌려 둠
     const a2 = btn('전체', true); if (a2 && names.length) await tryStep('전체 복귀', () => press(a2));
     const vals = P.looksValid(allV) ? allV : sumSites(sites);
+    if (!vals) await keepText('숫자 없음');
     if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip(), err: errs.join(' / ').slice(0, 120) }) });
     vals.hubs = hubs.length ? hubs : names.map(n => ({ n }));
     step('다 읽음' + (errs.length ? ' (일부 오류: ' + errs.join(' / ').slice(0, 60) + ')' : ''));

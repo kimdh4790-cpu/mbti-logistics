@@ -73,3 +73,11 @@ test('화면에만 있는 시간대(밤 논피크)도 읽음', () => {
   assert.deepStrictEqual(v.peaks.map(p => p.n), ['아침', '점심 피크', '점심 논피크', '저녁 피크', '저녁 논피크', '밤 논피크']);
   assert.deepStrictEqual([v.peaks[0].tg, v.peaks[0].done, v.peaks[5].tg, v.peaks[5].done, v.peaks[5].pct], [3, 2, 4, 2, 50]);
 });
+
+test('라벨이 먼저 모여 있고 숫자가 뒤에 오는 화면·특수 공백도 읽음', () => {
+  const t = ['실시간 오늘의​ 실적', '31.3%', '오늘의 실적', '배정 물량', '처리 물량', '잔여 물량', '110', '34.4', '75.6',
+    '총 거절', '거절률', '수락전 취소', '수락후 취소', '3.6', '9.5%', '3.6', '0', '피크타임별 현황', '점심 피크', '15.3%', '잔여', '목표/완료', '14.4', '17/2.6'].join('\n');
+  const v = parseDash(t);
+  assert.deepStrictEqual([v.today.pct, v.today.asg, v.today.proc, v.today.left, v.today.rejN, v.today.rejP, v.today.canB, v.today.canA], [31.3, 110, 34.4, 75.6, 3.6, 9.5, 3.6, 0]);
+  assert.deepStrictEqual([v.peaks[1].pct, v.peaks[1].left, v.peaks[1].tg, v.peaks[1].done], [15.3, 14.4, 17, 2.6]);
+});

@@ -61,5 +61,19 @@ async function permCheck() {
 }
 $('perm').onclick = async () => { try { await chrome.permissions.request({ origins: ORIGINS }); } catch (e) {} permCheck(); };
 permCheck();
+// 못 읽었을 때 저장된 화면 글자(연락처 가림)를 복사해 보낼 수 있게
+async function dbgShow() {
+  const { dbgText, dbgAt, lastAt } = await chrome.storage.local.get(['dbgText', 'dbgAt', 'lastAt']);
+  const on = !!(dbgText && (!lastAt || dbgAt > lastAt - 5 * 60e3));
+  $('dbg').style.display = on ? 'block' : 'none';
+  if (on) $('dbgt').value = dbgText;
+}
+$('copy').onclick = async () => {
+  const v = $('dbgt').value;
+  try { await navigator.clipboard.writeText(v); $('copy').textContent = '복사했어요'; }
+  catch (e) { $('dbgt').focus(); $('dbgt').select(); $('copy').textContent = '아래 글자를 길게 눌러 모두 선택 → 복사'; }
+};
+dbgShow();
+chrome.storage.onChanged.addListener(dbgShow);
 chrome.storage.onChanged.addListener(show);
 show();
