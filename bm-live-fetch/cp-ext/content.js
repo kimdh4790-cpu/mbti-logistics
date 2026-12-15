@@ -231,15 +231,33 @@
     window.__dwCpExt = Date.now();
     let nv = ''; try { nv = ((await chrome.storage.local.get('ridersWant')).ridersWant || {}).nav || ''; await chrome.storage.local.remove('ridersWant'); } catch (e) {}
     step('기사별 표 기다리는 중');
-    const ok = await waitFor(() => { const t = body(); return /이름/.test(t) && /(거절|완료)/.test(t); }, 20000);
+    // 머리글은 먼저 그려지고 줄은 늦게 옴(2026-12-15 폰 04:02: 머리글만 있고 '데이터 없음') → '데이터 없음'이 사라질 때까지 기다림
+    const hdr = t => /이름/.test(t) && /(거절|완료)/.test(t);
+    const noData = t => /데이터\s*없음|불러오는\s*중|로딩/.test(t);
+    const ok = await waitFor(() => { const t = body(); return hdr(t) && !noData(t); }, 30000);
     await sleep(2000);
-    await pickMaxRows();
-    await scrollAll();
     const list = [], seen = new Set();
-    const tbls = P.readTablesInPage();
-    for (const t of tbls) for (const o of P.parseRiderTable(t)) {
-      const k = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
-      if (!seen.has(k)) { seen.add(k); list.push(o); }
+    const grab = async hub => {
+      await pickMaxRows();
+      await scrollAll();
+      for (const t of P.readTablesInPage()) for (const o of P.parseRiderTable(t)) {
+        if (!o.h && hub) o.h = hub;
+        const k = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
+        if (!seen.has(k)) { seen.add(k); list.push(o); }
+      }
+    };
+    await grab('');
+    // 전체에서 비면 위쪽 거점 탭마다 눌러 읽음(탭 전환만, 값은 안 바꿈)
+    if (!list.length) {
+      for (const nm of hubNames()) {
+        const b = btn(nm, true); if (!b) continue;
+        step('기사별 표 ' + nm);
+        try { await press(b); } catch (e) {}
+        await waitFor(() => { const t = body(); return hdr(t) && !noData(t); }, 15000);
+        await sleep(1500);
+        await grab(nm);
+      }
+      const a = btn('전체', true); if (a) { try { await press(a); } catch (e) {} }
     }
     if (list.length) {
       try { await chrome.storage.local.set({ riders: { at: Date.now(), list } }); } catch (e) {}
@@ -314,6 +332,9 @@
       const h = e.getAttribute && e.getAttribute('href'); L.push(t + (h && !/^javascript/i.test(h) ? ' <' + h.split('?')[0].slice(0, 60) + '>' : ''));
       if (L.length >= 60) break;
     }
+    // 정산서 화면은 날짜 고르기·내려받기 칸일 수 있어 입력 칸·프레임도 적음(값은 안 넣음)
+    for (const e of document.querySelectorAll('input,select')) { if (L.length >= 80) break; L.push('[칸 ' + (e.type || e.tagName).toLowerCase() + (e.placeholder ? ' ' + e.placeholder.slice(0, 20) : '') + ']'); }
+    const fr = document.querySelectorAll('iframe'); if (fr.length) L.push('[프레임 ' + fr.length + '개 ' + [...fr].map(f => (f.getAttribute('src') || '').split('?')[0].slice(0, 60)).join(',') + ']');
     return L.join(' | ');
   };
   async function scoutGet() { try { return (await chrome.storage.local.get('scout')).scout || null; } catch (e) { return null; } }
@@ -325,11 +346,14 @@
   // scout = { at, out:[], next: 다음에 누를 메뉴 번호, pending: 지금 화면을 적어야 함 }. 페이지가 새로 열려도 저장소로 이어 감
   async function scout(sc) {
     window.__dwCpExt = Date.now();
-    await waitFor(() => body().replace(/\s/g, '').length > 30, 20000);
+    // 위쪽 거점 탭 글자만 먼저 그려지고 본문은 늦게 옴(2026-12-15 폰: 정산서·설정 화면이 탭 글자만 남음) → 본문이 생길 때까지 기다림
+    const full = () => { const t = body(); return t.replace(/\s/g, '').length > 80 && !/데이터\s*없음|불러오는\s*중|로딩/.test(t); };
+    await waitFor(full, 25000);
     await sleep(3000);
     for (let guard = 0; guard < 12; guard++) {
       window.__dwCpExt = Date.now();
       if (sc.pending) {
+        await waitFor(full, 20000); await sleep(1500);
         await scrollAll();
         const label = sc.next === 0 ? '시작 화면' : '아래 메뉴 ' + sc.next + '번째 ' + location.pathname;
         sc.out.push({ label, path: location.pathname.slice(0, 80), btns: '[메뉴] ' + navDesc() + ' || ' + mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000) });
@@ -363,6 +387,19 @@
     let rw = null; try { rw = (await chrome.storage.local.get('ridersWant')).ridersWant; } catch (e) {}
     if (rw && Date.now() - rw.at < 3 * 60e3) return readRiderPage();
     return run();
+  }
+  // 폰에서 뒤쪽(알람)이 잠들어 04:01~14:37 한 번도 안 돎(2026-12-15) → 쿠팡 화면이 떠 있는 동안은 화면 쪽에서 5분마다 '차례 됐나' 알림
+  if (!window.__dwTick) {
+    window.__dwTick = 1;
+    const tick = async () => {
+      try {
+        if (document.hidden) return;
+        const s = await chrome.storage.local.get(['tryAt', 'key']);
+        if (s.key && (!s.tryAt || Date.now() - s.tryAt > 62 * 60e3)) send({ cmd: 'tick' });
+      } catch (e) {}
+    };
+    setInterval(tick, 5 * 60e3);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(tick, 5000); });
   }
   // 어떤 이유로든 멈추면 마지막 단계와 화면 글자를 남김
   main().catch(e => send({ kind: 'seen', diag: Object.assign(diag(body()), { err: String(e && e.message || e).slice(0, 80), snip: snip() }) }));

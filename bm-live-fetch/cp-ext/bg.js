@@ -134,6 +134,8 @@ chrome.alarms.onAlarm.addListener(a => {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
+    // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
+    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 60 * 60e3) { setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
     if (m && m.cmd === 'scout') { await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 }); await openDash(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
