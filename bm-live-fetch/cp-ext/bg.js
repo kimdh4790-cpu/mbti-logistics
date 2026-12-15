@@ -57,7 +57,7 @@ async function collect(force) {
   const { key, riderUrl, scout } = await st.get(['key', 'riderUrl', 'scout']);
   if (!key) { badge('키', '#c9a84c'); return; }
   // 하단 탭 읽는 중이면 이번 차례는 건너뜀 (화면을 옮기면 둘 다 망가짐)
-  if (!force && scout && !scout.done && Date.now() - scout.at < 6 * 60e3) return;
+  if (!force && scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
   // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
   const how = await openDash(force);

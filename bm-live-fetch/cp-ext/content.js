@@ -391,7 +391,7 @@
   }
   async function main() {
     const sc = await scoutGet();
-    if (sc && !sc.done && Date.now() - sc.at < 6 * 60e3) return scout(sc);
+    if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3) return scout(sc);
     let rw = null, w = {}; try { w = await chrome.storage.local.get(['ridersWant', 'want', 'ridersFor', 'ridersN']); rw = w.ridersWant; } catch (e) {}
     if (rw && Date.now() - rw.at < 5 * 60e3) return readRiderPage();
     // 시계(기사별) 화면에서는 거점 숫자 읽기(run)를 하지 않음 (2026-12-15 16:08 폰: 기사 표를 협력사 표로 잘못 읽어 '숫자 없음' 7번)
@@ -413,7 +413,17 @@
       } catch (e) {}
     };
     setInterval(tick, 5 * 60e3);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(tick, 5000); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      setTimeout(tick, 5000);
+      // 하단 탭 읽는 중 팝업을 열면 쿠팡 화면이 뒤로 가 멈춤(2026-12-15 16:47 폰: 2개째에서 멈춤) → 돌아오면 이어 감
+      setTimeout(async () => {
+        try {
+          const sc = await scoutGet();
+          if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3 && Date.now() - (window.__dwCpExt || 0) > 15e3) { window.__dwCpExt = Date.now(); scout(sc).catch(() => {}); }
+        } catch (e) {}
+      }, 1500);
+    });
   }
   // 어떤 이유로든 멈추면 마지막 단계와 화면 글자를 남김
   main().catch(e => send({ kind: 'seen', diag: Object.assign(diag(body()), { err: String(e && e.message || e).slice(0, 80), snip: snip() }) }));
