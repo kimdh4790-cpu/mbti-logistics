@@ -19819,6 +19819,13 @@ function _clCss(){return _blBotCss()+'<style>.cl-fs11 .cl-u{font-size:11px!impor
   +'.cl-pill{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}.cl-pill.on{border-color:#08101f;background:#08101f;color:#fff}'
   +'.cl-h{font-size:14px;font-weight:800;margin:4px 0 0}</style>';}
 // 오늘의 실적 (어두운 카드, 배민 거점 카드와 같은 모션)
+// 마지막 수집이 90분 넘게 지나면 LIVE 대신 '멈춤 · n시간 전' (2026-12-15 03:40 숫자가 오후까지 LIVE 로 보였음)
+function _clLive(at){
+  var t=at?new Date(at).getTime():0,m=t?Math.floor((Date.now()-t)/60000):1e9;
+  if(m<=90)return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span>';
+  var ago=m>=1e8?'수집 없음':m<120?m+'분 전':m<2880?Math.floor(m/60)+'시간 전':Math.floor(m/1440)+'일 전';
+  return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#f2a65a">멈춤 · '+ago+'</span>';
+}
 function _clTodayHtml(v,at){
   var T=(v&&v.today)||{},cu=function(x){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>';};
   var C=2*Math.PI*44,p=T.pct==null?0:Math.max(0,Math.min(100,+T.pct)),off=C*(1-p/100),col=(+T.pct||0)>=100?'#c9a84c':'#3ddc97';
@@ -19826,7 +19833,7 @@ function _clTodayHtml(v,at){
   var sm=function(l,x){return '<span style="white-space:nowrap">'+l+' <b style="color:#fff">'+x+'</b></span>';};
   setTimeout(_blBotAnim,30);
   return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;font-family:Pretendard,-apple-system,sans-serif">'
-    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px">쿠팡이츠 오늘의 실적<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px">쿠팡이츠 오늘의 실적'+_clLive(at)+'</div>'
     +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(v&&v.range?esc(v.range):'오늘')+(at?' · '+_blHm(at)+' 수집':'')+'</div></div>'
     +(T.st?'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,.1);color:rgba(255,255,255,.8)">'+esc(T.st)+'</span>':'')+'</div>'
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'
@@ -19869,7 +19876,7 @@ function _clMineHtml(mine,at){
     var need=acc!=null&&acc<90&&r.rej?Math.max(0,Math.ceil(9*r.rej-r.done)):0;
     var msg=acc==null?'오늘 첫 배달을 기다리고 있어요.':acc>=100?'거절 없이 달리는 중이에요. 오늘도 최고예요!':acc>=90?'수락률 90% 이상 유지 중이에요. 이대로만 가요!':'연속 '+need+'건 수락하면 90%로 올라가요.';
     return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:10px;font-family:Pretendard,-apple-system,sans-serif">'
-      +'<div><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px">'+(nm?esc(nm)+' 님':'내 현황')+'<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span></div>'
+      +'<div><div style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px">'+(nm?esc(nm)+' 님':'내 현황')+''+_clLive(at)+'</div>'
       +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+((r.hs&&r.hs.length?r.hs:r.h?[r.h]:[]).length?esc((r.hs&&r.hs.length?r.hs:[r.h]).join(' · '))+(r.hs&&r.hs.length>1?' 합산':'')+' · ':'')+'쿠팡이츠 오늘 내 현황'+(at?' · '+_blHm(at):'')+'</div></div>'
       +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'
       +'<div style="position:relative;width:104px;height:104px;flex:none"><svg viewBox="0 0 100 100" width="104" height="104" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/><circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'

@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -20,6 +20,7 @@ async function show() {
   } else if (s.key) L.push(['아직 보낸 적 없음', '']);
   if (s.tryAt && (!s.lastAt || s.tryAt > s.lastAt)) L.push(['마지막 시도: ' + t(s.tryAt) + (s.tryHow === 'new' ? ' (실시간 현황 탭을 새로 엶)' : s.tryHow === 'found' ? ' (열린 탭 새로고침)' : ''), '']);
   if (s.step && s.stepAt && s.tryAt && s.stepAt >= s.tryAt && (!s.lastAt || s.stepAt > s.lastAt)) L.push(['진행: ' + s.step + ' (' + t(s.stepAt) + ')', '']);
+  if (s.navInfo && s.tryAt && s.navInfo.at >= s.tryAt) L.push(['아래 메뉴: ' + (s.navInfo.n ? s.navInfo.n + '개 찾음' : '못 찾음 (주소로 이동)'), s.navInfo.n ? '' : 'bad']);
   const d = s.diag;
   if (d && d.kind === 'noreply' && (!s.lastAt || d.at > s.lastAt)) {
     let why = '쿠팡이츠 화면에서 답이 없음';
@@ -54,6 +55,10 @@ $('now').onclick = async () => {
   await chrome.runtime.sendMessage({ cmd: 'now' });
   setTimeout(show, 60000);
 };
+$('scout').onclick = async () => {
+  lines($('st'), [['쿠팡이츠 화면으로 넘어가요. 아래 메뉴를 하나씩 저절로 눌러 글자만 읽어요(설정 값은 안 바꿔요). 1~2분 그대로 두었다가 이 창을 열어 [화면 글자 복사]를 눌러 주세요.', '']]);
+  await chrome.runtime.sendMessage({ cmd: 'scout' });
+};
 // 파이어폭스(폰)는 사이트 접근을 따로 허용해야 함
 const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
 async function permCheck() {
@@ -64,7 +69,7 @@ permCheck();
 // 못 읽었을 때 저장된 화면 글자(연락처 가림)를 복사해 보낼 수 있게
 async function dbgShow() {
   const { dbgText, dbgAt, lastAt } = await chrome.storage.local.get(['dbgText', 'dbgAt', 'lastAt']);
-  const on = !!(dbgText && (!lastAt || dbgAt > lastAt - 5 * 60e3));
+  const on = !!(dbgText && (!lastAt || dbgAt > lastAt - 5 * 60e3 || /^\[하단 탭/.test(dbgText)));
   $('dbg').style.display = on ? 'block' : 'none';
   if (on) $('dbgt').value = dbgText;
 }

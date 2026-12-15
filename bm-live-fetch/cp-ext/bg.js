@@ -54,8 +54,10 @@ async function openDash(show) {
 }
 
 async function collect(force) {
-  const { key, riderUrl } = await st.get(['key', 'riderUrl']);
+  const { key, riderUrl, scout } = await st.get(['key', 'riderUrl', 'scout']);
   if (!key) { badge('키', '#c9a84c'); return; }
+  // 하단 탭 읽는 중이면 이번 차례는 건너뜀 (화면을 옮기면 둘 다 망가짐)
+  if (!force && scout && !scout.done && Date.now() - scout.at < 6 * 60e3) return;
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
   // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
   const how = await openDash(force);
@@ -108,15 +110,23 @@ async function flush() {
   const body = { vals: s.dash.vals };
   if (s.dash.sites && Object.keys(s.dash.sites).length) body.sites = s.dash.sites;
   if (s.riders && Date.now() - s.riders.at < 10 * 60e3) body.riders = s.riders.list;
+  await sendBody(body, 0);
+}
+// 보내기 + 연결이 끊겨 실패하면(04:01 폰 'NetworkError') 2분 뒤 두 번까지 다시 보냄
+async function sendBody(body, tries) {
   const r = await post(body);
   const ok = r.status >= 200 && r.status < 300;
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text, lastPct: s.dash.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null });
+  const retry = !ok && r.status === 0 && tries < 2 && !/연결 키/.test(r.text);
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
+  if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
   badge(ok ? '' : '오류', '#d64545');
 }
+async function retrySend() { const { pend } = await st.get('pend'); if (pend && pend.body) await sendBody(pend.body, pend.tries); }
 
 chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'cp') collect(false);
   if (a.name === 'flush') flush();
+  if (a.name === 'retry') retrySend();
   if (a.name === 'check') check(false);
   if (a.name === 'check2') check(true);
 });
@@ -124,6 +134,8 @@ chrome.alarms.onAlarm.addListener(a => {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
+    // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
+    if (m && m.cmd === 'scout') { await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 }); await openDash(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
     if (m.kind === 'hello') { await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) }); return; }
     if (m.kind === 'step') { const { stepT } = await st.get('stepT'); if (stepT && m.t && m.t < stepT) return; await st.set({ stepT: m.t || Date.now() }); await st.set({ step: String(m.step || '').slice(0, 90), stepAt: Date.now(), snip: String(m.snip || '').slice(0, 90) }); return; }
@@ -138,7 +150,9 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       // 사람이 화면을 자주 열어도 5분에 한 번만 보냄. 30분 차례(want)면: 다 읽었으면(done) 바로, 전체만 먼저 온 것이면 3분 뒤(그 사이 다 읽으면 그때)
       if (want || !lastAt || Date.now() - lastAt > 5 * 60e3) chrome.alarms.create('flush', { delayInMinutes: m.partial ? 3 : 0.1 });
     } else if (m.kind === 'riders') {
-      await st.set({ riders: { at: Date.now(), list: m.riders || [] } });
+      // 시계 메뉴 표가 비면 거점 화면에서 읽은 라이더를 그대로 둠
+      if (Array.isArray(m.riders) && m.riders.length) await st.set({ riders: { at: Date.now(), list: m.riders } });
+      if (m.done) { await st.set({ step: '다 읽음' + (m.riders && m.riders.length ? ' · 기사 ' + m.riders.length + '명' : ''), stepAt: Date.now(), stepT: Date.now() }); chrome.alarms.create('flush', { delayInMinutes: 0.1 }); }
     } else if (m.kind === 'seen' || m.kind === 'bad') {
       // 화면을 다 못 읽음: 무엇이 보였는지만 남김(글자 내용은 안 남김) → 팝업에 표시
       await st.set({ diag: Object.assign({ at: Date.now(), kind: m.kind }, m.diag || {}) });
@@ -150,5 +164,5 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
     }
   })();
-  return !!(m && m.cmd === 'now');
+  return !!(m && (m.cmd === 'now' || m.cmd === 'scout'));
 });
