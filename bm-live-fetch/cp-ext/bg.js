@@ -54,10 +54,12 @@ async function openDash(show) {
 }
 
 async function collect(force) {
-  const { key, riderUrl, scout } = await st.get(['key', 'riderUrl', 'scout']);
+  const { key, riderUrl, scout, settleWant } = await st.get(['key', 'riderUrl', 'scout', 'settleWant']);
   if (!key) { badge('키', '#c9a84c'); return; }
   // 하단 탭 읽는 중이면 이번 차례는 건너뜀 (화면을 옮기면 둘 다 망가짐)
   if (!force && scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
+  // 정산서 읽는 중(5분 안)이면 이번 차례는 5분 뒤로 미룸
+  if (!force && settleWant && Date.now() - (settleWant.busy || settleWant.at) < 3 * 60e3) { chrome.alarms.create('cp2', { delayInMinutes: 4 }); return; }
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
   // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
   const how = await openDash(force);
@@ -156,7 +158,7 @@ async function settleFetch(list) {
 async function retrySend() { const { pend } = await st.get('pend'); if (pend && pend.body) await sendBody(pend.body, pend.tries); }
 
 chrome.alarms.onAlarm.addListener(a => {
-  if (a.name === 'cp') collect(false);
+  if (a.name === 'cp' || a.name === 'cp2') collect(false);
   if (a.name === 'flush') flush();
   if (a.name === 'retry') retrySend();
   if (a.name === 'check') check(false);
@@ -165,13 +167,14 @@ chrome.alarms.onAlarm.addListener(a => {
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
-    if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
+    // 1.1.2 폰(19:01): 하단 탭 읽기·정산서·1시간 차례가 겹쳐 서로 화면을 옮김 → 다른 일을 시키면 하단 탭 읽기는 끝냄
+    if (m && m.cmd === 'now') { await st.set({ scout: null, settleWant: null }); await collect(true); reply({ ok: true }); return; }
     // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
     if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 60 * 60e3) { setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
     // 정산서만 지금 받기 (팝업 버튼, 2026-12-15 18:22 폰: 정산서 줄이 안 떠서 바로 시험할 길) — 정산서 화면을 열어 파일 주소만 읽음
     if (m && m.cmd === 'settleNow') {
-      await st.set({ settleWant: { at: Date.now() }, settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 여는 중…'] } });
+      await st.set({ scout: null, settleWant: { at: Date.now() }, settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 여는 중…'] } });
       const SD = 'https://partner.coupangeats.com/page/settlement-download';
       let tabs = []; try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
       if (tabs[0]) { await chrome.tabs.update(tabs[0].id, { url: SD, active: true }); } else await chrome.tabs.create({ url: SD, active: true });

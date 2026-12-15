@@ -295,7 +295,8 @@
   // 탭 전환만 누름(쿠팡 값 안 바꿈). 실제 화면(2026-12-15 17:49): '12월 14일(월) 6:00 ~ 12월 15일(화) 5:59', 전체 파일 받기, 거점마다 누리로지스_부산_<거점>_<번호>.xlsx 링크(3pl-settlement.coupangeats.com)
   async function readSettle() {
     window.__dwCpExt = Date.now();
-    try { await chrome.storage.local.remove('settleWant'); } catch (e) {}
+    // at:0 → 다시 열려도 또 읽지 않음, busy → 그동안 1시간 차례가 화면을 옮기지 않음
+    try { await chrome.storage.local.set({ settleWant: { at: 0, busy: Date.now() } }); } catch (e) {}
     step('정산서 읽는 중');
     // 1.1.1 폰(18:38): '정산서 화면 읽는 중'에서 2분 넘게 멈춤 → 단계마다 팝업에 남기고, 오류·시간 초과(100초)여도 찾은 만큼 보내고 홈으로
     const note = async x => { try { await chrome.storage.local.set({ settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면: ' + x] } }); } catch (e) {} };
@@ -310,7 +311,7 @@
     let fin = false;
     const finish = async why => {
       if (fin) return; fin = true;
-      try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); } catch (e) {}
+      try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); await chrome.storage.local.remove('settleWant'); } catch (e) {}
       if (out.length) send({ kind: 'settleLinks', list: out });
       else { await note('파일 못 찾음' + (why ? ' (' + why + ')' : '')); await keepText('정산서 파일 못 찾음' + (why ? ' · ' + why : '')); }
       step('정산서 파일 ' + out.length + '개 찾음' + (why ? ' · ' + why : ''));
