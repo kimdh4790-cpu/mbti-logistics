@@ -125,7 +125,7 @@
     const t = body();
     const vals = P.parseDash(t);
     if (!P.looksValid(vals)) return null;
-    vals.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
+    vals.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/));
     return vals;
   }
 
@@ -177,7 +177,7 @@
       if (names.length) { step('사람이 보는 화면이라 안 누름'); return; }
       const v = P.parseDash(body());
       if (!P.looksValid(v)) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip() }) });
-      v.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
+      v.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/));
       return save(v, null, null, true);
     }
     try { window.scrollTo(0, 0); } catch (e) {}
@@ -185,7 +185,7 @@
     step('전체 읽는 중');
     const allTab = btn('전체', true);
     if (allTab && names.length) await tryStep('전체 탭', () => press(allTab));
-    const hubs = (await tryStep('협력사 표', () => P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/)))) || [];
+    const hubs = (await tryStep('협력사 표', () => P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/)))) || [];
     // 거점 목록은 협력사 표에 있는 이름을 우선 (위쪽 탭 줄에 다른 글자가 섞여도 안전)
     if (hubs.length) { const tn = hubs.map(h => h.n).filter(n => btn(n, true)); if (tn.length) names.splice(0, names.length, ...tn); }
     const allV = P.parseDash(body());
@@ -229,7 +229,14 @@
   // 시계 메뉴 화면: 협력사·이름·상태·거절/무시·취소·완료 표. 연락처는 연결용으로만 보내고 서버는 저장 안 함
   async function readRiderPage() {
     window.__dwCpExt = Date.now();
-    let nv = ''; try { nv = ((await chrome.storage.local.get('ridersWant')).ridersWant || {}).nav || ''; await chrome.storage.local.remove('ridersWant'); } catch (e) {}
+    let nv = '', tries = 0;
+    try {
+      const g = await chrome.storage.local.get(['ridersWant', 'want', 'ridersFor', 'ridersN']);
+      nv = (g.ridersWant || {}).nav || '';
+      tries = g.ridersFor === g.want ? (g.ridersN || 0) : 0;
+      await chrome.storage.local.set({ ridersFor: g.want, ridersN: tries + 1 });
+      await chrome.storage.local.remove('ridersWant');
+    } catch (e) {}
     step('기사별 표 기다리는 중');
     // 머리글은 먼저 그려지고 줄은 늦게 옴(2026-12-15 폰 04:02: 머리글만 있고 '데이터 없음') → '데이터 없음'이 사라질 때까지 기다림
     const hdr = t => /이름/.test(t) && /(거절|완료)/.test(t);
@@ -248,7 +255,8 @@
     };
     await grab('');
     // 전체에서 비면 위쪽 거점 탭마다 눌러 읽음(탭 전환만, 값은 안 바꿈)
-    if (!list.length) {
+    // 거점 탭이 새 페이지로 넘어가면 처음부터 다시 오므로 두 번째부터는 안 누름
+    if (!list.length && tries === 0) {
       for (const nm of hubNames()) {
         const b = btn(nm, true); if (!b) continue;
         step('기사별 표 ' + nm);
@@ -260,7 +268,7 @@
       const a = btn('전체', true); if (a) { try { await press(a); } catch (e) {} }
     }
     if (list.length) {
-      try { await chrome.storage.local.set({ riders: { at: Date.now(), list } }); } catch (e) {}
+      try { await chrome.storage.local.set({ riders: { at: Date.now(), list }, ridersN: 9 }); } catch (e) {}
       send({ kind: 'riders', riders: list, done: true });
       step('다 읽음 · 기사 ' + list.length + '명');
     } else {
@@ -384,8 +392,14 @@
   async function main() {
     const sc = await scoutGet();
     if (sc && !sc.done && Date.now() - sc.at < 6 * 60e3) return scout(sc);
-    let rw = null; try { rw = (await chrome.storage.local.get('ridersWant')).ridersWant; } catch (e) {}
-    if (rw && Date.now() - rw.at < 3 * 60e3) return readRiderPage();
+    let rw = null, w = {}; try { w = await chrome.storage.local.get(['ridersWant', 'want', 'ridersFor', 'ridersN']); rw = w.ridersWant; } catch (e) {}
+    if (rw && Date.now() - rw.at < 5 * 60e3) return readRiderPage();
+    // 시계(기사별) 화면에서는 거점 숫자 읽기(run)를 하지 않음 (2026-12-15 16:08 폰: 기사 표를 협력사 표로 잘못 읽어 '숫자 없음' 7번)
+    // 1시간 차례 중이고 이번 차례 기사 표를 아직 못 읽었으면 기사 표만 읽음(최대 2번), 아니면 사람이 보는 화면이라 아무것도 안 함
+    if (/rider-performance/.test(location.pathname)) {
+      if (w.want && Date.now() - w.want < 10 * 60e3 && (w.ridersFor !== w.want || (w.ridersN || 0) < 2)) return readRiderPage();
+      return;
+    }
     return run();
   }
   // 폰에서 뒤쪽(알람)이 잠들어 04:01~14:37 한 번도 안 돎(2026-12-15) → 쿠팡 화면이 떠 있는 동안은 화면 쪽에서 5분마다 '차례 됐나' 알림
