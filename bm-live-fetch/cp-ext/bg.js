@@ -129,12 +129,15 @@ async function settleFetch(list) {
   const g = await st.get(['settleSent', 'key']);
   if (!g.key || !Array.isArray(list)) return;
   const sent = g.settleSent || {}, lines = [];
+  // 받는 중에도 팝업에 보이게 먼저 적어 둠 (끝까지 못 가도 어디서 멈췄는지 알 수 있게)
+  await st.set({ settleRes: { at: Date.now(), n: list.length, lines: list.length ? ['파일 ' + list.length + '개 받는 중…'] : ['화면에서 파일을 못 찾음'] } });
   for (const l of list.slice(0, 10)) {
     if (!l || !l.href || !/^https:\/\/3pl-settlement\.coupangeats\.com\//.test(l.href)) continue;
     const id = (l.kind || '') + '|' + (l.label || '') + '|' + (l.name || '');
     if (sent[id]) continue;
     try {
-      const f = await fetch(l.href, { credentials: 'include' });
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 40000);
+      const f = await fetch(l.href, { credentials: 'include', signal: ac.signal }).finally(() => clearTimeout(to));
       const b = new Uint8Array(await f.arrayBuffer());
       const host = (() => { try { return new URL(f.url).host; } catch (e) { return ''; } })();
       if (!f.ok) { lines.push(l.name + ' 받기 실패 ' + f.status + ' ' + host); continue; }
@@ -166,6 +169,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
     if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 60 * 60e3) { setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
+    // 정산서만 지금 받기 (팝업 버튼, 2026-12-15 18:22 폰: 정산서 줄이 안 떠서 바로 시험할 길) — 정산서 화면을 열어 파일 주소만 읽음
+    if (m && m.cmd === 'settleNow') {
+      await st.set({ settleWant: { at: Date.now() }, settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 여는 중…'] } });
+      const SD = 'https://partner.coupangeats.com/page/settlement-download';
+      let tabs = []; try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
+      if (tabs[0]) { await chrome.tabs.update(tabs[0].id, { url: SD, active: true }); } else await chrome.tabs.create({ url: SD, active: true });
+      reply({ ok: true }); return;
+    }
     if (m && m.cmd === 'scout') { await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 }); await openDash(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
     if (m.kind === 'hello') { await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) }); return; }
@@ -197,5 +208,5 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
     }
   })();
-  return !!(m && (m.cmd === 'now' || m.cmd === 'scout'));
+  return !!(m && (m.cmd === 'now' || m.cmd === 'scout' || m.cmd === 'settleNow'));
 });

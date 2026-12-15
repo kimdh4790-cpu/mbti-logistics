@@ -297,6 +297,7 @@
     window.__dwCpExt = Date.now();
     try { await chrome.storage.local.remove('settleWant'); } catch (e) {}
     step('정산서 읽는 중');
+    try { await chrome.storage.local.set({ settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 읽는 중…'] } }); } catch (e) {}
     const links = () => [...document.querySelectorAll('a[href]')].filter(a => /3pl-settlement\./.test(a.href)).map(a => ({ name: tx(a).slice(0, 100), href: a.href }));
     const label = () => { const m = body().match(/\d{1,2}월\s*\d{1,2}일[^\n~]{0,20}~[^\n]{0,30}/); return m ? m[0].replace(/\s+/g, ' ').trim().slice(0, 60) : ''; };
     const out = [], seen = new Set();
@@ -442,6 +443,8 @@
     if (/settlement-download/.test(location.pathname)) {
       let sw = null; try { sw = (await chrome.storage.local.get('settleWant')).settleWant; } catch (e) {}
       if (sw && Date.now() - sw.at < 5 * 60e3) return readSettle();
+      // 1.1.0 폰(18:21): 정산서 화면에 머물렀는데 팝업에 아무 흔적이 없음 → 왜 안 읽었는지 남김
+      try { await chrome.storage.local.set({ settleSeen: { at: Date.now(), why: sw ? '요청이 ' + Math.round((Date.now() - sw.at) / 60e3) + '분 지남' : '요청 없음(사람이 연 화면)' } }); } catch (e) {}
       return;
     }
     // 시계(기사별) 화면에서는 거점 숫자 읽기(run)를 하지 않음 (2026-12-15 16:08 폰: 기사 표를 협력사 표로 잘못 읽어 '숫자 없음' 7번)

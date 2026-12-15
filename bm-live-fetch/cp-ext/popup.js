@@ -7,9 +7,9 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt']);
   if (s.key && !$('key').value) $('key').value = s.key;
-  const L = [];
+  const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
   if (s.needLogin) L.push(['쿠팡이츠 로그인이 풀렸어요. 파트너 사이트에 다시 로그인해 주세요.', 'bad']);
   if (s.lastAt) {
@@ -19,9 +19,11 @@ async function show() {
     if (!ok && s.lastText) L.push(['' + String(s.lastText).replace(/[<>&]/g, '') + '', 'bad']);
   } else if (s.key) L.push(['아직 보낸 적 없음', '']);
   if (s.tryAt && (!s.lastAt || s.tryAt > s.lastAt)) L.push(['마지막 시도: ' + t(s.tryAt) + (s.tryHow === 'new' ? ' (실시간 현황 탭을 새로 엶)' : s.tryHow === 'found' ? ' (열린 탭 새로고침)' : ''), '']);
-  if (s.step && s.stepAt && s.tryAt && s.stepAt >= s.tryAt && (!s.lastAt || s.stepAt > s.lastAt)) L.push(['진행: ' + s.step + ' (' + t(s.stepAt) + ')', '']);
+  if (s.step && s.stepAt && ((s.tryAt && s.stepAt >= s.tryAt && (!s.lastAt || s.stepAt > s.lastAt)) || /정산서/.test(s.step))) L.push(['진행: ' + s.step + ' (' + t(s.stepAt) + ')', '']);
   if (s.navInfo && s.tryAt && s.navInfo.at >= s.tryAt) L.push(['아래 메뉴: ' + (s.navInfo.n ? s.navInfo.n + '개 찾음' : '못 찾음 (주소로 이동)'), s.navInfo.n ? '' : 'bad']);
   if (s.settleRes && s.settleRes.at) L.push(['정산서 (' + t(s.settleRes.at) + '): ' + (s.settleRes.lines && s.settleRes.lines.length ? s.settleRes.lines.join(' / ') : '새 파일 없음 (' + (s.settleRes.n || 0) + '개 확인)'), (s.settleRes.lines || []).some(x => /실패|오류|큼|빈/.test(x)) ? 'bad' : '']);
+  if (!s.settleRes && s.settleSeen) L.push(['정산서 화면 봤지만 안 읽음 (' + t(s.settleSeen.at) + ' · ' + s.settleSeen.why + ')', '']);
+  if (!s.settleRes && !s.settleSeen) L.push(['정산서: 아직 안 들름 → [정산서 지금 받기]로 시험할 수 있어요', '']);
   const sc = s.scout;
   if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3) L.push(['하단 탭 읽는 중 (' + ((sc.out || []).length) + '개째). 쿠팡 화면으로 돌아가 1~2분 두면 이어서 읽어요. 끝나면 아래 글자 맨 위에 [하단 탭 모두 읽기 끝]이 떠요.', 'bad']);
   const d = s.diag;
@@ -57,6 +59,10 @@ $('now').onclick = async () => {
   lines($('st'), [['쿠팡이츠 화면으로 넘어가요. 2분 동안 그 화면을 그대로 두세요(탭·버튼이 저절로 눌려요). 그다음 이 창을 열어 확인하세요.', '']]);
   await chrome.runtime.sendMessage({ cmd: 'now' });
   setTimeout(show, 60000);
+};
+$('settle').onclick = async () => {
+  lines($('st'), [['쿠팡이츠 정산서 화면으로 넘어가요. 1~2분 그대로 두었다가 이 창을 다시 열어 \'정산서\' 줄을 확인하세요.', '']]);
+  await chrome.runtime.sendMessage({ cmd: 'settleNow' });
 };
 $('scout').onclick = async () => {
   lines($('st'), [['쿠팡이츠 화면으로 넘어가요. 아래 메뉴를 하나씩 저절로 눌러 글자만 읽어요(설정 값은 안 바꿔요). 1~2분 그대로 두었다가 이 창을 열어 [화면 글자 복사]를 눌러 주세요.', '']]);
