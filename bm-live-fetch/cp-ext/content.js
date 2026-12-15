@@ -125,7 +125,7 @@
     const t = body();
     const vals = P.parseDash(t);
     if (!P.looksValid(vals)) return null;
-    vals.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
+    vals.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/));
     return vals;
   }
 
@@ -177,7 +177,7 @@
       if (names.length) { step('사람이 보는 화면이라 안 누름'); return; }
       const v = P.parseDash(body());
       if (!P.looksValid(v)) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip() }) });
-      v.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/));
+      v.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/));
       return save(v, null, null, true);
     }
     try { window.scrollTo(0, 0); } catch (e) {}
@@ -185,7 +185,7 @@
     step('전체 읽는 중');
     const allTab = btn('전체', true);
     if (allTab && names.length) await tryStep('전체 탭', () => press(allTab));
-    const hubs = (await tryStep('협력사 표', () => P.parseHubTable(P.findTable(P.readTablesInPage(), /협력사/)))) || [];
+    const hubs = (await tryStep('협력사 표', () => P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/)))) || [];
     // 거점 목록은 협력사 표에 있는 이름을 우선 (위쪽 탭 줄에 다른 글자가 섞여도 안전)
     if (hubs.length) { const tn = hubs.map(h => h.n).filter(n => btn(n, true)); if (tn.length) names.splice(0, names.length, ...tn); }
     const allV = P.parseDash(body());
@@ -229,20 +229,46 @@
   // 시계 메뉴 화면: 협력사·이름·상태·거절/무시·취소·완료 표. 연락처는 연결용으로만 보내고 서버는 저장 안 함
   async function readRiderPage() {
     window.__dwCpExt = Date.now();
-    let nv = ''; try { nv = ((await chrome.storage.local.get('ridersWant')).ridersWant || {}).nav || ''; await chrome.storage.local.remove('ridersWant'); } catch (e) {}
+    let nv = '', tries = 0;
+    try {
+      const g = await chrome.storage.local.get(['ridersWant', 'want', 'ridersFor', 'ridersN']);
+      nv = (g.ridersWant || {}).nav || '';
+      tries = g.ridersFor === g.want ? (g.ridersN || 0) : 0;
+      await chrome.storage.local.set({ ridersFor: g.want, ridersN: tries + 1 });
+      await chrome.storage.local.remove('ridersWant');
+    } catch (e) {}
     step('기사별 표 기다리는 중');
-    const ok = await waitFor(() => { const t = body(); return /이름/.test(t) && /(거절|완료)/.test(t); }, 20000);
+    // 머리글은 먼저 그려지고 줄은 늦게 옴(2026-12-15 폰 04:02: 머리글만 있고 '데이터 없음') → '데이터 없음'이 사라질 때까지 기다림
+    const hdr = t => /이름/.test(t) && /(거절|완료)/.test(t);
+    const noData = t => /데이터\s*없음|불러오는\s*중|로딩/.test(t);
+    const ok = await waitFor(() => { const t = body(); return hdr(t) && !noData(t); }, 30000);
     await sleep(2000);
-    await pickMaxRows();
-    await scrollAll();
     const list = [], seen = new Set();
-    const tbls = P.readTablesInPage();
-    for (const t of tbls) for (const o of P.parseRiderTable(t)) {
-      const k = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
-      if (!seen.has(k)) { seen.add(k); list.push(o); }
+    const grab = async hub => {
+      await pickMaxRows();
+      await scrollAll();
+      for (const t of P.readTablesInPage()) for (const o of P.parseRiderTable(t)) {
+        if (!o.h && hub) o.h = hub;
+        const k = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
+        if (!seen.has(k)) { seen.add(k); list.push(o); }
+      }
+    };
+    await grab('');
+    // 전체에서 비면 위쪽 거점 탭마다 눌러 읽음(탭 전환만, 값은 안 바꿈)
+    // 거점 탭이 새 페이지로 넘어가면 처음부터 다시 오므로 두 번째부터는 안 누름
+    if (!list.length && tries === 0) {
+      for (const nm of hubNames()) {
+        const b = btn(nm, true); if (!b) continue;
+        step('기사별 표 ' + nm);
+        try { await press(b); } catch (e) {}
+        await waitFor(() => { const t = body(); return hdr(t) && !noData(t); }, 15000);
+        await sleep(1500);
+        await grab(nm);
+      }
+      const a = btn('전체', true); if (a) { try { await press(a); } catch (e) {} }
     }
     if (list.length) {
-      try { await chrome.storage.local.set({ riders: { at: Date.now(), list } }); } catch (e) {}
+      try { await chrome.storage.local.set({ riders: { at: Date.now(), list }, ridersN: 9 }); } catch (e) {}
       send({ kind: 'riders', riders: list, done: true });
       step('다 읽음 · 기사 ' + list.length + '명');
     } else {
@@ -252,7 +278,52 @@
     }
     // 홈(첫 번째 메뉴)으로 돌려 둠. 이번 차례는 끝났으니 홈 화면에서 다시 누르지 않게 표시
     try { const { want } = await chrome.storage.local.get('want'); await chrome.storage.local.set({ fullFor: want, fullN: 99 }); } catch (e) {}
-    const it = navItems(); if (it[0]) { try { goNav(it[0]); } catch (e) {} } else if (!/peak-dashboard/.test(location.pathname)) location.assign(location.origin + '/page/peak-dashboard');
+    // 정산서(4번째 메뉴)는 3시간에 한 번만 들러 파일 목록을 읽음 (사용자 2026-12-15 "정산서 하루치·일주일치 자동 등록")
+    let sdue = false;
+    try { const g = await chrome.storage.local.get('settleAt'); sdue = !g.settleAt || Date.now() - g.settleAt > 3 * 3600e3; } catch (e) {}
+    if (sdue) {
+      try { await chrome.storage.local.set({ settleWant: { at: Date.now() } }); } catch (e) {}
+      step('정산서 화면으로');
+      const it3 = navItems()[3];
+      if (it3 && /settlement/.test(it3.getAttribute('href') || '')) { try { goNav(it3); } catch (e) {} } else location.assign(location.origin + '/page/settlement-download');
+      return;
+    }
+    goHome();
+  }
+  function goHome() { const it = navItems(); if (it[0]) { try { goNav(it[0]); } catch (e) {} } else if (!/peak-dashboard/.test(location.pathname)) location.assign(location.origin + '/page/peak-dashboard'); }
+  // ── 정산서 화면: '일 정산'·'주 정산' 탭의 거점별 엑셀 주소만 읽어 뒤쪽(bg.js)에 넘김. 파일 받기·DONWAY 로 보내기는 뒤쪽이 함
+  // 탭 전환만 누름(쿠팡 값 안 바꿈). 실제 화면(2026-12-15 17:49): '12월 14일(월) 6:00 ~ 12월 15일(화) 5:59', 전체 파일 받기, 거점마다 누리로지스_부산_<거점>_<번호>.xlsx 링크(3pl-settlement.coupangeats.com)
+  async function readSettle() {
+    window.__dwCpExt = Date.now();
+    try { await chrome.storage.local.remove('settleWant'); } catch (e) {}
+    step('정산서 읽는 중');
+    const links = () => [...document.querySelectorAll('a[href]')].filter(a => /3pl-settlement\./.test(a.href)).map(a => ({ name: tx(a).slice(0, 100), href: a.href }));
+    const label = () => { const m = body().match(/\d{1,2}월\s*\d{1,2}일[^\n~]{0,20}~[^\n]{0,30}/); return m ? m[0].replace(/\s+/g, ' ').trim().slice(0, 60) : ''; };
+    const out = [], seen = new Set();
+    const take = kind => {
+      const L = links(), per = L.filter(l => !/전체\s*파일/.test(l.name) && /\.(xlsx?|zip)$/i.test(l.name));
+      for (const l of (per.length ? per : L)) { const k = l.href.split('?')[0]; if (seen.has(kind + k)) continue; seen.add(kind + k); out.push({ kind, label: label(), name: l.name || k.split('/').pop(), href: l.href }); }
+    };
+    await waitFor(() => links().length > 0, 25000);
+    await sleep(1500);
+    const d = btn('일 정산');
+    if (d) { try { await press(d); } catch (e) {} await waitFor(() => links().length > 0, 10000); }
+    take('day');
+    const w = btn('주 정산');
+    if (w) {
+      const before = label();
+      try { await press(w); } catch (e) {}
+      await waitFor(() => label() && label() !== before && links().length > 0, 12000);
+      await sleep(1000);
+      if (label() !== before) take('week');
+      const d2 = btn('일 정산'); if (d2) { try { await press(d2); } catch (e) {} }
+    }
+    try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); } catch (e) {}
+    send({ kind: 'settleLinks', list: out });
+    step('정산서 파일 ' + out.length + '개 찾음');
+    if (!out.length) await keepText('정산서 파일 못 찾음');
+    await sleep(1500);
+    goHome();
   }
   // ── 하단 탭 둘러보기 (사용자 2026-12-15 "하단 탭들 전부 읽어놔, 나중에 정산서 파일 끌어와 정산 등록까지")
   // 팝업 [하단 탭 모두 읽기] 를 누를 때만. 아래 메뉴(홈·기록·과녁·정산서·설정)를 차례로 눌러 화면 글자만 모음.
@@ -314,6 +385,9 @@
       const h = e.getAttribute && e.getAttribute('href'); L.push(t + (h && !/^javascript/i.test(h) ? ' <' + h.split('?')[0].slice(0, 60) + '>' : ''));
       if (L.length >= 60) break;
     }
+    // 정산서 화면은 날짜 고르기·내려받기 칸일 수 있어 입력 칸·프레임도 적음(값은 안 넣음)
+    for (const e of document.querySelectorAll('input,select')) { if (L.length >= 80) break; L.push('[칸 ' + (e.type || e.tagName).toLowerCase() + (e.placeholder ? ' ' + e.placeholder.slice(0, 20) : '') + ']'); }
+    const fr = document.querySelectorAll('iframe'); if (fr.length) L.push('[프레임 ' + fr.length + '개 ' + [...fr].map(f => (f.getAttribute('src') || '').split('?')[0].slice(0, 60)).join(',') + ']');
     return L.join(' | ');
   };
   async function scoutGet() { try { return (await chrome.storage.local.get('scout')).scout || null; } catch (e) { return null; } }
@@ -325,11 +399,14 @@
   // scout = { at, out:[], next: 다음에 누를 메뉴 번호, pending: 지금 화면을 적어야 함 }. 페이지가 새로 열려도 저장소로 이어 감
   async function scout(sc) {
     window.__dwCpExt = Date.now();
-    await waitFor(() => body().replace(/\s/g, '').length > 30, 20000);
+    // 위쪽 거점 탭 글자만 먼저 그려지고 본문은 늦게 옴(2026-12-15 폰: 정산서·설정 화면이 탭 글자만 남음) → 본문이 생길 때까지 기다림
+    const full = () => { const t = body(); return t.replace(/\s/g, '').length > 80 && !/데이터\s*없음|불러오는\s*중|로딩/.test(t); };
+    await waitFor(full, 25000);
     await sleep(3000);
     for (let guard = 0; guard < 12; guard++) {
       window.__dwCpExt = Date.now();
       if (sc.pending) {
+        await waitFor(full, 20000); await sleep(1500);
         await scrollAll();
         const label = sc.next === 0 ? '시작 화면' : '아래 메뉴 ' + sc.next + '번째 ' + location.pathname;
         sc.out.push({ label, path: location.pathname.slice(0, 80), btns: '[메뉴] ' + navDesc() + ' || ' + mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000) });
@@ -359,10 +436,44 @@
   }
   async function main() {
     const sc = await scoutGet();
-    if (sc && !sc.done && Date.now() - sc.at < 6 * 60e3) return scout(sc);
-    let rw = null; try { rw = (await chrome.storage.local.get('ridersWant')).ridersWant; } catch (e) {}
-    if (rw && Date.now() - rw.at < 3 * 60e3) return readRiderPage();
+    if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3) return scout(sc);
+    let rw = null, w = {}; try { w = await chrome.storage.local.get(['ridersWant', 'want', 'ridersFor', 'ridersN']); rw = w.ridersWant; } catch (e) {}
+    if (rw && Date.now() - rw.at < 5 * 60e3) return readRiderPage();
+    if (/settlement-download/.test(location.pathname)) {
+      let sw = null; try { sw = (await chrome.storage.local.get('settleWant')).settleWant; } catch (e) {}
+      if (sw && Date.now() - sw.at < 5 * 60e3) return readSettle();
+      return;
+    }
+    // 시계(기사별) 화면에서는 거점 숫자 읽기(run)를 하지 않음 (2026-12-15 16:08 폰: 기사 표를 협력사 표로 잘못 읽어 '숫자 없음' 7번)
+    // 1시간 차례 중이고 이번 차례 기사 표를 아직 못 읽었으면 기사 표만 읽음(최대 2번), 아니면 사람이 보는 화면이라 아무것도 안 함
+    if (/rider-performance/.test(location.pathname)) {
+      if (w.want && Date.now() - w.want < 10 * 60e3 && (w.ridersFor !== w.want || (w.ridersN || 0) < 2)) return readRiderPage();
+      return;
+    }
     return run();
+  }
+  // 폰에서 뒤쪽(알람)이 잠들어 04:01~14:37 한 번도 안 돎(2026-12-15) → 쿠팡 화면이 떠 있는 동안은 화면 쪽에서 5분마다 '차례 됐나' 알림
+  if (!window.__dwTick) {
+    window.__dwTick = 1;
+    const tick = async () => {
+      try {
+        if (document.hidden) return;
+        const s = await chrome.storage.local.get(['tryAt', 'key']);
+        if (s.key && (!s.tryAt || Date.now() - s.tryAt > 62 * 60e3)) send({ cmd: 'tick' });
+      } catch (e) {}
+    };
+    setInterval(tick, 5 * 60e3);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      setTimeout(tick, 5000);
+      // 하단 탭 읽는 중 팝업을 열면 쿠팡 화면이 뒤로 가 멈춤(2026-12-15 16:47 폰: 2개째에서 멈춤) → 돌아오면 이어 감
+      setTimeout(async () => {
+        try {
+          const sc = await scoutGet();
+          if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3 && Date.now() - (window.__dwCpExt || 0) > 15e3) { window.__dwCpExt = Date.now(); scout(sc).catch(() => {}); }
+        } catch (e) {}
+      }, 1500);
+    });
   }
   // 어떤 이유로든 멈추면 마지막 단계와 화면 글자를 남김
   main().catch(e => send({ kind: 'seen', diag: Object.assign(diag(body()), { err: String(e && e.message || e).slice(0, 80), snip: snip() }) }));

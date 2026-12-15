@@ -13893,6 +13893,8 @@ function pageDeliverySettle(){
   if(!_db||!_CU){c.innerHTML='<div class="empty">로그인 후 이용하세요</div>';return;}
 
   var did=_CU.dealerId||_CU.uid||'';
+  // 폰이 받아 둔 쿠팡이츠 정산서 자동 등록 (켜 둔 대리점만, 2026-12-15)
+  if(window._cpFilesAuto)setTimeout(function(){window._cpFilesAuto(did);},2500);
   var now=new Date();
   var defaultYm=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
   if(!window._dwSettleYm) window._dwSettleYm=defaultYm;
@@ -19893,7 +19895,7 @@ function _clAdminInit(did){
   window._clA={did:did,doc:null,keyDoc:null,newKey:'',hub:'',pg:0};
   el.innerHTML='<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-st">불러오는 중…</div></div>';
   var q=function(type){return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==',type).get().then(function(qs){var d=null;qs.forEach(function(x){d=x.data();});return d;}).catch(function(){return null;});};
-  Promise.all([q('cp_live'),q('bm_live'),window._ddHubs?null:_dhLoad(did)]).then(function(r){window._clA.doc=r[0];window._clA.keyDoc=r[1];_clAdminRender();if(!(r[0]&&r[0].prevDay))_cpPrevDayRebuild(did);else _cpPrevDayFix(did,r[0]);});
+  Promise.all([q('cp_live'),q('bm_live'),window._ddHubs?null:_dhLoad(did),_cpFilesLoad(did).catch(function(){return null;})]).then(function(r){window._clA.doc=r[0];window._clA.keyDoc=r[1];_clAdminRender();if(!(r[0]&&r[0].prevDay))_cpPrevDayRebuild(did);else _cpPrevDayFix(did,r[0]);});
 }
 function _clAutoHtml(){
   var A=window._clA,d=A.doc||{},k=A.keyDoc||{},h='<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:6px">'
@@ -19933,14 +19935,14 @@ function _clAdminRender(){
   if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
   var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>';
   var _pd=_clPvPick(d);
-  if(!v){el.innerHTML=_cpRsBox()+(_pd?_clCss()+_clPvAdminWrap(_pd,''):'<div class="bs-empty">하루치 정산 파일을 올리면 전날 현황이 여기에 떠요.</div>');return;} // 자동 수집 카드는 뺌 (쿠팡이 막아서 못 씀, 사용자 2026-12-10 '버튼 많다')
+  if(!v){el.innerHTML=_cpFilesHtml()+_cpRsBox()+(_pd?_clCss()+_clPvAdminWrap(_pd,''):'<div class="bs-empty">하루치 정산 파일을 올리면 전날 현황이 여기에 떠요.</div>');return;} // 자동 수집 카드는 뺌 (쿠팡이 막아서 못 씀, 사용자 2026-12-10 '버튼 많다')
   var pills=names.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+['',].concat(names).map(function(n){return '<button type="button" class="cl-pill'+(A.hub===n?' on':'')+'" onclick="_clHub(\''+esc(n).replace(/\\/g,'').replace(/'/g,'')+'\')">'+(n?esc(n):'전체')+'</button>';}).join('')+'</div>':'';
   // 거점(협력사)별 (2026-12-08 '배민처럼 거점 분리'): 거점 버튼을 누르면 오늘 실적·피크타임·주간도 그 거점 값(siteVals)으로
   var sv=A.hub&&S[A.hub]?Object.assign({},S[A.hub],{hubs:v.hubs}):v;
   h+=pills+_clTodayHtml(sv,d.autoAt)+'<div class="bs-sub" style="margin-top:-4px">'+(A.hub?(S[A.hub]?esc(A.hub)+' 거점 값이에요.':esc(A.hub)+' 거점 값이 아직 따로 안 들어와서 협력사 전체 값을 보여 줘요.'):'협력사 전체 값이에요. 거점 버튼을 누르면 거점별로 나눠 봐요.')+'</div>'+_clPeaksHtml(sv)+_clHubsHtml(v,A.hub?[A.hub]:null)+_clWeekHtml(sv)
     +'<div class="cl-h">라이더별 오늘 현황 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'+_clRidersAdminHtml(R,A.hub)+'</div>';
   if(_pd)h+='<div style="height:12px"></div>'+_clPvAdminWrap(_pd,A.hub);
-  el.innerHTML=_cpRsBox()+h;
+  el.innerHTML=_cpFilesHtml()+_cpRsBox()+h;
 }
 
 // ── 쿠팡이츠 '라이더 현황' 붙여넣기 (사용자 2026-12-10 "이렇게.?" — 파트너 라이더 현황 화면 전체 복사)
@@ -19966,6 +19968,86 @@ function _cpRsParse(txt){
   rows.forEach(function(r){r.done=Math.round(r.done*10)/10;});
   var um=String(txt||'').match(/(\d{1,2}:\d{2})\s*업데이트/);
   return {date:date,rows:rows,upd:um?um[1]:''};
+}
+// ── 쿠팡이츠 정산서 파일 (사용자 2026-12-15 "정산서 하루치·일주일치 자동 등록, 하루치는 전날 것")
+// 폰 확장이 파트너 정산서 화면의 거점별 엑셀을 받아 서버(/api/cp-settle-push)에 맡겨 둠 → delivery_sessions/{did}_cpfile_{해시} {kind,label,name,data,done}
+// 등록 = 수동 업로드와 같은 길(_dwCpParseWb → _dwCpSaveParsed, 날짜·거점별 누적, 같은 날짜는 그 값만 바뀜). 하루치 먼저, 일주일치 나중.
+// 자동 등록은 companies.cpAutoSettle 이 켜져 있을 때만(정산 금액이 바뀌므로 대리점이 직접 켬). 비밀번호는 이 브라우저에 기억된 것만 씀(자동일 때 묻지 않음)
+window._cpF=window._cpF||{files:[],auto:false,did:'',busy:false};
+function _cpFilesLoad(did){
+  return Promise.all([
+    _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_file').get().then(function(qs){var L=[];qs.forEach(function(x){var d=x.data();L.push({id:x.id,kind:d.kind||'day',label:d.label||'',name:d.name||'',size:d.size||0,at:d.at||'',done:!!d.done,doneAt:d.doneAt||'',auto:!!d.auto,err:d.err||'',data:d.data||null});});L.sort(function(a,b){return String(b.at).localeCompare(String(a.at));});return L;}).catch(function(){return [];}),
+    _db.collection('companies').doc(did).get().then(function(c){return !!(c.exists&&c.data().cpAutoSettle);}).catch(function(){return false;})
+  ]).then(function(r){var F=window._cpF;F.did=did;F.files=r[0];F.auto=r[1];return F;});
+}
+function _cpFileU8(d){try{if(!d)return null;if(d.toUint8Array)return d.toUint8Array();if(typeof d==='string'){var b=atob(d),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}}catch(e){}return null;}
+// ids 의 파일을 등록. isAuto=true 면 비밀번호를 묻지 않음(기억된 비밀번호가 없으면 건너뛰고 '비밀번호 필요' 표시)
+function _cpFilesRegister(ids,isAuto){
+  var F=window._cpF,did=F.did;
+  if(F.busy||!did)return Promise.resolve(0);
+  if(typeof XLSX==='undefined')return Promise.resolve(0);
+  var list=F.files.filter(function(f){return !f.done&&f.data&&ids.indexOf(f.id)>=0;});
+  if(!list.length)return Promise.resolve(0);
+  var savedPw='';try{savedPw=localStorage.getItem('dw_xlsxPw')||'';}catch(e){}
+  F.busy=true;
+  var ref=function(id){return _db.collection('delivery_sessions').doc(id);},n=0;
+  var runKind=function(kind){
+    var part=list.filter(function(f){return f.kind===kind;}),out=[];
+    return part.reduce(function(pr,f){return pr.then(function(){
+      var u8=_cpFileU8(f.data);if(!u8)throw _dwCpErr('파일이 비어 있어요');
+      if(isAuto&&!savedPw&&_dwXlsxIsLocked(u8))throw _dwCpErr('비밀번호 필요');
+      return _dwUnlockXlsx(u8,f.name).then(function(data){
+        if(!data)throw _dwCpErr('비밀번호 필요');
+        var wb=XLSX.read(data,{type:'array',cellDates:false,raw:true});
+        out.push({f:f,parsed:_dwCpParseWb(wb).parsed});
+      });
+    }).catch(function(e){f.err=(e&&e.dwMsg?e.message:'읽기 실패');return ref(f.id).update({err:f.err}).catch(function(){});});},Promise.resolve())
+    .then(function(){
+      if(!out.length)return;
+      var parsed=[];out.forEach(function(o){parsed=parsed.concat(o.parsed);});
+      var p=_dwCpSaveParsed(parsed,did,null);if(!p)return;
+      return p.then(function(){
+        var now=new Date().toISOString();
+        return Promise.all(out.map(function(o){n++;o.f.done=true;o.f.doneAt=now;o.f.auto=!!isAuto;o.f.err='';o.f.data=null;
+          return ref(o.f.id).update({done:true,doneAt:now,auto:!!isAuto,err:'',data:firebase.firestore.FieldValue.delete()}).catch(function(){});}));
+      });
+    });
+  };
+  // 정산 주·월 나누기 설정(수~화)을 먼저 맞춰 둠 — 수동 저장과 같은 기준
+  return _dwEatsCfgSync(did).then(function(){return runKind('day');}).then(function(){return runKind('week');})
+    .then(function(){F.busy=false;if(n)toast('쿠팡이츠 정산서 '+n+'개 등록했어요');return n;})
+    .catch(function(e){F.busy=false;toast('정산서 등록 실패: '+(e&&e.message||''));return n;});
+}
+// 쿠팡이츠 정산 화면을 열 때: 자동 등록이 켜져 있으면 아직 안 한 파일을 등록
+window._cpFilesAuto=function(did){
+  if(!_db||!did)return;
+  _cpFilesLoad(did).then(function(F){
+    if(!F.auto)return 0;
+    var ids=F.files.filter(function(f){return !f.done&&f.data&&f.err!=='비밀번호 필요';}).map(function(f){return f.id;});
+    return ids.length?_cpFilesRegister(ids,true):0;
+  }).then(function(n){if(n&&document.getElementById('cl-admin')&&window._clA)_clAdminRender();});
+};
+window._cpFilesReg=function(id){_cpFilesRegister([id],false).then(function(){_clAdminRender();});};
+window._cpFilesAutoSet=function(on){
+  var F=window._cpF;if(!F.did)return;
+  if(on&&!confirm('폰에서 받은 쿠팡이츠 정산서(하루치·일주일치)를 이 화면을 열 때마다 자동으로 정산에 등록해요. 같은 날짜·거점은 새 파일 값으로 바뀌어요. 켤까요?')){_clAdminRender();return;}
+  _db.collection('companies').doc(F.did).update({cpAutoSettle:!!on,updatedAt:new Date().toISOString()}).then(function(){F.auto=!!on;toast(on?'자동 등록을 켰어요':'자동 등록을 껐어요');if(on)window._cpFilesAuto(F.did);else _clAdminRender();}).catch(function(e){toast('저장 실패: '+e.message);_clAdminRender();});
+};
+function _cpFilesHtml(){
+  var F=window._cpF,L=F.files||[];
+  var h='<div class="bs-card" style="display:grid;gap:8px;margin-bottom:12px"><div class="bs-h">정산서 파일 <span style="font-weight:400;font-size:12px;color:var(--text3)">(폰에서 쿠팡이츠 정산서를 자동으로 받아요)</span></div>'
+    +'<label style="display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px;cursor:pointer"><input type="checkbox" '+(F.auto?'checked':'')+' onchange="_cpFilesAutoSet(this.checked)" style="width:20px;height:20px"> 받으면 바로 정산에 등록 (하루치·일주일치)</label>';
+  if(!L.length)return h+'<div class="bs-st">아직 받은 파일이 없어요. 폰 확장 1.1.0 이상이 쿠팡이츠 정산서 화면을 3시간마다 확인해요.</div></div>';
+  var hm=function(s){return s?_blHm(s):'';};
+  h+='<div style="display:grid;gap:6px">'+L.slice(0,5).map(function(f){
+    var st=f.done?'<span style="color:#15803d;font-weight:700">등록됨</span> <span style="color:var(--text3)">'+hm(f.doneAt)+(f.auto?' 자동':'')+'</span>'
+      :(f.err?'<span style="color:var(--red,#dc2626);font-weight:700">'+esc(f.err)+'</span> ':'<span style="color:#b45309;font-weight:700">대기</span> ')
+       +'<button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_cpFilesReg(\''+esc(f.id)+'\')">등록</button>';
+    return '<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">'
+      +'<div><b>'+(f.kind==='week'?'일주일치':'하루치')+'</b> · '+esc(f.name)+'<div style="font-size:12px;color:var(--text3)">'+esc(f.label)+' · 받은 시각 '+hm(f.at)+'</div></div><div>'+st+'</div></div>';
+  }).join('')+'</div>'+(L.length>5?'<div class="bs-sub" style="margin:0">최근 5개만 보여요 (전체 '+L.length+'개)</div>':'');
+  if(L.some(function(f){return f.err==='비밀번호 필요';}))h+='<div class="bs-sub" style="margin:0;color:#b45309">엑셀 비밀번호가 이 브라우저에 기억돼 있지 않아요. [등록]을 한 번 눌러 비밀번호를 넣고 \'기억\'을 켜 두면 그다음부터 자동으로 돼요.</div>';
+  return h+'</div>';
 }
 function _cpRsBox(){
   var R=window._cpRs||{},P=R.p,h='<div class="bs-card" style="display:grid;gap:8px;margin-bottom:12px"><div class="bs-h">라이더 현황 붙여넣기 <span style="font-weight:400;font-size:12px;color:var(--text3)">(거절·취소)</span></div>'

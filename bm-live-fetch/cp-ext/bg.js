@@ -57,7 +57,7 @@ async function collect(force) {
   const { key, riderUrl, scout } = await st.get(['key', 'riderUrl', 'scout']);
   if (!key) { badge('키', '#c9a84c'); return; }
   // 하단 탭 읽는 중이면 이번 차례는 건너뜀 (화면을 옮기면 둘 다 망가짐)
-  if (!force && scout && !scout.done && Date.now() - scout.at < 6 * 60e3) return;
+  if (!force && scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
   // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
   const how = await openDash(force);
@@ -66,7 +66,7 @@ async function collect(force) {
   chrome.alarms.create('check', { delayInMinutes: 3 });
 }
 
-const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*'];
+const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*', 'https://3pl-settlement.coupangeats.com/*'];
 // 새로고침 뒤 화면 쪽(content.js) 답이 없을 때: 탭 상태·사이트 접근 허용 여부를 남기고, 읽는 코드를 직접 넣어 봄
 async function check(second) {
   const s = await st.get(['tryAt', 'lastAt', 'diag', 'helloAt', 'dash', 'step', 'stepAt', 'snip']);
@@ -121,6 +121,35 @@ async function sendBody(body, tries) {
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
   badge(ok ? '' : '오류', '#d64545');
 }
+// ── 정산서 파일 (사용자 2026-12-15 "정산서 하루치·일주일치 자동 등록, 하루치는 전날 것")
+// 화면 쪽이 읽은 거점별 엑셀 주소 → 파일을 받아 DONWAY 서버에 그대로 맡김(비밀번호 엑셀 그대로). 등록(정산 반영)은 DONWAY 대리점 화면이 함
+const SETTLE_API = 'https://donway.ai.kr/api/cp-settle-push';
+function toB64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+async function settleFetch(list) {
+  const g = await st.get(['settleSent', 'key']);
+  if (!g.key || !Array.isArray(list)) return;
+  const sent = g.settleSent || {}, lines = [];
+  for (const l of list.slice(0, 10)) {
+    if (!l || !l.href || !/^https:\/\/3pl-settlement\.coupangeats\.com\//.test(l.href)) continue;
+    const id = (l.kind || '') + '|' + (l.label || '') + '|' + (l.name || '');
+    if (sent[id]) continue;
+    try {
+      const f = await fetch(l.href, { credentials: 'include' });
+      const b = new Uint8Array(await f.arrayBuffer());
+      const host = (() => { try { return new URL(f.url).host; } catch (e) { return ''; } })();
+      if (!f.ok) { lines.push(l.name + ' 받기 실패 ' + f.status + ' ' + host); continue; }
+      if (b.length < 100) { lines.push(l.name + ' 빈 파일 ' + host); continue; }
+      if (b.length > 950000) { lines.push(l.name + ' 너무 큼 ' + Math.round(b.length / 1024) + 'KB'); continue; }
+      const p = await fetch(SETTLE_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bm-Key': g.key }, body: JSON.stringify({ kind: l.kind, label: l.label, name: l.name, b64: toB64(b) }) });
+      const j = await p.json().catch(() => ({}));
+      if (p.ok && j.ok) { sent[id] = Date.now(); lines.push(l.name + (j.dup ? ' 이미 받음' : ' 보냄')); }
+      else lines.push(l.name + ' 보내기 실패 ' + p.status + ' ' + String(j.error || '').slice(0, 40));
+    } catch (e) { lines.push(l.name + ' 오류 ' + String(e.message || e).slice(0, 60)); }
+  }
+  for (const k of Object.keys(sent)) if (Date.now() - sent[k] > 45 * 86400e3) delete sent[k];
+  await st.set({ settleSent: sent, settleRes: { at: Date.now(), n: list.length, lines: lines.slice(0, 12) } });
+}
+
 async function retrySend() { const { pend } = await st.get('pend'); if (pend && pend.body) await sendBody(pend.body, pend.tries); }
 
 chrome.alarms.onAlarm.addListener(a => {
@@ -134,6 +163,8 @@ chrome.alarms.onAlarm.addListener(a => {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
+    // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
+    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 60 * 60e3) { setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
     if (m && m.cmd === 'scout') { await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 }); await openDash(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
@@ -153,6 +184,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       // 시계 메뉴 표가 비면 거점 화면에서 읽은 라이더를 그대로 둠
       if (Array.isArray(m.riders) && m.riders.length) await st.set({ riders: { at: Date.now(), list: m.riders } });
       if (m.done) { await st.set({ step: '다 읽음' + (m.riders && m.riders.length ? ' · 기사 ' + m.riders.length + '명' : ''), stepAt: Date.now(), stepT: Date.now() }); chrome.alarms.create('flush', { delayInMinutes: 0.1 }); }
+    } else if (m.kind === 'settleLinks') {
+      await settleFetch(m.list);
     } else if (m.kind === 'seen' || m.kind === 'bad') {
       // 화면을 다 못 읽음: 무엇이 보였는지만 남김(글자 내용은 안 남김) → 팝업에 표시
       await st.set({ diag: Object.assign({ at: Date.now(), kind: m.kind }, m.diag || {}) });
