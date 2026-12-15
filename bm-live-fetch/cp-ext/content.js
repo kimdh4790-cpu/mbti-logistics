@@ -297,7 +297,9 @@
     window.__dwCpExt = Date.now();
     try { await chrome.storage.local.remove('settleWant'); } catch (e) {}
     step('정산서 읽는 중');
-    try { await chrome.storage.local.set({ settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 읽는 중…'] } }); } catch (e) {}
+    // 1.1.1 폰(18:38): '정산서 화면 읽는 중'에서 2분 넘게 멈춤 → 단계마다 팝업에 남기고, 오류·시간 초과(100초)여도 찾은 만큼 보내고 홈으로
+    const note = async x => { try { await chrome.storage.local.set({ settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면: ' + x] } }); } catch (e) {} };
+    await note('읽는 중…');
     const links = () => [...document.querySelectorAll('a[href]')].filter(a => /3pl-settlement\./.test(a.href)).map(a => ({ name: tx(a).slice(0, 100), href: a.href }));
     const label = () => { const m = body().match(/\d{1,2}월\s*\d{1,2}일[^\n~]{0,20}~[^\n]{0,30}/); return m ? m[0].replace(/\s+/g, ' ').trim().slice(0, 60) : ''; };
     const out = [], seen = new Set();
@@ -305,26 +307,37 @@
       const L = links(), per = L.filter(l => !/전체\s*파일/.test(l.name) && /\.(xlsx?|zip)$/i.test(l.name));
       for (const l of (per.length ? per : L)) { const k = l.href.split('?')[0]; if (seen.has(kind + k)) continue; seen.add(kind + k); out.push({ kind, label: label(), name: l.name || k.split('/').pop(), href: l.href }); }
     };
-    await waitFor(() => links().length > 0, 25000);
-    await sleep(1500);
-    const d = btn('일 정산');
-    if (d) { try { await press(d); } catch (e) {} await waitFor(() => links().length > 0, 10000); }
-    take('day');
-    const w = btn('주 정산');
-    if (w) {
-      const before = label();
-      try { await press(w); } catch (e) {}
-      await waitFor(() => label() && label() !== before && links().length > 0, 12000);
-      await sleep(1000);
-      if (label() !== before) take('week');
-      const d2 = btn('일 정산'); if (d2) { try { await press(d2); } catch (e) {} }
-    }
-    try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); } catch (e) {}
-    send({ kind: 'settleLinks', list: out });
-    step('정산서 파일 ' + out.length + '개 찾음');
-    if (!out.length) await keepText('정산서 파일 못 찾음');
-    await sleep(1500);
-    goHome();
+    let fin = false;
+    const finish = async why => {
+      if (fin) return; fin = true;
+      try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); } catch (e) {}
+      if (out.length) send({ kind: 'settleLinks', list: out });
+      else { await note('파일 못 찾음' + (why ? ' (' + why + ')' : '')); await keepText('정산서 파일 못 찾음' + (why ? ' · ' + why : '')); }
+      step('정산서 파일 ' + out.length + '개 찾음' + (why ? ' · ' + why : ''));
+      await sleep(1500);
+      goHome();
+    };
+    const guard = setTimeout(() => { finish('100초 넘어 멈춤').catch(() => {}); }, 100000);
+    try {
+      await note('파일 줄 기다리는 중');
+      await waitFor(() => links().length > 0, 25000);
+      await sleep(1500);
+      // 처음 화면이 일 정산이라 바로 읽음 (누르지 않음)
+      take('day');
+      await note('일 정산 ' + out.length + '개 읽음, 주 정산 여는 중');
+      const w = btn('주 정산');
+      if (w && !fin) {
+        const before = label();
+        try { w.click(); } catch (e) {}
+        await waitFor(() => label() && label() !== before && links().length > 0, 12000);
+        await sleep(1000);
+        if (label() !== before) take('week');
+        await note('주 정산까지 ' + out.length + '개 읽음');
+        const d2 = btn('일 정산'); if (d2) { try { d2.click(); } catch (e) {} }
+      }
+    } catch (e) { await note('오류 ' + String(e && e.message || e).slice(0, 60)); }
+    clearTimeout(guard);
+    await finish('');
   }
   // ── 하단 탭 둘러보기 (사용자 2026-12-15 "하단 탭들 전부 읽어놔, 나중에 정산서 파일 끌어와 정산 등록까지")
   // 팝업 [하단 탭 모두 읽기] 를 누를 때만. 아래 메뉴(홈·기록·과녁·정산서·설정)를 차례로 눌러 화면 글자만 모음.
