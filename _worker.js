@@ -7689,9 +7689,60 @@ service cloud.firestore {
               if (o.h && !m.hs.includes(o.h)) m.hs.push(o.h);
             });
             _cpF.riders = {stringValue:JSON.stringify({at:_cpNow, list:_cpMerged})};
+            // ── 날짜별로 쌓기 (사용자 2026-12-15 "실시간 데이타 쌓이게(영업점·기사별), 엑셀 넣으면 추가로 변동되는 건 등록되게")
+            // 쿠팡 하루 = 06:00~다음날 05:59. 화면 숫자는 그날 누적이라 그날 마지막 값이 그날 기록(끊겨도 다시 들어오면 그날 전체가 채워짐)
+            // ① {did}_cplive.lvDays.{날짜} = 그날 카드(거점별·기사별, 라이더 현황 붙여넣기와 같은 모양) ② {did}_coupang_{월}.cpRej/cpRejH.{날짜} = 붙여넣기와 같은 거절·취소·실적
+            //    → 정산 엑셀을 올리면 지금 길 그대로 엑셀 값(총 건수·묶음배달·금액)으로 바뀌고 거절·취소·실적은 이 값이 붙음
+            try {
+              const _lvK = new Date(Date.now() + 9*3600e3), _lvHm = _lvK.getUTCHours()*60 + _lvK.getUTCMinutes();
+              const _lvD = new Date(_lvK.getTime() - 6*3600e3).toISOString().slice(0,10);
+              const _lvRaw = _cpB.riders.slice(0,300).map(R => { R = R || {}; return {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej)||0, can:n(R.can)||0, done:n(R.done)||0, lp:n(R.lp)||0, dp:n(R.dp)||0, np:n(R.np)||0, p4:String(R.ph||'').replace(/\D/g,'').slice(-4)}; }).filter(o => o.n);
+              const R1 = x => Math.round(x*10)/10;
+              const _lvSum = _lvRaw.reduce((a,o) => a + o.done, 0);
+              // 06시 바로 앞뒤(05:57~06:08)는 어느 날 숫자인지 헷갈려서 건너뜀. 아직 아무도 안 탄 아침도 건너뜀
+              if (_lvRaw.length && _lvSum > 0 && !(_lvHm >= 357 && _lvHm <= 368)) {
+                const _lvGet = await fetch(`${_cpBase}/delivery_sessions/${_cpDid}_cplive?mask.fieldPaths=lvDays`,{headers:{'Authorization':`Bearer ${_cpTok}`}});
+                const _lvOld = _lvGet.ok ? (((await _lvGet.json()).fields||{}).lvDays?.mapValue?.fields || {}) : {};
+                let _lvPrev = null; try { _lvPrev = JSON.parse(_lvOld[_lvD]?.stringValue || 'null'); } catch(e) { _lvPrev = null; }
+                const _lvPrevSum = _lvPrev ? (_lvPrev.riders||[]).reduce((a,r) => a + (+r.done||0), 0) : 0;
+                // 화면이 덜 그려져 숫자가 줄어든 경우엔 덮지 않음 (그날 누적은 줄지 않음)
+                if (_lvSum + 0.05 >= _lvPrevSum) {
+                  const HB = {}, HO = [], P = {}, PO = [];
+                  _lvRaw.forEach(o => {
+                    const hn = o.h || '거점 미지정';
+                    let H = HB[hn]; if (!H) { H = HB[hn] = {h:hn, n:0, riders:0, pk:{}, multi:null, rej:0, can:0}; HO.push(H); }
+                    H.n += o.done; H.riders++; H.rej += o.rej; H.can += o.can;
+                    [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(([k,v]) => { if (v) H.pk[k] = R1((H.pk[k]||0) + v); });
+                    const m0 = _cpMerged.find(x => (x.hs||[]).includes(o.h) && x.n === o.n);
+                    const key = (m0 && m0.u) ? 'u:'+m0.u : 'n:'+o.n+'|'+o.p4;
+                    let r = P[key]; if (!r) { r = P[key] = {n:o.n, p4:o.p4, hs:[], done:0, pk:{}, multi:null, min:null, km:null, rej:0, can:0}; if (m0 && m0.u) r.u = m0.u; PO.push(r); }
+                    r.done += o.done; r.rej += o.rej; r.can += o.can; if (o.h && !r.hs.includes(o.h)) r.hs.push(o.h);
+                    [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(([k,v]) => { if (v) r.pk[k] = R1((r.pk[k]||0) + v); });
+                  });
+                  PO.forEach(r => { r.done = R1(r.done); r.rej = R1(r.rej); r.can = R1(r.can); }); PO.sort((a,b) => b.done - a.done);
+                  HO.forEach(H => { H.n = R1(H.n); H.rej = R1(H.rej); H.can = R1(H.can); }); HO.sort((a,b) => b.n - a.n);
+                  const _lvHmTxt = String(_lvK.getUTCHours()).padStart(2,'0') + ':' + String(_lvK.getUTCMinutes()).padStart(2,'0');
+                  const _lvPd = {date:_lvD, at:_cpNow, src:'paste', live:1, upd:_lvHmTxt, hubs:HO, riders:PO};
+                  _cpF.lvDays = {mapValue:{fields:{[_lvD]:{stringValue:JSON.stringify(_lvPd)}}}};
+                  // 40일 넘은 날은 지움 (마스크에만 넣고 값은 안 보내면 지워짐)
+                  const _lvCut = new Date(_lvK.getTime() - 40*86400e3).toISOString().slice(0,10);
+                  _cpF.__lvPaths = [_lvD].concat(Object.keys(_lvOld).filter(k => k < _lvCut));
+                  // 붙여넣기와 같은 모양: cpRej{날짜:{이름:[거절,취소,완료,점심피크,저녁피크,논피크]}} (이름 하나뿐일 때 이름만, 이름+끝4자리는 항상 — 엑셀 이름 '이창현8206'), cpRejH{날짜:{거점:[…]}}
+                  const cnt = {}; PO.forEach(r => { cnt[r.n] = (cnt[r.n]||0) + 1; });
+                  const arr = a => ({arrayValue:{values:a.map(x => ({doubleValue:R1(+x||0)}))}});
+                  const RJ = {}; PO.forEach(r => { const v = arr([r.rej, r.can, r.done, r.pk['점심 피크']||0, r.pk['저녁 피크']||0, r.pk['논피크']||0]); if (cnt[r.n] === 1) RJ[r.n] = v; if (r.p4.length === 4) RJ[r.n + r.p4] = v; });
+                  const RH = {}; HO.forEach(H => { RH[H.h] = arr([H.rej, H.can, H.n, H.pk['점심 피크']||0, H.pk['저녁 피크']||0, H.pk['논피크']||0]); });
+                  const _lvYm = _lvD.slice(0,7), _lvQ = '`' + _lvD + '`';
+                  const _lvMf = {dealerId:{stringValue:_cpDid}, type:{stringValue:'coupang_settle'}, ym:{stringValue:_lvYm}, cpRej:{mapValue:{fields:{[_lvD]:{mapValue:{fields:RJ}}}}}, cpRejH:{mapValue:{fields:{[_lvD]:{mapValue:{fields:RH}}}}}};
+                  const _lvMm = ['dealerId','type','ym','cpRej.'+_lvQ,'cpRejH.'+_lvQ].map(p => 'updateMask.fieldPaths=' + encodeURIComponent(p)).join('&');
+                  await fetch(`${_cpBase}/delivery_sessions/${_cpDid}_coupang_${_lvYm}?${_lvMm}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_lvMf})});
+                }
+              }
+            } catch(e) { /* 쌓기 실패해도 실시간 저장은 그대로 */ }
           }
         }
-        const _cpMask = Object.keys(_cpF).map(k=>`updateMask.fieldPaths=${k}`).join('&');
+        const _lvPaths = _cpF.__lvPaths || []; delete _cpF.__lvPaths;
+        const _cpMask = Object.keys(_cpF).filter(k => k !== 'lvDays').map(k=>`updateMask.fieldPaths=${k}`).concat(_lvPaths.map(d => 'updateMask.fieldPaths=' + encodeURIComponent('lvDays.`' + d + '`'))).join('&');
         const _cpW = await fetch(`${_cpBase}/delivery_sessions/${_cpDid}_cplive?${_cpMask}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_cpF})});
         if (!_cpW.ok) return _cpErr(500,'save failed '+_cpW.status);
         return new Response(JSON.stringify({ok:true,at:_cpNow,linked:_cpLinked}),{headers:_cpH});
@@ -7763,7 +7814,7 @@ service cloud.firestore {
           _clP4 = String(_clMe?.document?.fields?.phone?.stringValue||'').replace(/\D/g,'').slice(-4);
         }
         if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
-        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist`,{headers:{'Authorization':`Bearer ${_clTok}`}});
+        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist&mask.fieldPaths=lvDays`,{headers:{'Authorization':`Bearer ${_clTok}`}});
         if (!_clRes.ok) return new Response(JSON.stringify({ok:true,data:null,mine:[]}),{headers:_clH});
         const _clF = (await _clRes.json()).fields || {};
         let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
@@ -7791,6 +7842,16 @@ service cloud.firestore {
         }
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
         let _clPd = null; try { _clPd = JSON.parse(_clF.prevDay?.stringValue||'null'); } catch(e) { _clPd = null; }
+        // 실시간으로 쌓은 날(lvDays, 2026-12-15): 끝난 날(오늘 06시 전)만. 엑셀·붙여넣기로 만든 날이 있으면 그쪽이 우선
+        const _clLv = {};
+        try {
+          const _clToday = new Date(Date.now() + 3*3600e3).toISOString().slice(0,10); // KST−6시간 = 쿠팡 하루
+          const _clLvF = _clF.lvDays?.mapValue?.fields || {};
+          Object.keys(_clLvF).forEach(k => { if (k < _clToday) { try { const o = JSON.parse(_clLvF[k].stringValue||'null'); if (o && o.date) _clLv[k] = o; } catch(e) {} } });
+          let _clPdH = {}; try { _clPdH = JSON.parse(_clF.pdHist?.stringValue||'{}') || {}; } catch(e) { _clPdH = {}; }
+          const _clLvLast = Object.keys(_clLv).filter(k => !_clPdH[k]).sort().pop();
+          if (_clLvLast && (!_clPd || !_clPd.date || _clLvLast > _clPd.date)) _clPd = _clLv[_clLvLast];
+        } catch(e) {}
         // 본인 줄 찾기: 연결된 uid → 없으면 이름+연락처 끝 4자리(쿠팡 엑셀 이름 '이창현8206') → 끝 4자리 한 명(성 같을 때) → 이름이 하나뿐일 때 이름 (사용자 2026-12-10 "기사용은? 배민처럼")
         const _clBase0 = n => String(n||'').replace(/\d+$/,'').trim();
         const _clFindMe = riders => {
@@ -7812,6 +7873,7 @@ service cloud.firestore {
         if (!_clDealer) {
           let _clH = {}; try { _clH = JSON.parse(_clF.pdHist?.stringValue||'{}') || {}; } catch(e) { _clH = {}; }
           if (_clPd && _clPd.date && !_clH[_clPd.date]) _clH[_clPd.date] = _clPd;
+          Object.keys(_clLv).forEach(k => { if (!_clH[k]) _clH[k] = _clLv[k]; });
           Object.keys(_clH).sort().reverse().slice(31).forEach(k => delete _clH[k]);
           _clHd = Object.keys(_clH).length;
           Object.keys(_clH).sort().reverse().forEach(D => { const pd = _clH[D]; if (!pd || !pd.date) return; const me = _clFindMe(pd.riders)[0]; if (me) _clMyHist.push({date:pd.date, src:pd.src||'', r:me}); });
@@ -7819,7 +7881,7 @@ service cloud.firestore {
         if (_clPd && !_clDealer) {
           const meR = _clFindMe(_clPd.riders);
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
-          _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
+          _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', live:_clPd.live||0, upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
         return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hd:_clHd}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
