@@ -20010,7 +20010,8 @@ function _cpFilesRegister(ids,isAuto){
   };
   // 정산 주·월 나누기 설정(수~화)을 먼저 맞춰 둠 — 수동 저장과 같은 기준
   return _dwEatsCfgSync(did).then(function(){return runKind('day');}).then(function(){return runKind('week');})
-    .then(function(){F.busy=false;if(n)toast('쿠팡이츠 정산서 '+n+'개 등록했어요');return n;})
+    // 등록 중에 실시간 화면이 파일 목록을 다시 읽으면 화면에 '대기'가 남음(2026-12-15 19:43: 4개 등록 알림인데 2개만 '등록됨') → 끝나면 서버에서 다시 읽음
+    .then(function(){F.busy=false;if(n)toast('쿠팡이츠 정산서 '+n+'개 등록했어요');return _cpFilesLoad(did).then(function(){return n;},function(){return n;});})
     .catch(function(e){F.busy=false;toast('정산서 등록 실패: '+(e&&e.message||''));return n;});
 }
 // 쿠팡이츠 정산 화면을 열 때: 자동 등록이 켜져 있으면 아직 안 한 파일을 등록
@@ -20020,7 +20021,7 @@ window._cpFilesAuto=function(did){
     if(!F.auto)return 0;
     var ids=F.files.filter(function(f){return !f.done&&!f.skip&&f.data&&f.err!=='비밀번호 필요';}).map(function(f){return f.id;});
     return ids.length?_cpFilesRegister(ids,true):0;
-  }).then(function(n){if(n&&document.getElementById('cl-admin')&&window._clA)_clAdminRender();});
+  }).then(function(n){if(document.getElementById('cl-admin')&&window._clA)_clAdminRender();});
 };
 window._cpFilesReg=function(id){_cpFilesRegister([id],false).then(function(){_clAdminRender();});};
 window._cpFilesAutoSet=function(on){
