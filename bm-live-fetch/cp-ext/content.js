@@ -294,6 +294,7 @@
   // ── 정산서 화면: '일 정산'·'주 정산' 탭의 거점별 엑셀 주소만 읽어 뒤쪽(bg.js)에 넘김. 파일 받기·DONWAY 로 보내기는 뒤쪽이 함
   // 탭 전환만 누름(쿠팡 값 안 바꿈). 실제 화면(2026-12-15 17:49): '12월 14일(월) 6:00 ~ 12월 15일(화) 5:59', 전체 파일 받기, 거점마다 누리로지스_부산_<거점>_<번호>.xlsx 링크(3pl-settlement.coupangeats.com)
   async function readSettle() {
+    if (window.__dwSettling) return; window.__dwSettling = 1;
     window.__dwCpExt = Date.now();
     // at:0 → 다시 열려도 또 읽지 않음, busy → 그동안 1시간 차례가 화면을 옮기지 않음
     try { await chrome.storage.local.set({ settleWant: { at: 0, busy: Date.now() } }); } catch (e) {}
@@ -310,7 +311,7 @@
     };
     let fin = false;
     const finish = async why => {
-      if (fin) return; fin = true;
+      if (fin) return; fin = true; window.__dwSettling = 0;
       try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); await chrome.storage.local.remove('settleWant'); } catch (e) {}
       if (out.length) send({ kind: 'settleLinks', list: out });
       else { await note('파일 못 찾음' + (why ? ' (' + why + ')' : '')); await keepText('정산서 파일 못 찾음' + (why ? ' · ' + why : '')); }
@@ -456,7 +457,9 @@
     if (rw && Date.now() - rw.at < 5 * 60e3) return readRiderPage();
     if (/settlement-download/.test(location.pathname)) {
       let sw = null; try { sw = (await chrome.storage.local.get('settleWant')).settleWant; } catch (e) {}
-      if (sw && Date.now() - sw.at < 5 * 60e3) return readSettle();
+      // 1.1.3 폰(19:20): 정산서 받기 누른 뒤 팝업이 앞에 있는 동안 쿠팡 화면이 멈추거나 새로 열려 '파일 줄 기다리는 중'에서 끝남
+      // → 읽는 중(busy) 표시가 5분 안이면 화면이 다시 열려도 이어서 읽음
+      if (sw && Date.now() - (sw.busy || sw.at) < 5 * 60e3) return readSettle();
       // 1.1.0 폰(18:21): 정산서 화면에 머물렀는데 팝업에 아무 흔적이 없음 → 왜 안 읽었는지 남김
       try { await chrome.storage.local.set({ settleSeen: { at: Date.now(), why: sw ? '요청이 ' + Math.round((Date.now() - sw.at) / 60e3) + '분 지남' : '요청 없음(사람이 연 화면)' } }); } catch (e) {}
       return;
@@ -483,6 +486,14 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       setTimeout(tick, 5000);
+      // 정산서 읽는 중 팝업을 열었다 돌아오면 이어 읽음
+      setTimeout(async () => {
+        try {
+          if (!/settlement-download/.test(location.pathname) || window.__dwSettling) return;
+          const sw = (await chrome.storage.local.get('settleWant')).settleWant;
+          if (sw && Date.now() - (sw.busy || sw.at) < 5 * 60e3) readSettle().catch(() => {});
+        } catch (e) {}
+      }, 1500);
       // 하단 탭 읽는 중 팝업을 열면 쿠팡 화면이 뒤로 가 멈춤(2026-12-15 16:47 폰: 2개째에서 멈춤) → 돌아오면 이어 감
       setTimeout(async () => {
         try {
