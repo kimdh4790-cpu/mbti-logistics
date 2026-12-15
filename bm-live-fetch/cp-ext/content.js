@@ -278,7 +278,52 @@
     }
     // 홈(첫 번째 메뉴)으로 돌려 둠. 이번 차례는 끝났으니 홈 화면에서 다시 누르지 않게 표시
     try { const { want } = await chrome.storage.local.get('want'); await chrome.storage.local.set({ fullFor: want, fullN: 99 }); } catch (e) {}
-    const it = navItems(); if (it[0]) { try { goNav(it[0]); } catch (e) {} } else if (!/peak-dashboard/.test(location.pathname)) location.assign(location.origin + '/page/peak-dashboard');
+    // 정산서(4번째 메뉴)는 3시간에 한 번만 들러 파일 목록을 읽음 (사용자 2026-12-15 "정산서 하루치·일주일치 자동 등록")
+    let sdue = false;
+    try { const g = await chrome.storage.local.get('settleAt'); sdue = !g.settleAt || Date.now() - g.settleAt > 3 * 3600e3; } catch (e) {}
+    if (sdue) {
+      try { await chrome.storage.local.set({ settleWant: { at: Date.now() } }); } catch (e) {}
+      step('정산서 화면으로');
+      const it3 = navItems()[3];
+      if (it3 && /settlement/.test(it3.getAttribute('href') || '')) { try { goNav(it3); } catch (e) {} } else location.assign(location.origin + '/page/settlement-download');
+      return;
+    }
+    goHome();
+  }
+  function goHome() { const it = navItems(); if (it[0]) { try { goNav(it[0]); } catch (e) {} } else if (!/peak-dashboard/.test(location.pathname)) location.assign(location.origin + '/page/peak-dashboard'); }
+  // ── 정산서 화면: '일 정산'·'주 정산' 탭의 거점별 엑셀 주소만 읽어 뒤쪽(bg.js)에 넘김. 파일 받기·DONWAY 로 보내기는 뒤쪽이 함
+  // 탭 전환만 누름(쿠팡 값 안 바꿈). 실제 화면(2026-12-15 17:49): '12월 14일(월) 6:00 ~ 12월 15일(화) 5:59', 전체 파일 받기, 거점마다 누리로지스_부산_<거점>_<번호>.xlsx 링크(3pl-settlement.coupangeats.com)
+  async function readSettle() {
+    window.__dwCpExt = Date.now();
+    try { await chrome.storage.local.remove('settleWant'); } catch (e) {}
+    step('정산서 읽는 중');
+    const links = () => [...document.querySelectorAll('a[href]')].filter(a => /3pl-settlement\./.test(a.href)).map(a => ({ name: tx(a).slice(0, 100), href: a.href }));
+    const label = () => { const m = body().match(/\d{1,2}월\s*\d{1,2}일[^\n~]{0,20}~[^\n]{0,30}/); return m ? m[0].replace(/\s+/g, ' ').trim().slice(0, 60) : ''; };
+    const out = [], seen = new Set();
+    const take = kind => {
+      const L = links(), per = L.filter(l => !/전체\s*파일/.test(l.name) && /\.(xlsx?|zip)$/i.test(l.name));
+      for (const l of (per.length ? per : L)) { const k = l.href.split('?')[0]; if (seen.has(kind + k)) continue; seen.add(kind + k); out.push({ kind, label: label(), name: l.name || k.split('/').pop(), href: l.href }); }
+    };
+    await waitFor(() => links().length > 0, 25000);
+    await sleep(1500);
+    const d = btn('일 정산');
+    if (d) { try { await press(d); } catch (e) {} await waitFor(() => links().length > 0, 10000); }
+    take('day');
+    const w = btn('주 정산');
+    if (w) {
+      const before = label();
+      try { await press(w); } catch (e) {}
+      await waitFor(() => label() && label() !== before && links().length > 0, 12000);
+      await sleep(1000);
+      if (label() !== before) take('week');
+      const d2 = btn('일 정산'); if (d2) { try { await press(d2); } catch (e) {} }
+    }
+    try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); } catch (e) {}
+    send({ kind: 'settleLinks', list: out });
+    step('정산서 파일 ' + out.length + '개 찾음');
+    if (!out.length) await keepText('정산서 파일 못 찾음');
+    await sleep(1500);
+    goHome();
   }
   // ── 하단 탭 둘러보기 (사용자 2026-12-15 "하단 탭들 전부 읽어놔, 나중에 정산서 파일 끌어와 정산 등록까지")
   // 팝업 [하단 탭 모두 읽기] 를 누를 때만. 아래 메뉴(홈·기록·과녁·정산서·설정)를 차례로 눌러 화면 글자만 모음.
@@ -394,6 +439,11 @@
     if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3) return scout(sc);
     let rw = null, w = {}; try { w = await chrome.storage.local.get(['ridersWant', 'want', 'ridersFor', 'ridersN']); rw = w.ridersWant; } catch (e) {}
     if (rw && Date.now() - rw.at < 5 * 60e3) return readRiderPage();
+    if (/settlement-download/.test(location.pathname)) {
+      let sw = null; try { sw = (await chrome.storage.local.get('settleWant')).settleWant; } catch (e) {}
+      if (sw && Date.now() - sw.at < 5 * 60e3) return readSettle();
+      return;
+    }
     // 시계(기사별) 화면에서는 거점 숫자 읽기(run)를 하지 않음 (2026-12-15 16:08 폰: 기사 표를 협력사 표로 잘못 읽어 '숫자 없음' 7번)
     // 1시간 차례 중이고 이번 차례 기사 표를 아직 못 읽었으면 기사 표만 읽음(최대 2번), 아니면 사람이 보는 화면이라 아무것도 안 함
     if (/rider-performance/.test(location.pathname)) {

@@ -7698,6 +7698,48 @@ service cloud.firestore {
       } catch(e) { return _cpErr(500, e.message); }
     }
 
+    // 쿠팡이츠 정산서 파일 맡기기 (사용자 2026-12-15 "정산서 하루치·일주일치 자동 등록"): 폰 확장이 파트너 정산서 화면의 거점별 엑셀을 받아 그대로 보냄.
+    // 서버는 열지 않고(비밀번호 엑셀) delivery_sessions/{did}_cpfile_{내용 해시} 에 보관만. 등록은 대리점 화면이 수동 업로드와 같은 길로 함(같은 파일 두 번이면 dup)
+    if (path === '/api/cp-settle-push' && method === 'POST') {
+      const _sfH = {'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
+      const _sfErr = (st,m) => new Response(JSON.stringify({ok:false,error:m}),{status:st,headers:_sfH});
+      try {
+        const _sfKey = String(request.headers.get('X-Bm-Key')||'');
+        const _sfDot = _sfKey.lastIndexOf('.');
+        const _sfDid = _sfDot>0 ? _sfKey.slice(0,_sfDot) : '';
+        const _sfSec = _sfDot>0 ? _sfKey.slice(_sfDot+1) : '';
+        if (!_sfDid || /[\/?#\s]/.test(_sfDid) || _sfDid.length>80 || !/^[0-9a-f]{40,128}$/.test(_sfSec)) return _sfErr(401,'bad key');
+        const _sfTok = await getAccessToken(env);
+        const _sfBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
+        const _sfKr = await fetch(`${_sfBase}/delivery_sessions/${_sfDid}_bmlive?mask.fieldPaths=pushKeyHash`,{headers:{'Authorization':`Bearer ${_sfTok}`}});
+        const _sfWant = _sfKr.ok ? (((await _sfKr.json()).fields||{}).pushKeyHash?.stringValue||'') : '';
+        const _sfGot = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(_sfSec)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+        let _sfDiff = _sfWant.length === _sfGot.length ? 0 : 1;
+        for (let i=0;i<_sfGot.length;i++) _sfDiff |= (_sfGot.charCodeAt(i) ^ (_sfWant.charCodeAt(i)||0));
+        if (!_sfWant || _sfDiff) return _sfErr(401,'key mismatch');
+        const _sfB = await request.json().catch(()=>null);
+        if (!_sfB || typeof _sfB.b64 !== 'string' || _sfB.b64.length > 1400000) return _sfErr(400,'bad body');
+        let _sfU8;
+        try { const bin = atob(_sfB.b64); _sfU8 = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) _sfU8[i] = bin.charCodeAt(i); } catch(e) { return _sfErr(400,'bad file'); }
+        // 엑셀(zip 'PK') 또는 비밀번호 엑셀(OLE D0 CF 11 E0)만. 로그인 화면 같은 HTML 이 오면 거절
+        const _sfZip = _sfU8[0]===0x50 && _sfU8[1]===0x4b, _sfOle = _sfU8[0]===0xd0 && _sfU8[1]===0xcf && _sfU8[2]===0x11 && _sfU8[3]===0xe0;
+        if (_sfU8.length < 100 || _sfU8.length > 1000000 || !(_sfZip || _sfOle)) return _sfErr(400,'not xlsx');
+        const _sfHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', _sfU8))].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,24);
+        const t = (x,l) => String(x==null?'':x).replace(/[<>]/g,'').slice(0,l).trim();
+        const _sfF = {dealerId:{stringValue:_sfDid}, type:{stringValue:'cp_file'}, kind:{stringValue:_sfB.kind==='week'?'week':'day'},
+          label:{stringValue:t(_sfB.label,60)}, name:{stringValue:t(_sfB.name,120)}, size:{integerValue:String(_sfU8.length)},
+          at:{stringValue:new Date().toISOString()}, done:{booleanValue:false}, data:{bytesValue:_sfB.b64}};
+        // 같은 내용 파일이 이미 있으면 새로 만들지 않음(덮어쓰기 없음)
+        const _sfW = await fetch(`${_sfBase}/delivery_sessions/${_sfDid}_cpfile_${_sfHash}?currentDocument.exists=false`,{method:'PATCH',headers:{'Authorization':`Bearer ${_sfTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_sfF})});
+        if (_sfW.status === 400 || _sfW.status === 409) {
+          const _sfEx = await fetch(`${_sfBase}/delivery_sessions/${_sfDid}_cpfile_${_sfHash}?mask.fieldPaths=type`,{headers:{'Authorization':`Bearer ${_sfTok}`}});
+          if (_sfEx.ok) return new Response(JSON.stringify({ok:true,dup:true,id:_sfHash}),{headers:_sfH});
+        }
+        if (!_sfW.ok) return _sfErr(500,'save failed '+_sfW.status);
+        return new Response(JSON.stringify({ok:true,id:_sfHash}),{headers:_sfH});
+      } catch(e) { return _sfErr(500, e.message); }
+    }
+
     // 기사 앱: 이츠 실시간 현황 (대리점 또는 소속 기사). 기사에게는 본인(drivers.uid 연결) 줄만
     if (path === '/api/cp-live' && method === 'GET') {
       const _clH = {'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Cache-Control':'no-store'};

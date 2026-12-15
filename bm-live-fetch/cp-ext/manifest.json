@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "DONWAY 쿠팡이츠 실시간 연결",
-  "version": "1.0.12",
-  "description": "직접 로그인해 둔 쿠팡이츠 파트너 '실시간 현황' 화면을 1시간마다 새로 읽어 DONWAY 로 보냅니다.",
+  "version": "1.1.0",
+  "description": "직접 로그인해 둔 쿠팡이츠 파트너 화면(실시간 현황·기사별·정산서)을 1시간마다 읽어 DONWAY 로 보냅니다.",
   "permissions": [
     "alarms",
     "storage",
@@ -11,7 +11,8 @@
   ],
   "host_permissions": [
     "https://partner.coupangeats.com/*",
-    "https://donway.ai.kr/*"
+    "https://donway.ai.kr/*",
+    "https://3pl-settlement.coupangeats.com/*"
   ],
   "background": {
     "service_worker": "bg.js",
