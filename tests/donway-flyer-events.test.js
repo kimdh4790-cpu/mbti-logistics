@@ -170,3 +170,11 @@ test('기사 앱 친구 초대: 새 전단 초대는 4주 합계·4주째 금요
   wk['정교현1234']['2027-01-06'] = 200;
   assert.strictEqual(g._dwRefStmt({ name: '신우철4978', evItems: [] }, c, wk, [])[0].weeks[3].amt, 0);
 });
+test('모이담 정산서 이벤트 줄 번호·순서: 1 추가지급 · 2 출근 · 3 주말 · 4 친구 초대 (2026-12-16)', () => {
+  const code = src.slice(src.indexOf('function _cpEvNo('), src.indexOf('function _cpOverItems('));
+  const g = (moi) => new Function('_dwIsMoidam', code + '\nreturn {_cpEvNo,_cpEvSort};')(() => moi);
+  const L = [{ type: 'week', name: '주 6일' }, { type: 'ref', name: '친구' }, { type: 'dow', name: '토·일' }, { type: 'ov', name: '151건' }, { type: 'dow', name: '금·토·일' }];
+  const m = g(true);
+  assert.deepStrictEqual(m._cpEvSort(L).map(x => m._cpEvNo(x) + x.name), ['이벤트 1 · 151건', '이벤트 2 · 주 6일', '이벤트 3 · 토·일', '이벤트 3 · 금·토·일', '이벤트 4 · 친구']);
+  assert.strictEqual(g(false)._cpEvNo(L[0]), ''); // 다른 대리점은 번호 없음
+});
