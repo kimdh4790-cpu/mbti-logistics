@@ -27349,8 +27349,12 @@ function _bkRender(){
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">'
       +'<div class="card" style="margin:0;padding:12px"><div style="font-size:12px;color:var(--text3)">이달 입금</div><div style="font-size:16px;font-weight:800;color:#059669;font-variant-numeric:tabular-nums">+'+W(mIn)+'원</div></div>'
       +'<div class="card" style="margin:0;padding:12px"><div style="font-size:12px;color:var(--text3)">이달 출금</div><div style="font-size:16px;font-weight:800;color:#dc2626;font-variant-numeric:tabular-nums">−'+W(mOut)+'원</div></div></div>';
+  // 보기: 전체 / 입금만 / 출금만 (사용자 2026-12-16 "깔끔하게 입금은 입금만 출금은 출금만", "일자별로 보이게")
+  var view=window._bkView||'all';
+  h+='<div style="display:flex;gap:6px;margin-bottom:12px">'+[['all','전체'],['in','입금만'],['out','출금만']].map(function(p){var on=view===p[0],c=p[0]==='in'?'#059669':p[0]==='out'?'#dc2626':'#08101f';return '<button type="button" onclick="window._bkView=\''+p[0]+'\';_bkRender()" style="flex:1;min-height:44px;border-radius:8px;border:1px solid '+(on?c:'var(--border)')+';background:'+(on?c:'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:800;font-size:14px;cursor:pointer">'+p[1]+'</button>';}).join('')+'</div>';
+  if(view!=='all')mDays=mDays.filter(function(d){return (view==='in'?d.ins:d.outs).length;});
   if(B.old)h+='<div style="font-size:12px;color:#b45309;margin-bottom:8px">시작 잔액 날짜보다 앞선 내역 '+B.old+'건은 잔고 계산에서 빠져 있어요.</div>';
-  if(!mDays.length)h+='<div class="card" style="font-size:14px;color:var(--text3)">이 달에는 입금·출금 내역이 없어요.</div>';
+  if(!mDays.length)h+='<div class="card" style="font-size:14px;color:var(--text3)">이 달에는 '+(view==='in'?'입금':view==='out'?'출금':'입금·출금')+' 내역이 없어요.</div>';
   var row=function(x,sign,col){
     return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0">'
       +'<div style="min-width:0;font-size:14px"><b>'+esc(x.name||x.cat||'')+'</b> <span style="font-size:12px;color:var(--text3)">'+esc(x.cat||'')+(x.memo?' · '+esc(x.memo):'')+(x.auto?' · 달력 일정산':'')+'</span>'
@@ -27359,6 +27363,9 @@ function _bkRender(){
       +'<div style="display:flex;align-items:center;flex-shrink:0">'+(x.auto?'<b style="font-size:14px;color:'+col+';font-variant-numeric:tabular-nums;white-space:nowrap">'+sign+W(x.amount)+'원</b>':'<button type="button" title="금액 고치기" onclick="_bkEdit(\''+esc(x.id)+'\','+x.amount+',\''+x.date.slice(0,7)+'\')" style="min-height:44px;border:none;background:none;padding:0 4px;cursor:pointer;font-size:14px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums;white-space:nowrap;text-decoration:underline dotted">'+sign+W(x.amount)+'원</button>')
       +(x.auto?'<span style="min-width:44px"></span>':'<button type="button" aria-label="삭제" onclick="_bkDel(\''+esc(x.id)+'\',\''+x.date.slice(0,7)+'\')" style="min-width:44px;min-height:44px;border:none;background:none;color:var(--text3);font-size:18px;cursor:pointer">×</button>')+'</div></div>';};
   h+=mDays.slice().reverse().map(function(d){
+    if(view!=='all'){var isIn=view==='in',L=isIn?d.ins:d.outs,col=isIn?'#059669':'#dc2626';
+      return '<div class="card" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><div style="font-size:16px;font-weight:800">'+_bkDayLbl(d.date)+'</div><div style="font-size:14px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums">'+(isIn?'입금 ':'출금 ')+L.length+'건 · '+(isIn?'+':'−')+W(isIn?d.inSum:d.outSum)+'원</div></div>'
+        +L.map(function(x){return row(x,isIn?'+':'−',col);}).join('')+'</div>';}
     return '<div class="card" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><div style="font-size:16px;font-weight:800">'+_bkDayLbl(d.date)+'</div><div style="font-size:12px;color:var(--text3)">전 잔액 '+W(d.prev)+'원</div></div>'
       +(d.outs.length?'<div style="font-size:12px;font-weight:800;color:#dc2626;margin-top:4px">출금 '+d.outs.length+'건 · '+W(d.outSum)+'원</div>'+d.outs.map(function(x){return row(x,'−','#dc2626');}).join(''):'')
       +(d.ins.length?'<div style="font-size:12px;font-weight:800;color:#059669;margin-top:6px">입금 '+d.ins.length+'건 · '+W(d.inSum)+'원</div>'+d.ins.map(function(x){return row(x,'+','#059669');}).join(''):'')
