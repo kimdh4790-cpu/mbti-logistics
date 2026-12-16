@@ -16376,23 +16376,18 @@ window._dwCpePublish=function(send){
 // 주급 정산서 보내기 → 통장 자동 기록 (사용자 2026-12-16 "일급·주급 전부다", "주급 정산시 본사에서 회사로 보내는 금액도 자동으로")
 //  · 출금(cat '주급'): 기사별 남은 지급액(일정산 선지급 뺀 r.pay, 없으면 r.net)
 //  · 입금(cat '쿠팡 정산금'/'배민 정산금'): 본사가 회사로 보내는 금액, 부가세 포함가 (사용자 2026-12-16 "잔고에는 부가세 포함가로") = 이츠 엑셀 정산금액(부가세 포함) 합 / 배민 (총 배달처리비 + 본사 미션) × 1.1. 앱 계산값이라 실제 입금과 다르면 통장 관리에서 금액 고치기
-//  일정산(달력 daypay)과 달리 정산 차감에 쓰지 않음 — bank_ledger에만 (akey로 중복 방지)
-//  배민: 주마다 문서 하나 → 다시 보내면 금액만 고침
+//  일정산(달력 daypay)과 달리 정산 차감에 쓰지 않음 — 통장 장부에만 (akey로 중복 방지)
 //  이츠: 월 정산서를 주마다 다시 보냄 → 그 달 이미 기록한 합보다 늘어난 금액만 새로 (줄었으면 기록 안 함)
 function _bkAutoWeekly(src,period,items,hq){
   if(!_db||!_CU||src!=='cpe'||!_dwIsMoidam())return Promise.resolve(0); // 모이담 이츠만
   var did=_CU.dealerId||_CU.uid,t=_bkToday(),pre=src+'|'+period+'|',plat=src==='bm'?'배민':'쿠팡이츠',lbl=plat+' '+period.replace(/^(\d{4})-(\d{2})$/,'$1년 $2월')+' 정산';
-  var row=function(k,name,amt,kind,cat){return {dealerId:did,kind:kind,date:t,ym:t.slice(0,7),name:name,amount:amt,cat:cat,memo:lbl+' (자동)',akey:k,createdAt:firebase.firestore.FieldValue.serverTimestamp()};};
   var all=(items||[]).filter(function(x){return x&&x.name&&Math.round(+x.amt||0)>0;}).map(function(x){return {k:pre+x.name,name:x.name,amt:Math.round(+x.amt),kind:'out',cat:'주급'};});
   if(Math.round(+hq||0)>0)all.push({k:pre+'#hq',name:plat+' 본사',amt:Math.round(+hq),kind:'in',cat:plat+' 정산금'});
   if(!all.length)return Promise.resolve(0);
-  if(src==='bm')return Promise.all(all.map(function(x){
-    return _db.collection('bank_ledger').doc(did+'_wk_'+_dwCpeHash(x.k).replace('-','m')).set(row(x.k,x.name,x.amt,x.kind,x.cat));
-  })).then(function(){return all.length;}).catch(function(e){toast('통장 자동 기록 실패: '+e.message);return 0;});
-  return _db.collection('bank_ledger').where('dealerId','==',did).get().then(function(snap){
-    var had={};snap.forEach(function(d){var v=d.data();if(v&&v.akey&&String(v.akey).indexOf(pre)===0)had[v.akey]=(had[v.akey]||0)+(+v.amount||0);});
-    var add=all.map(function(x){return Object.assign({},x,{d:x.amt-(had[x.k]||0)});}).filter(function(x){return x.d>0;});
-    return Promise.all(add.map(function(x){return _db.collection('bank_ledger').add(row(x.k,x.name,x.d,x.kind,x.cat));})).then(function(){return add.length;});
+  return _bkReadAll(did).then(function(ex){
+    var had={};ex.forEach(function(v){if(v&&v.akey&&String(v.akey).indexOf(pre)===0)had[v.akey]=(had[v.akey]||0)+(+v.amount||0);});
+    var add=all.map(function(x){return {kind:x.kind,date:t,name:x.name,amount:x.amt-(had[x.k]||0),cat:x.cat,memo:lbl+' (자동)',akey:x.k};}).filter(function(x){return x.amount>0;});
+    return add.length?_bkAdd(did,add).then(function(){return add.length;}):0;
   }).catch(function(e){toast('통장 자동 기록 실패: '+e.message);return 0;});
 }
 window._dwCpeSend=function(){
@@ -27113,7 +27108,7 @@ function _calDeleteMemo(btn){
 }
 
 // ══ 통장 관리 (경리 장부, 사용자 2026-12-16 "통장관리할수있게", "경리가 필요한거지") ══
-//  bank_ledger {dealerId, kind:'in'|'out'|'start', date(YYYY-MM-DD), ym, name, amount, cat, memo, createdAt}
+//  항목 {id, kind:'in'|'out', date(YYYY-MM-DD), name, amount, cat, memo, akey, ts} — 저장 위치는 아래 _bkMeta/_bkMon
 //   · start = 시작 잔액(그날 아침 잔고). 가장 최근 start 날짜부터 잔고를 이어서 계산
 //   · in/out = 손으로 넣은 입금·출금 (본인 입금, 쿠팡 정산금, 주급, 광고비 등)
 //  달력 일정산(cal_memos type 'daypay', 익일정산 '보냈으면 누르기'·알림 보내기 포함)은 준 날(date)에 자동으로 출금으로 들어감 (두 번 안 넣어도 됨)
@@ -27121,12 +27116,33 @@ function _calDeleteMemo(btn){
 // 모이담 쿠팡이츠 전용 (사용자 2026-12-16 "모이담 이츠만 만들어"): 메뉴·달력 표시·자동 기록 모두 모이담만, 배민 쪽 자동 기록 없음
 function _bkOn(){return (typeof isSuperAdmin==='function'&&isSuperAdmin())||(typeof _dwIsMoidam==='function'&&_dwIsMoidam());}
 var _BK_IN_CATS=['입금','쿠팡 정산금','기타 입금'],_BK_OUT_CATS=['주급','익일정산','광고비','경비','기타 출금'];
+// 저장 (2026-12-16 수정): CI가 Firestore 규칙을 배포하지 않아(FIREBASE_SA_KEY 없음) 새 컬렉션 bank_ledger는 막힘
+//  → 이미 대리점 전용 규칙이 있는 delivery_sessions에 달마다 문서 하나: {did}_bank_{YYYY-MM} {dealerId, entries:[{id,kind,date,name,amount,cat,memo,akey,ts}]}
+//    메타 {did}_bank {dealerId, start:{date,amount,ts}, months:[YYYY-MM…]}  (기사 계정은 notDrvAcct로 막힘)
+function _bkDid(){return _CU&&(_CU.dealerId||_CU.uid);}
+function _bkMeta(did){return _db.collection('delivery_sessions').doc(did+'_bank');}
+function _bkMon(did,ym){return _db.collection('delivery_sessions').doc(did+'_bank_'+ym);}
+function _bkGet(r){return r.get().then(function(x){return x.exists?(x.data()||{}):{};});}
+function _bkReadAll(did){
+  return _bkGet(_bkMeta(did)).then(function(m){var ms=(m.months||[]).slice().sort();
+    return Promise.all(ms.map(function(ym){return _bkGet(_bkMon(did,ym)).then(function(d){return d.entries||[];}).catch(function(){return [];});}))
+      .then(function(r){var a=[].concat.apply([],r);if(m.start&&m.start.date)a.push({id:'start',kind:'start',date:m.start.date,amount:Math.round(+m.start.amount||0),name:'시작 잔액',ts:m.start.ts||0});return a;});});
+}
+function _bkAdd(did,rows){
+  var by={};rows.forEach(function(r){r.id=r.id||(Date.now().toString(36)+Math.random().toString(36).slice(2,7));r.ts=r.ts||Date.now();(by[r.date.slice(0,7)]=by[r.date.slice(0,7)]||[]).push(r);});
+  var AU=firebase.firestore.FieldValue.arrayUnion,yms=Object.keys(by);
+  return Promise.all(yms.map(function(ym){return _bkMon(did,ym).set({dealerId:did,ym:ym,entries:AU.apply(null,by[ym])},{merge:true});}))
+    .then(function(){return _bkMeta(did).set({dealerId:did,months:AU.apply(null,yms)},{merge:true});});
+}
+function _bkMod(did,ym,id,fn){ // fn(entry) → 고친 entry 또는 null(삭제)
+  var ref=_bkMon(did,ym);return _bkGet(ref).then(function(d){var a=(d.entries||[]).map(function(e){return e.id===id?fn(e):e;}).filter(Boolean);return ref.set({dealerId:did,ym:ym,entries:a},{merge:true});});
+}
 function _bkToday(){return new Date(Date.now()+9*3600e3).toISOString().slice(0,10);}
 function _bkDayLbl(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';}
 function _bkW(n){return Math.round(+n||0).toLocaleString('ko-KR');}
 function _bkLoad(did){
   return Promise.all([
-    _db.collection('bank_ledger').where('dealerId','==',did).get().then(function(s){var a=[];s.forEach(function(d){var x=d.data();if(x&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||'')))a.push({id:d.id,kind:x.kind,date:x.date,name:x.name||'',amount:Math.round(+x.amount||0),cat:x.cat||'',memo:x.memo||'',ts:x.createdAt&&x.createdAt.seconds||0});});return a;}),
+    _bkReadAll(did).then(function(a){return a.filter(function(x){return x&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||''));}).map(function(x){return {id:x.id,kind:x.kind,date:x.date,name:x.name||'',amount:Math.round(+x.amount||0),cat:x.cat||'',memo:x.memo||'',akey:x.akey||'',ts:x.ts||0};});}),
     _db.collection('cal_memos').where('dealerId','==',did).where('type','==','daypay').get().then(function(s){var a=[];s.forEach(function(d){var x=d.data();if(x&&x.date&&+x.amount>0)a.push({id:d.id,kind:'out',auto:1,date:String(x.date),name:x.name||'',amount:Math.round(+x.amount),cat:'익일정산',memo:((x.plat==='cpe'?'쿠팡이츠':x.plat==='bm'?'배민':'')+(typeof _dpWork==='function'?' '+_dpWork(x).slice(5).replace('-','.')+' 근무분':'')+(x.note?' · '+x.note:'')).trim(),ts:x.createdAt&&x.createdAt.seconds||0});});return a;}).catch(function(){return [];})
   ]).then(function(r){return r[0].concat(r[1]);});
 }
@@ -27194,8 +27210,8 @@ function _bkRender(){
   var row=function(x,sign,col){
     return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0">'
       +'<div style="min-width:0;font-size:14px"><b>'+esc(x.name||x.cat||'')+'</b> <span style="font-size:12px;color:var(--text3)">'+esc(x.cat||'')+(x.memo?' · '+esc(x.memo):'')+(x.auto?' · 달력 일정산':'')+'</span></div>'
-      +'<div style="display:flex;align-items:center;flex-shrink:0">'+(x.auto?'<b style="font-size:14px;color:'+col+';font-variant-numeric:tabular-nums;white-space:nowrap">'+sign+W(x.amount)+'원</b>':'<button type="button" title="금액 고치기" onclick="_bkEdit(\''+esc(x.id)+'\','+x.amount+')" style="min-height:44px;border:none;background:none;padding:0 4px;cursor:pointer;font-size:14px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums;white-space:nowrap;text-decoration:underline dotted">'+sign+W(x.amount)+'원</button>')
-      +(x.auto?'<span style="min-width:44px"></span>':'<button type="button" aria-label="삭제" onclick="_bkDel(\''+esc(x.id)+'\')" style="min-width:44px;min-height:44px;border:none;background:none;color:var(--text3);font-size:18px;cursor:pointer">×</button>')+'</div></div>';};
+      +'<div style="display:flex;align-items:center;flex-shrink:0">'+(x.auto?'<b style="font-size:14px;color:'+col+';font-variant-numeric:tabular-nums;white-space:nowrap">'+sign+W(x.amount)+'원</b>':'<button type="button" title="금액 고치기" onclick="_bkEdit(\''+esc(x.id)+'\','+x.amount+',\''+x.date.slice(0,7)+'\')" style="min-height:44px;border:none;background:none;padding:0 4px;cursor:pointer;font-size:14px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums;white-space:nowrap;text-decoration:underline dotted">'+sign+W(x.amount)+'원</button>')
+      +(x.auto?'<span style="min-width:44px"></span>':'<button type="button" aria-label="삭제" onclick="_bkDel(\''+esc(x.id)+'\',\''+x.date.slice(0,7)+'\')" style="min-width:44px;min-height:44px;border:none;background:none;color:var(--text3);font-size:18px;cursor:pointer">×</button>')+'</div></div>';};
   h+=mDays.slice().reverse().map(function(d){
     return '<div class="card" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><div style="font-size:16px;font-weight:800">'+_bkDayLbl(d.date)+'</div><div style="font-size:12px;color:var(--text3)">전 잔액 '+W(d.prev)+'원</div></div>'
       +(d.outs.length?'<div style="font-size:12px;font-weight:800;color:#dc2626;margin-top:4px">출금 '+d.outs.length+'건 · '+W(d.outSum)+'원</div>'+d.outs.map(function(x){return row(x,'−','#dc2626');}).join(''):'')
@@ -27221,7 +27237,7 @@ window._bkStartSave=function(){
   var did=_CU&&(_CU.dealerId||_CU.uid),dt=String((document.getElementById('bk-st-date')||{}).value||''),v=(document.getElementById('bk-st-amt')||{}).value;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(dt)){toast('날짜를 골라 주세요');return;}
   if(v===''||isNaN(+v)){toast('잔고 금액을 넣어 주세요');return;}
-  _db.collection('bank_ledger').add({dealerId:did,kind:'start',date:dt,ym:dt.slice(0,7),name:'시작 잔액',amount:Math.round(+v),createdAt:firebase.firestore.FieldValue.serverTimestamp()})
+  _bkMeta(did).set({dealerId:did,start:{date:dt,amount:Math.round(+v),ts:Date.now()}},{merge:true})
     .then(function(){toast('시작 잔액 저장');window._bkYm=dt.slice(0,7);_bkRefresh();}).catch(function(e){toast('저장 실패: '+e.message);});
 };
 window._bkSave=function(){
@@ -27231,24 +27247,24 @@ window._bkSave=function(){
   if(amt<=0){toast('금액을 넣어 주세요');return;}
   if(!name&&!cat){toast(k==='in'?'보낸 사람을 넣어 주세요':'받는 사람이나 내용을 넣어 주세요');return;}
   var bt=document.getElementById('bk-save');if(bt)bt.disabled=true;
-  _db.collection('bank_ledger').add({dealerId:did,kind:k,date:dt,ym:dt.slice(0,7),name:name||cat,amount:amt,cat:cat,memo:memo,createdAt:firebase.firestore.FieldValue.serverTimestamp()})
+  _bkAdd(did,[{kind:k,date:dt,name:name||cat,amount:amt,cat:cat,memo:memo}])
     .then(function(){toast((k==='in'?'입금 ':'출금 ')+_bkW(amt)+'원 등록');window._bkDate=dt;window._bkYm=dt.slice(0,7);_bkRefresh();})
     .catch(function(e){if(bt)bt.disabled=false;toast('등록 실패: '+e.message);});
 };
-window._bkEdit=function(id,cur){
+window._bkEdit=function(id,cur,ym){
   var v=prompt('금액을 고쳐 주세요 (원)',String(cur||''));if(v==null)return;var n=Math.round(+String(v).replace(/[^0-9]/g,'')||0);
   if(n<=0){toast('금액을 넣어 주세요');return;}
-  _db.collection('bank_ledger').doc(id).update({amount:n,edited:true}).then(function(){toast('금액을 고쳤어요');_bkRefresh();}).catch(function(e){toast('수정 실패: '+e.message);});
+  _bkMod(_bkDid(),ym,id,function(e){return Object.assign({},e,{amount:n,edited:true});}).then(function(){toast('금액을 고쳤어요');_bkRefresh();}).catch(function(e){toast('수정 실패: '+e.message);});
 };
-window._bkDel=function(id){
+window._bkDel=function(id,ym){
   if(!id||!confirm('이 내역을 지울까요? 잔고가 다시 계산돼요.'))return;
-  _db.collection('bank_ledger').doc(id).delete().then(function(){toast('지웠어요');_bkRefresh();}).catch(function(e){toast('삭제 실패: '+e.message);});
+  _bkMod(_bkDid(),ym,id,function(){return null;}).then(function(){toast('지웠어요');_bkRefresh();}).catch(function(e){toast('삭제 실패: '+e.message);});
 };
 // 달력: 통장 출금(손으로 넣은 것)을 그날 칸에 '출금 이름 금액'으로 표시. 일정산은 이미 금색으로 나옴
 function _bankCalDots(ym){
   if(!_db||!_CU||!_calIsDlv()||_dwIsDriverAcct()||!_bkOn())return;
-  _db.collection('bank_ledger').where('dealerId','==',_CU.dealerId||_CU.uid).where('ym','==',ym).get().then(function(s){
-    var by={};s.forEach(function(d){var x=d.data();if(!x||x.kind!=='out'||!(+x.amount>0))return;var day=parseInt(String(x.date).slice(8),10),a=by[day]=by[day]||[];
+  _bkGet(_bkMon(_bkDid(),ym)).then(function(D){
+    var by={};(D.entries||[]).forEach(function(x){if(!x||x.kind!=='out'||!(+x.amount>0))return;var day=parseInt(String(x.date).slice(8),10),a=by[day]=by[day]||[];
       if(x.akey){var g=a.filter(function(y){return y._g;})[0];if(!g){g={_g:1,name:'',amount:0,n:0};a.push(g);}g.n++;g.amount+=+x.amount;g.name='주급 '+g.n+'명';return;} // 주급 자동 기록은 하루 한 줄로
       a.push(x);});
     Object.keys(by).forEach(function(day){var el=document.getElementById('cal-dots-'+day);if(!el)return;
@@ -27259,8 +27275,8 @@ function _bankCalDots(ym){
 // 달력 날짜 눌렀을 때 그날 통장 입금·출금 (수정·삭제는 통장 관리에서)
 function _bankCalList(ym,day){
   if(!_db||!_CU||!_calIsDlv()||_dwIsDriverAcct()||!_bkOn())return;
-  _db.collection('bank_ledger').where('dealerId','==',_CU.dealerId||_CU.uid).where('ym','==',ym).get().then(function(s){
-    var a=[];s.forEach(function(d){var x=d.data();if(x&&(x.kind==='in'||x.kind==='out')&&parseInt(String(x.date).slice(8),10)===day)a.push(x);});
+  _bkGet(_bkMon(_bkDid(),ym)).then(function(D){
+    var a=[];(D.entries||[]).forEach(function(x){if(x&&(x.kind==='in'||x.kind==='out')&&parseInt(String(x.date).slice(8),10)===day)a.push(x);});
     var el=document.getElementById('cal-memo-list');if(!el||!a.length)return;
     var div=document.createElement('div');
     div.innerHTML='<div style="font-size:12px;font-weight:800;margin:10px 0 6px;display:flex;justify-content:space-between"><span>통장 입금·출금</span><a href="#" onclick="event.preventDefault();goPage(\'bank_book\')" style="color:var(--primary);font-weight:700">통장 관리 열기</a></div>'
