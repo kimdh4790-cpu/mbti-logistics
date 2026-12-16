@@ -76,9 +76,13 @@ test('새 전단 친구 초대(12/16부터 초대): 4주 합계 각각 1,000건�
   assert.strictEqual(got(run(last, c, { wkCnt: wk(260) }), 'evinv200', '2027-01-06'), 400000);
   assert.strictEqual(got(run(last, c, { wkCnt: wk(200) }), 'evinv200', '2027-01-06'), 0); // 친구 4주 980건 → 둘 다 0
   assert.strictEqual(run(last, c, { rider: '친구', wkCnt: Object.assign(wk(260), {}) }).evItems.filter(x => x.id === 'evinv200').length, 1);
-  // 3주째 주는 판정 없음 (주마다 200건이어도 0)
+  // 3주째 주는 지급 없이 진행 상황만 (2026-12-17 '몇 건을 해야 받을 수 있는지')
   const mid = week('2026-12-30', [50, 50, 50, 50, 50, 0, 0]);
-  assert.strictEqual(run(mid, c, { wkCnt: wk(260) }).evItems.filter(x => x.id === 'evinv200').length, 0);
+  const pi = run(mid, c, { wkCnt: wk(260) }).evItems.filter(x => x.id === 'evinv200');
+  assert.strictEqual(pi.length, 1);
+  assert.deepStrictEqual([pi[0].ok, pi[0].amt, pi[0].prog, pi[0].tot], [false, 0, 1, 750]);
+  assert.match(pi[0].hint, /나 250건 · 친구 220건 더/);
+  assert.match(pi[0].hint, /01\.15 지급/);
 });
 test('바뀌기 전(12/15까지) 초대는 예전 규칙: 주마다 둘 다 200건이면 10만, 새 기간 조건(수락률·일평균)도 안 받음 (2026-12-16 최충연·이도현)', () => {
   const c = cfg(); // 새 기간 evAcc 90 · evAvg 35
@@ -123,5 +127,31 @@ test('모이담: 이름 없는 친구 초대 줄(3만)이 따로 생기고 금·
   assert.strictEqual(o.events[3].amt, 30000);
   const ref = api._dwEvAll(o).filter(e => e.type === 'ref');
   assert.strictEqual(ref.length, 1);
-  assert.deepStrictEqual(ref[0].pairs.map(p => p.by + '>' + p.to + ' ' + p.d), ['최충연>이도현 2026-12-09']);
+  assert.deepStrictEqual(ref[0].pairs.map(p => p.by + '>' + p.to + ' ' + p.d), ['최충연>이도현 2026-12-09', '김>박 2026-12-11']); // 없는 이벤트 아이디로 저장된 등록도 붙음 (2026-12-17)
+});
+test('친구 초대: 설정 안 예전 등록은 dwRefPairs로 옮기고, 없는 이벤트 아이디로 저장된 등록도 친구 초대에 붙음 (2026-12-17)', async () => {
+  const s2 = src.slice(src.indexOf('var _DW_EATS_DEFAULT='), src.indexOf('// ── 정산 방식 설정 모달 ──'));
+  const fl = src.slice(src.indexOf('var _DW_FLYER_OLD='), src.indexOf('window._dwFlyerFill='));
+  const a = src.indexOf('// 예전 방식(이벤트 설정 안 pairs)에 남아'), b = src.indexOf('window._dwRefDel=function');
+  const cfg = { dedV: 2, events: [{ id: 'eX', type: 'ref', amt: 30000, pairs: [{ by: '최근우', to: '김정수', d: '2026-12-16' }] }, { id: 'evinv200', type: 'ref', name: '친구 초대 200건 달성', weeks: 4, min: 200, amt: 100000 }],
+    evSets: [{ from: '2026-12-16', events: [{ id: 'evinv200', type: 'ref', weeks: 4, min: 200, amt: 100000, pairs: [{ by: '신우철4978', to: '정교현', d: '2026-12-16' }] }] }] };
+  let up = null;
+  const db = { collection: () => ({ doc: () => ({ update: (o) => { up = o; return Promise.resolve(); } }) }) };
+  const FB = { firestore: { FieldValue: { arrayUnion: (...x) => x } } };
+  const f = new Function('window', 'firebase', '_db', 'toast', '_CU', 'var _COMPANY_CFG={companyName:"모이담",dwRefPairs:[],dwEatsCfg:' + JSON.stringify(cfg) + '};' + s2 + fl + src.slice(a, b) +
+    ';_dwRefMigrate("D");return new Promise(r=>setTimeout(()=>{_COMPANY_CFG.dwEatsCfg={dedV:2,events:[],evSets:[]};r(_dwEvAll(_dwEatsCfg()).filter(e=>e.type==="ref").map(e=>e.pairs.map(p=>p.by+">"+p.to)));},10));');
+  const r = await f({}, FB, db, () => {}, {});
+  assert.strictEqual(up.dwRefPairs.length, 2);
+  // 설정이 통째로 비워져도(예전 화면 저장) dwRefPairs에 옮겨 둔 등록은 남음
+  assert.deepStrictEqual(r, [['최근우>김정수', '신우철4978>정교현']]);
+});
+test('모이담: 친구 초대 등록 없는 기사도 이벤트 4 줄이 해당 없음으로 나옴 (2026-12-17)', () => {
+  const s2 = src.slice(src.indexOf('var _DW_EATS_DEFAULT='), src.indexOf('// ── 정산 방식 설정 모달 ──'));
+  const mk = (co) => new Function('var _COMPANY_CFG={companyName:"' + co + '",dwEatsCfg:{dedV:2,events:[{id:"evinv200",type:"ref",name:"친구 초대",weeks:4,min:200,amt:100000}]}};' + s2 + '\nreturn {c:_dwEatsCfg(),calc:_dwEatsCalcDriver};')();
+  const d = week('2026-12-09', [30, 30, 30, 30, 30, 30, 30]);
+  const m = mk('모이담'), r = m.calc(d, 0, 210, m.c, 1000000, { manual: {}, rider: '테스트' });
+  const it = r.evItems.filter(x => x.id === 'evinv200');
+  assert.deepStrictEqual([it.length, it[0].na, it[0].ok], [1, 1, false]);
+  const o = mk('다른대리점'), r2 = o.calc(d, 0, 210, o.c, 1000000, { manual: {}, rider: '테스트' });
+  assert.strictEqual(r2.evItems.filter(x => x.id === 'evinv200').length, 0);
 });
