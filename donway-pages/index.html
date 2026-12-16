@@ -1624,7 +1624,7 @@ function _nuriShiftNote(rd,opt){
 // ★ 누리 전용(사용자 2026-12-12 "강희식만 인센 ④ 안 보이게"·"돈도 안 줘"·"다른 버튼은 생성하지 말고 강희식만"): 이 기사들은 ④ 인센 계산 안 함(0원 → 줄 숨김)
 var _NURI_INC_OFF_NAMES=['강희식'];
 function _nuriIncOffOf(x){
-  if(!x||!x.campFromRows)return false;
+  if(!x||!x.campFromRows||_aiNewCo())return false;  // 새 대리점은 해당 없음(누리 기사 이름)
   var nm=String(x.driver||x.name||'').replace(/\s/g,'');
   return _NURI_INC_OFF_NAMES.indexOf(nm)>=0;
 }
@@ -1735,9 +1735,10 @@ function _nocontUnitOf(x){
 // ★ 누리 전용: 기사들의 서브 아이디 → 본 아이디 표 {서브(소문자): 본 아이디}. 서브 아이디 없는 업체는 {} → 무영향
 // ★ 누리 전용: 업체명 '누리' 줄에서 대소문자만 다른 ID → {소문자: 가장 많이 나온 표기}. 표기가 하나뿐인 ID는 넣지 않음(다른 업체·보통 ID 무변경)
 function _nuriIdCaseMap(raw,hdr,cId,cCo){
-  var cnt={},out={};if(!raw||cId<0||cCo<0)return out;
+  var _nw=_aiNewCo();  // 새 대리점: 업체명과 상관없이 모든 줄
+  var cnt={},out={};if(!raw||cId<0||(cCo<0&&!_nw))return out;
   for(var i=hdr+1;i<raw.length;i++){
-    var r=raw[i];if(!r||!r[cId]||String(r[cCo]||'').indexOf('누리')<0)continue;
+    var r=raw[i];if(!r||!r[cId]||(!_nw&&String(r[cCo]||'').indexOf('누리')<0))continue;
     var id=String(r[cId]).trim().replace(/@[a-z0-9@._-]+$/i,'').trim();if(!id)continue;
     var k=id.toLowerCase();(cnt[k]=cnt[k]||{})[id]=(cnt[k][id]||0)+1;
   }
@@ -4482,6 +4483,8 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
       var _nuriSubUsed=false;
       // ★ 누리 전용(사용자 2026-12-12 "중복아이디"): 쿠팡 엑셀에 같은 ID가 대소문자만 다르게 섞여 옴(Jklkk22/jklkk22) → 많이 나온 표기 하나로 합침
       var _nuriCaseMap=_nuriIdCaseMap(raw,rawHdrIdx,rColID,rColCo);
+      var _aiNewUp=_aiNewCo();  // ★ 새 대리점: 모든 줄을 누리 방식으로 (업체명 칸 이름과 무관)
+      function _nsRow(row){return _aiNewUp||(rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0);}
       // ── Raw 시트 파싱 → drvMap 구성
       var drvMap={};  // cleanId → {camp, routes, dcnt, rcnt, ...}
       var _rawEcoAmt=0; // 에코백 회수 인센티브 합산
@@ -4495,9 +4498,9 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         var cleanId=userId.replace(/@[a-z0-9@._-]+$/i,'').trim();  // @df 등 제거
         // 유효하지 않은 ID 스킵 (한글 포함, 공백, 특수단어)
         if(!cleanId||/[ㄱ-ㅎ가-힣]/.test(cleanId)||cleanId.length>30)continue;
-        if(_nuriCaseMap[cleanId.toLowerCase()]&&String(row[rColCo]||'').indexOf('누리')>=0)cleanId=_nuriCaseMap[cleanId.toLowerCase()];  // ★ 누리 전용: 대소문자만 다른 ID 합침
+        if(_nuriCaseMap[cleanId.toLowerCase()]&&_nsRow(row))cleanId=_nuriCaseMap[cleanId.toLowerCase()];  // ★ 누리 전용: 대소문자만 다른 ID 합침
         var _subFrom='';  // ★ 누리 전용: 서브 아이디로 탄 줄이면 그 서브 아이디 (일일 상세 내역 표시용)
-        if(rColCo>=0&&_nuriSubMap[cleanId.toLowerCase()]&&String(row[rColCo]||'').indexOf('누리')>=0){_subFrom=cleanId;cleanId=_nuriSubMap[cleanId.toLowerCase()];_nuriSubUsed=true;}  // ★ 누리 전용: 서브 아이디 → 본 아이디
+        if(_nuriSubMap[cleanId.toLowerCase()]&&_nsRow(row)){_subFrom=cleanId;cleanId=_nuriSubMap[cleanId.toLowerCase()];_nuriSubUsed=true;}  // ★ 누리 전용: 서브 아이디 → 본 아이디
         var divVal=String(row[rColDiv]||'').trim();
         var rowDateRaw=row[rColDate];
         var rowDate='';
@@ -4537,7 +4540,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
         // ★ route가 '미계약'이면 isNocont로 처리
         if(!isNocont&&(route.includes('미계약')||route==='계약외'))isNocont=true;
         // ★ 누리 전용(사용자 2026-12-14 "지금계산법으로 녹여서 적용시켜"): 누리 엑셀 '반품(전월소급)' 줄은 미계약이 아니라 반품으로 셈
-        var _nuriCntRow=rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0;
+        var _nuriCntRow=_nsRow(row);
         if(_nuriCntRow&&isNocont&&divVal.includes('소급')&&divVal.includes('반품'))isNocont=false;
         var campRaw=String(row[rColCamp]||'').trim();
         var campName=_normCamp(campRaw);
@@ -4673,7 +4676,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             (_rk3.length===0&&/^\d{3}[A-Z]$/.test(route));
           // ★ 누리 전용(사용자 2026-12-12 "인센 가리는 곳은 돈 안 주니 측정하면 안 됨"): 누리 엑셀은 '프레시백 회수 인센티브' 한 칸이 ⑤ 프레시백(freshAmt)으로도 들어가고
           //   여기서 ④ 인센(freshIncAmt)으로 또 들어가 두 번 + 인센 제외 캠프까지 잡힘 → 누리 줄은 ④에 넣지 않음(④는 인센 설정×건수만)
-          var _nuriFrRow=rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0;
+          var _nuriFrRow=_nsRow(row);
           if(_ourFresh&&!_nuriFrRow) drvMap[cleanId].freshIncAmt+=freshIncInc;
         }
         drvMap[cleanId].addIncAmt+=addInc*(dcnt+rcnt); // ★ col10단가 × (배송+반품)건수
@@ -4683,7 +4686,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
             drvMap[cleanId].routes[route]={cnt:0,ret:0,unitPrc:0,delAmt:0,retAmt:0,addInc:0};
           drvMap[cleanId].routes[route].cnt+=dcnt;
           // ★ 누리 전용: 누리는 같은 라우트 번호를 여러 캠프가 같이 씀 → 캠프는 엑셀 줄의 캠프명으로 셈
-          if(rColCo>=0&&String(row[rColCo]||'').indexOf('누리')>=0&&campName&&campName!=='기타'){
+          if(_nsRow(row)&&campName&&campName!=='기타'){
             if(!drvMap[cleanId].rowCampCnt)drvMap[cleanId].rowCampCnt={};
             drvMap[cleanId].rowCampCnt[campName]=(drvMap[cleanId].rowCampCnt[campName]||0)+dcnt+rcnt;
             if(!drvMap[cleanId].rowCampDcnt)drvMap[cleanId].rowCampDcnt={};
@@ -4700,7 +4703,7 @@ function _parseCoupangExcelInner(file,fbDrivers,month){
           if(_isNuriEx)
             drvMap[cleanId].routes[route].incExCnt=(drvMap[cleanId].routes[route].incExCnt||0)+dcnt;
           // ★ 누리 전용: 주간/야간 나눠 건수 기록 (정산서·인센 설정에서 따로 보이게)
-          if(rColCo>=0&&rColShift>=0&&String(row[rColCo]||'').indexOf('누리')>=0){
+          if(rColShift>=0&&_nsRow(row)){
             var _shRaw=String(row[rColShift]||'').replace(/\s/g,'');
             var _shK=(_shRaw.indexOf('심야')>=0||_shRaw.indexOf('야간')>=0)?'심야':(_shRaw.indexOf('주간')>=0?'주간':'');
             if(_shK){
@@ -25174,7 +25177,7 @@ function pageHome(){
     if(hasSvc('settle')||isSA) html += _homeQuickBtn2('📊','정산하기','settle','#0066ff');
     if(hasSvc('settle')||isSA) html += _homeQuickBtn2('👤','기사 관리','drivers','#0891b2');
     if(hasSvc('settle')||isSA) html += _homeQuickBtn2('📋','전자계약서','contract','#059669');
-    if((hasSvc('settle')||isSA)&&!(!isSA&&_isNuriCo(null))) html += _homeQuickBtn2('📅','달력','schedule','#7c3aed');  // ★ 누리 전용: 달력 숨김
+    if((hasSvc('settle')||isSA)&&!(!isSA&&_nuriStyle(null))) html += _homeQuickBtn2('📅','달력','schedule','#7c3aed');  // ★ 누리 전용: 달력 숨김
     html += '</div>';
 
 
@@ -31321,7 +31324,7 @@ function pageSettle(){
     _db.collection('settings').doc(_did+'_fixedExpenses').get(),
     _db.collection('tax_docs').where('dealerId','==',_did).get(),
     _db.collection('drivers').where('dealerId','==',_did).get(),
-    _isNuriCo(_CU)?_db.collection('settings').doc(_did+'_nuriExcelTotal').get().catch(function(){return null;}):Promise.resolve(null)
+    _nuriStyle(_CU)?_db.collection('settings').doc(_did+'_nuriExcelTotal').get().catch(function(){return null;}):Promise.resolve(null)
   ]).then(function(results){
     var snap=results[0],expSnap=results[1],fixSnap=results[2],taxDocSnap=results[3],drvSnap=results[4];
     var _nuriXT=(results[5]&&results[5].exists)?(results[5].data()||{}):{};  // ★ 누리: 달별 엑셀 총합계(부가세 제외)
@@ -31395,7 +31398,7 @@ function pageSettle(){
     var totCoupang=0,totTaxBase=0,totNet=0,totDcnt=0,totDeduct=0,totInsComp=0,totExtraOut=0,totEmpComp=0,totWorkComp=0,totEmpDrv=0,totWorkDrv=0;
     var byCamp={};
     // ★ 누리 전용(사용자 2026-12-14 "회사마진 계산시 청주 캠프 열외시켜"): 청주 캠프 기사는 위쪽 쿠팡 수입·세금계산서·고용산재·마진에서 뺌 (캠프 카드·실지급·건수는 그대로)
-    var _nuriExMargin=_isNuriCo(_CU),_nuriExCnt=0,totRcntN=0,totNcntN=0,totCoupangAll=0,totTaxBaseAll=0;
+    var _nuriExMargin=_nuriStyle(_CU),_nuriExCnt=0,totRcntN=0,totNcntN=0,totCoupangAll=0,totTaxBaseAll=0;
     filteredSettles.forEach(function(s){
       var r=calcNet(s);
       // ★ 신규생성(아이디지원/팀장 배송없음)은 쿠팡 수입 아니므로 총매출 제외
@@ -31726,13 +31729,14 @@ function _addCampDcnt(map,s,cc,init){
 // 기사 정산 합계와의 차이 = 정산서 없는 ID의 분실파손·'시설 및 장비 사용료' 같은 업체 단위 차감(11월 -68,250원).
 function _nuriSaveExcelTotal(month){
   try{
-    var ev=window._excelVerify;if(!_isNuriCo(_CU)||!ev||!ev.excelTotal||!month||!_db||!_CU)return;
+    var ev=window._excelVerify;if(!_nuriStyle(_CU)||!ev||!ev.excelTotal||!month||!_db||!_CU)return;
     var o={};o[month]={total:Math.round(ev.excelTotal),at:Date.now()};
     _db.collection('settings').doc(_CU.dealerId+'_nuriExcelTotal').set(o,{merge:true}).catch(function(){});
   }catch(e){}
 }
 var _NURI_CAMP_UNIT_MARGIN={'청주':30,'제주':50};  // ★ 누리: 청주·제주는 건당 마진(사용자 2026-12-14 "제주.청주는 50.30그대로"), 나머지 캠프 = 쿠팡 총수입 − 기사 세금계산서
 function _nuriUnitMarginOf(camp){
+  if(!_isNuriCo(_CU))return 0;  // 청주·제주 건당 마진은 누리만 (새 대리점은 모든 캠프 = 쿠팡 총수입 − 세금계산서)
   var c=String(camp||'');var ks=Object.keys(_NURI_CAMP_UNIT_MARGIN);
   for(var i=0;i<ks.length;i++){if(c.indexOf(ks[i])===0)return _NURI_CAMP_UNIT_MARGIN[ks[i]];}
   return 0;
@@ -35727,7 +35731,7 @@ function _renderDrivers(drivers,c){
   var flt=_drvCampFilter;
   var filtered=flt==='all'?act:act.filter(function(d){return _getDrvCamp(d)===flt;});
   // ★ 누리 전용: 주간/심야 버튼
-  var _nuriShift=_isNuriCo(null);
+  var _nuriShift=_nuriStyle(null);
   var shiftTabs='';
   if(_nuriShift){
     _ensureDrvShiftMap();
@@ -35864,7 +35868,7 @@ function editDriver(id){
 
     // 본문 HTML (입력필드 — onclick 없음, 안전)
     // ★ 누리 전용: 서브 아이디 칸 (누리 업체이거나 이미 등록된 기사만)
-    var _showSub=!!((d.subIds&&d.subIds.length)||String((_CU&&_CU.companyName)||'').indexOf('누리')>=0||(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;})));
+    var _showSub=!!((d.subIds&&d.subIds.length)||(String((_CU&&_CU.companyName)||'').indexOf('누리')>=0||_aiNewCo())||(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;})));
     var body=document.createElement('div');
     body.innerHTML=
       '<div class="gr"><div class="fg"><label>성함</label><input id="edr-name" value="'+esc(d.name||'')+'"></div>'+
@@ -36799,7 +36803,7 @@ function pagePrices(tabMode){
   el.appendChild(_routeInfo);
     var _noContCard=document.createElement('div');
     _noContCard.id='nocont-price-card';
-    var _nocontNuriLbl=_isNuriCo(null)||!!(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;}));  // ★ 누리 전용 설명 글
+    var _nocontNuriLbl=_nuriStyle(null)||!!(window._settleCache&&window._settleCache.some&&window._settleCache.some(function(s){return s&&s.campFromRows;}));  // ★ 누리 전용 설명 글
     _noContCard.className='card';
     _noContCard.style.cssText='margin-bottom:14px';
     _noContCard.innerHTML='<div class="ch"><span class="ct">📦 미계약건 단가 설정</span>'
@@ -37385,7 +37389,7 @@ function _renderPrices(c){
   editHTML+='</div>';
   c.innerHTML=nocontHTML+viewHTML+editHTML;
   if(campGroups.length)setTimeout(function(){showRpCampTab(campGroups[0].name);},10);
-  if(_isNuriCo(null))_nuriRpShiftRender(campGroups);  // ★ 누리 전용: 캠프 안 주간/심야 나눠 단가 등록
+  if(_nuriStyle(null))_nuriRpShiftRender(campGroups);  // ★ 누리 전용: 캠프 안 주간/심야 나눠 단가 등록
 }
 // ★ 누리 전용(사용자 2026-12-12 "단가등록 주간.심야 분리해 단가가 틀려"):
 //   캠프 패널 안에 주간/심야 버튼 → 그 캠프·시간대 라우트만 보이고 단가를 따로 넣음.
@@ -39754,7 +39758,7 @@ function _renderTeamLeaderSection(container){
 function saveRprice(){
   if(!_db){toast('❌ Firebase 미연결');return;}
   var newPrices={};
-  var _nuriKeep0=_isNuriCo(null);  // 누리: 0원 라우트를 지우면 단가표에서 사라져 다른 노선 칸이 없어짐(2026-12-12 사용자 제보)
+  var _nuriKeep0=_nuriStyle(null);  // 누리: 0원 라우트를 지우면 단가표에서 사라져 다른 노선 칸이 없어짐(2026-12-12 사용자 제보)
   Object.keys(RPRICE).forEach(function(r){
     var el=document.getElementById('rp-'+r);
     var v=el?+el.value:RPRICE[r];
@@ -40197,7 +40201,7 @@ function pageStats(){
       if(!byMonthExp[mo])byMonthExp[mo]=0;
       byMonthExp[mo]+=(e.amount||e.amt||0);
     });
-    var _nuriNoExp=_isNuriCo(null);  // ★ 누리 전용: 통계에서 경비 차감·표시 없음(사용자 2026-12-14)
+    var _nuriNoExp=_nuriStyle(null);  // ★ 누리 전용: 통계에서 경비 차감·표시 없음(사용자 2026-12-14)
     if(_nuriNoExp){byMonthExp={};fixedMonthlyTotal=0;}
 
     // ★ 실시간 onSnapshot
@@ -42771,6 +42775,18 @@ function _isNuriCo(d){
   var nm=String((d&&d.companyName)||(_CU&&_CU.companyName)||'');
   return code==='DNW-Y7D8AD'||nm.indexOf('누리로직스')>=0;
 }
+// ★ AI정산 새 대리점(사용자 2026-12-17 "Ai정산은 누리 기준으로 앞으로 들어올 대리점들에게 적용해"):
+//   2026-12-17 0시(KST) 이후 가입 화면으로 만든 회사(companies.uid·createdAt 있음)만. 기존 업체(엠비티아이·누리 등)는 절대 해당 안 됨.
+var _AI_NEW_CO_FROM=Date.parse('2026-12-16T15:00:00Z');
+function _aiNewCo(d){  // d = companies 문서(없으면 로그인 때 읽은 _COMPANY_CFG). users 문서(_CU)는 넘기지 말 것(직원 가입일과 섞임)
+  var c=d||((typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG)||null);
+  if(!c||!c.uid||!c.createdAt)return false;
+  var t=c.createdAt,ms=t.seconds?t.seconds*1000:(typeof t.toDate==='function'?+t.toDate():Date.parse(t));
+  if(!(ms>=_AI_NEW_CO_FROM))return false;
+  return !_isNuriCo(c)&&String(c.companyName||'').replace(/\s+/g,'').indexOf('엠비티아이')<0;
+}
+// 누리 방식 AI정산을 쓰는 회사 = 누리 + 새 대리점 (누리만의 값 — 인센 제외 캠프·강희식·청주/제주 건당 마진 — 은 누리만)
+function _nuriStyle(d){return _isNuriCo(d)||_aiNewCo();}
 function _buildNavRender(nav,cur,companyDoc){
   if(!nav||!MENUS||!MENUS.length)return;
   var d=companyDoc||{};
@@ -42816,14 +42832,14 @@ function _buildNavRender(nav,cur,companyDoc){
       openSections.push({s:g.s,items:g.items.filter(function(m){return m&&m.p;}),gi:gi});
       return;
     }
-    if(_isNuriCo(d)&&g.items.some(function(m){return m&&m.p==='expenses';}))return;  // ★ 누리 전용: 경비 메뉴 숨김(사용자 2026-12-14 "다른화면에도 경비라는 내용은 삭제해")
+    if((_isNuriCo(d)||_aiNewCo(d&&d.uid?d:null))&&g.items.some(function(m){return m&&m.p==='expenses';}))return;  // ★ 누리 전용: 경비 메뉴 숨김(사용자 2026-12-14 "다른화면에도 경비라는 내용은 삭제해")
     // ★ 가입 때 고르지 않은 서비스 묶음: 보이되 잠금 표시
     var svcLockedItems=g.items.filter(function(m){return m&&m.p&&m._svcLocked;});
     if(svcLockedItems.length){
       openSections.push({s:g.s,items:svcLockedItems,gi:gi,svcLocked:true});
       return;
     }
-    var _nuriNoCal=_isNuriCo(d);  // ★ 누리 전용: 달력 메뉴 숨김
+    var _nuriNoCal=_isNuriCo(d)||_aiNewCo(d&&d.uid?d:null);  // ★ 누리 전용: 달력 메뉴 숨김
     var allowed=g.items.filter(function(m){return m&&m.p&&_isAllowed(m.plan_key||'free')&&!(_nuriNoCal&&m.p==='schedule')&&!(m.p==='bank_book'&&!_bkOn());});
     var locked=g.items.filter(function(m){return m&&m.p&&!_isAllowed(m.plan_key||'free')&&!(_nuriNoCal&&m.p==='schedule')&&!(m.p==='bank_book'&&!_bkOn());});
     g.items.forEach(function(m){
