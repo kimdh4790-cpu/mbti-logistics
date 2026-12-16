@@ -111,3 +111,17 @@ test('모이담: 저장된 이벤트에 주말·새 전단 세트가 없으면 �
   const x = mk('다른대리점');
   assert.deepStrictEqual([x.events.length, x.evSets.length], [2, 0]);
 });
+test('모이담: 이름 없는 친구 초대 줄(3만)이 따로 생기고 금·토·일이 빠지면 친구 초대 하나로 합치고 금·토·일 다시 넣음 (2026-12-16 최충연)', () => {
+  const s2 = src.slice(src.indexOf('var _DW_EATS_DEFAULT='), src.indexOf('// ── 정산 방식 설정 모달 ──'));
+  const fl = src.slice(src.indexOf('var _DW_FLYER_OLD='), src.indexOf('window._dwFlyerFill='));
+  const ev = [{ id: 'ev6d200', type: 'week', name: '주 6일 + 200건 달성', days: 6, min: 200, amt: 100000 },
+    { id: 'fl-dow2', type: 'dow', name: '토·일 각 30건', dows: [6, 0], min: 30, amt: 20000 },
+    { id: 'fl-dow3', type: 'ref', weeks: 4, min: 200, amt: 30000, pairs: [{ by: '최충연', to: '이도현', d: '2026-12-10' }] },
+    { id: 'evinv200', type: 'ref', name: '친구 초대 200건 달성', weeks: 4, min: 200, amt: 100000, pairs: [{ by: '최충연', to: '이도현', d: '2026-12-09' }] }];
+  const o = new Function('var _COMPANY_CFG={companyName:"모이담",dwRefPairs:[{id:"fl-dow3",by:"김",to:"박",d:"2026-12-11"}],dwEatsCfg:{dedV:2,events:' + JSON.stringify(ev) + '}};' + s2 + fl + '\nreturn _dwEatsCfg();')();
+  assert.deepStrictEqual(o.events.map(e => e.id + ':' + e.type), ['ev6d200:week', 'fl-dow2:dow', 'evinv200:ref', 'fl-dow3:dow']);
+  assert.strictEqual(o.events[3].amt, 30000);
+  const ref = api._dwEvAll(o).filter(e => e.type === 'ref');
+  assert.strictEqual(ref.length, 1);
+  assert.deepStrictEqual(ref[0].pairs.map(p => p.by + '>' + p.to + ' ' + p.d), ['최충연>이도현 2026-12-09']);
+});
