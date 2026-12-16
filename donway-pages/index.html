@@ -27525,7 +27525,7 @@ function _bkTaxAuto(did){
   if(!_bkOn()||typeof XLSX==='undefined')return Promise.resolve(0);
   var seen=(window._bkAll||[]).map(function(x){return x.src;}).filter(Boolean);
   return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_file').get().then(function(qs){
-    var L=[];qs.forEach(function(x){var d=x.data()||{};if(/tax\s*invoice|세금\s*계산서/i.test(String(d.name||''))&&d.data&&seen.indexOf(x.id)<0)L.push({id:x.id,name:d.name,data:d.data});});
+    var L=[];qs.forEach(function(x){var d=x.data()||{};if(/tax\s*invoice|세금\s*계산서/i.test(String(d.name||''))&&d.data)L.push({id:x.id,name:d.name,data:d.data});});
     return L.reduce(function(pr,f){return pr.then(function(n){var u8=typeof _cpFileU8==='function'?_cpFileU8(f.data):null;return u8?_bkTaxFromU8(u8,f.name,true,f.id).then(function(k){return n+k;}):n;});},Promise.resolve(0));
   }).catch(function(){return 0;});
 }
