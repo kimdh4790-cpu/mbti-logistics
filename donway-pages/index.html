@@ -27405,8 +27405,11 @@ window._bkTxSave=function(){
   if(wf&&wt&&wf>wt){var tmp=wf;wf=wt;wt=tmp;}
   if(!name&&!cat){toast(k==='in'?'보낸 사람을 넣어 주세요':'받는 사람이나 내용을 넣어 주세요');return;}
   var bt=document.getElementById('bk-save');if(bt)bt.disabled=true;
-  _bkAdd(did,[Object.assign({kind:k,date:dt,name:name||cat,amount:amt,cat:cat,memo:memo},k==='in'&&(wf||wt)?{wf:wf||wt,wt:wt||wf}:{})])
-    .then(function(){toast((k==='in'?'입금 ':'출금 ')+_bkW(amt)+'원 등록');window._bkDate=dt;window._bkYm=dt.slice(0,7);_bkRefresh();})
+  // 시작 잔액 칸에 넣어 두고 '시작 잔액 저장'을 안 눌렀으면 같이 저장 (2026-12-16 사용자 "금액 넣었는데 출금 등록하니 사라졌네")
+  var stD=g('bk-st-date'),stV=_bkNumOf(g('bk-st-amt')),hasSt=(window._bkAll||[]).some(function(x){return x.kind==='start';});
+  var pre=(!hasSt&&/^\d{4}-\d{2}-\d{2}$/.test(stD)&&!isNaN(stV))?_bkMeta(did).set({dealerId:did,type:'bank',start:{date:stD,amount:Math.round(stV),ts:Date.now()}},{merge:true}).then(function(){toast('시작 잔액도 같이 저장했어요');}):Promise.resolve();
+  pre.then(function(){return _bkAdd(did,[Object.assign({kind:k,date:dt,name:name||cat,amount:amt,cat:cat,memo:memo},k==='in'&&(wf||wt)?{wf:wf||wt,wt:wt||wf}:{})])
+    ;}).then(function(){toast((k==='in'?'입금 ':'출금 ')+_bkW(amt)+'원 등록');window._bkDate=dt;window._bkYm=dt.slice(0,7);_bkRefresh();})
     .catch(function(e){if(bt)bt.disabled=false;toast('등록 실패: '+e.message);});
 };
 window._bkEdit=function(id,cur,ym){
