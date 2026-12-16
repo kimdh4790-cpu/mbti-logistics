@@ -9,8 +9,9 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.ht
 const a = src.indexOf('var _DW_EATS_DEFAULT=');
 const b = src.indexOf('// ── 정산 방식 설정 모달 ──');
 const api = new Function(src.slice(a, b) + '\nreturn {_DW_EATS_DEFAULT,_dwEatsCalcDriver,_dwEatsEvents,_dwEvPeriodOf,_dwEvAll};')();
-const i0 = src.indexOf('var _DW_FLYER_START='), i1 = src.indexOf('window._dwFlyerFill=');
-const F = new Function(src.slice(i0, i1) + '\nreturn {START:_DW_FLYER_START,OLD:_DW_FLYER_OLD,NEW:_DW_FLYER_EVENTS};')();
+const i0 = src.indexOf('var _DW_FLYER_OLD='), i1 = src.indexOf('window._dwFlyerFill=');
+const RM = src.slice(src.indexOf('var _DW_FLYER_START='), src.indexOf('function _dwEvPeriods('));
+const F = new Function(RM + src.slice(i0, i1) + '\nreturn {START:_DW_FLYER_START,OLD:_DW_FLYER_OLD,NEW:_DW_FLYER_EVENTS};')();
 
 const cp = (L) => L.map(e => Object.assign({}, e));
 const cfg = () => Object.assign({}, api._DW_EATS_DEFAULT, { weekStart: 3, marginType: 'pct', marginVal: 9,
@@ -30,7 +31,7 @@ test('12/9 주(지금 전단): 주 6일 200건 10만 + 금·토·일 3만, 수�
 });
 test('12/16 주(새 전단): 출근 단계 + 요일, 일평균 35 미만이면 이벤트·추가지급 모두 없음', () => {
   const r = run(week('2026-12-16', [40, 40, 40, 40, 40, 40, 0]), cfg());
-  assert.strictEqual(got(r, 'fl-att'), 100000);
+  assert.strictEqual(got(r, 'fl-att'), 50000); // 새 전단 주 6일 5만 (2026-12-16)
   assert.strictEqual(got(r, 'fl-dow3'), 30000);
   assert.strictEqual(got(r, 'ev6d200'), 0);
   const r2 = run(week('2026-12-16', [34, 34, 34, 34, 34, 34, 0]), cfg());
@@ -65,4 +66,35 @@ test('저장된 설정을 읽을 때 기간 세트가 남아 있음', () => {
   const f = new Function('var _COMPANY_CFG={dwEatsCfg:{dedV:2,events:[],evSets:[{from:"2026-12-16",events:[],evAcc:90}]}};' + s2 + '\nreturn _dwEatsCfg();')();
   assert.strictEqual(f.evSets.length, 1);
   assert.strictEqual(f.evSets[0].from, '2026-12-16');
+});
+test('새 전단 친구 초대(12/16부터 초대): 4주 합계 각각 1,000건이면 4주째 주에 각자 40만, 그 전 주엔 없음 (2026-12-16)', () => {
+  const c = cfg();
+  c.evSets[0].evAcc = 0; c.evSets[0].evAvg = 0;
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '테스트', to: '친구', d: '2026-12-17' }];
+  const last = week('2027-01-06', [50, 50, 50, 50, 50, 0, 0]); // 250
+  const wk = (f) => ({ '테스트': { '2026-12-16': 250, '2026-12-23': 250, '2026-12-30': 250 }, '친구': { '2026-12-16': 260, '2026-12-23': 260, '2026-12-30': 260, '2027-01-06': f } });
+  assert.strictEqual(got(run(last, c, { wkCnt: wk(260) }), 'evinv200', '2027-01-06'), 400000);
+  assert.strictEqual(got(run(last, c, { wkCnt: wk(200) }), 'evinv200', '2027-01-06'), 0); // 친구 4주 980건 → 둘 다 0
+  assert.strictEqual(run(last, c, { rider: '친구', wkCnt: Object.assign(wk(260), {}) }).evItems.filter(x => x.id === 'evinv200').length, 1);
+  // 3주째 주는 판정 없음 (주마다 200건이어도 0)
+  const mid = week('2026-12-30', [50, 50, 50, 50, 50, 0, 0]);
+  assert.strictEqual(run(mid, c, { wkCnt: wk(260) }).evItems.filter(x => x.id === 'evinv200').length, 0);
+});
+test('바뀌기 전(12/15까지) 초대는 예전 규칙: 주마다 둘 다 200건이면 10만, 새 기간 조건(수락률·일평균)도 안 받음 (2026-12-16 최충연·이도현)', () => {
+  const c = cfg(); // 새 기간 evAcc 90 · evAvg 35
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '테스트', to: '친구', d: '2026-12-12' }];
+  const d = week('2026-12-09', [30, 30, 30, 30, 30, 30, 30]); // 210건, 일평균 30
+  assert.strictEqual(got(run(d, c, { wkCnt: { '테스트': { '2026-12-09': 210 }, '친구': { '2026-12-09': 205 } } }), 'evinv200', '2026-12-09'), 100000);
+  const d2 = week('2026-12-16', [30, 30, 30, 30, 30, 30, 30]); // 새 기간 주지만 초대는 예전 → 주 200건 판정, 조건 없음
+  assert.strictEqual(got(run(d2, c, { wkCnt: { '테스트': { '2026-12-16': 210 }, '친구': { '2026-12-16': 205 } } }), 'evinv200', '2026-12-16'), 100000);
+});
+test('저장된 새 전단 값(주 200건·10만, 6일 10만, 각 30건)은 전단대로 읽음 (2026-12-16)', () => {
+  const s2 = src.slice(src.indexOf('var _DW_EATS_DEFAULT='), src.indexOf('// ── 정산 방식 설정 모달 ──'));
+  const ev = [{ id: 'fl-att', type: 'att', steps: [{ d: 4, a: 10000 }, { d: 5, a: 30000 }, { d: 6, a: 100000 }], amt: 100000 }, { id: 'fl-dow2', type: 'dow', name: '토·일 각 30건', dows: [6, 0], min: 30, amt: 20000 },
+    { id: 'evinv200', type: 'ref', weeks: 4, min: 200, amt: 100000, pairs: [{ by: 'a', to: 'b', d: '2026-12-17' }] }];
+  const f = new Function('var _COMPANY_CFG={dwEatsCfg:{dedV:2,events:[],evSets:[{from:"2026-12-16",events:' + JSON.stringify(ev) + ',evAcc:90}]}};' + s2 + '\nreturn _dwEatsCfg();')();
+  const E = f.evSets[0].events;
+  assert.deepStrictEqual(E[0].steps.map(x => x.a), [10000, 30000, 50000]);
+  assert.deepStrictEqual([E[1].min, E[1].name], [35, '토·일 각 35건']);
+  assert.deepStrictEqual([E[2].sum, E[2].min, E[2].amt, E[2].pairs.length], [1, 1000, 400000, 1]);
 });
