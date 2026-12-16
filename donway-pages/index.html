@@ -20299,16 +20299,30 @@ function _clDrvFetch(did){
 window._clDrvTab=function(t){window._clDrvT=t;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 function _clDrvInner(){
   var D=window._clD||{},v=D.v,mine=D.mine||[];
-  // 실시간 탭은 전체 현황이든 내 현황이든 전날 하루치 (사용자 2026-12-10 "전체현황이든 내현황이든 실시간은 전날")
-  if(D.pd&&D.pd.date)return _clCss()+_clPvDrvHtml(D.pd,window._CU&&_CU.uid);
-  if(!v&&!mine.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
+  // 실시간 탭: 폰 수집이 살아 있으면(마지막 수집 90분 안) 오늘 실시간을 먼저, 전날 하루치는 그 아래 (2026-12-16 폰 수집 성공 뒤)
+  // 수집이 멈췄거나 없으면 예전처럼 전날 하루치만 (사용자 2026-12-10 "실시간은 전날" — 그땐 실시간 수집이 안 됐음)
+  var _lt=D.at?new Date(D.at).getTime():0,_live=!!(v&&_lt&&Date.now()-_lt<=90*60000);
+  var _pdH=D.pd&&D.pd.date?_clCss()+_clPvDrvHtml(D.pd,window._CU&&_CU.uid):'';
+  var _tail=_live&&_pdH?'<div style="height:14px"></div><div style="font-size:13px;font-weight:800;margin-bottom:8px">전날 하루 현황</div>'+_pdH:'';
+  if(!v&&!mine.length&&!_pdH)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
   var my=[];mine.forEach(function(m){(m.hs||[m.h]).forEach(function(h){if(h&&my.indexOf(h)<0)my.push(h);});});
+  // 화면 정리 (사용자 2026-12-16 "내현황(일.주)이랑 각 맞는 구역 현황(일.주)"): [내 현황 | 우리 거점] × [오늘 | 이번 주]
   // 본인 거점 값이 있으면 그 거점 기준 (서버가 기사에게는 본인 거점만 보냄)
   var sk=Object.keys(D.sites||{}),sv=v&&sk.length?Object.assign({},D.sites[sk[0]],{hubs:v.hubs}):v;
-  var all=v?'<div style="display:grid;gap:12px">'+(sk.length?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(sk[0])+' 거점</div>':'')+_clTodayHtml(sv,D.at)+_clPeaksHtml(sv)+_clHubsHtml(v,my)+_clWeekHtml(sv)+'</div>':'';
-  var T=window._clDrvT==='me'&&mine.length?'me':(window._clDrvT==='all'||!mine.length?'all':'me');
-  var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_clDrvTab(\''+k+'\')" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
-  return _clCss()+(mine.length&&all?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('me','내 현황')+tb('all','전체 현황')+'</div>':'')+(T==='me'?_clMineHtml(mine,D.at):all);
+  var T=window._clDrvT==='all'?'all':'me',P=window._clDrvP==='w'?'w':'d';
+  var pill=function(on,js,l){return '<button type="button" role="tab" aria-selected="'+on+'" onclick="'+js+'" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
+  var empty=function(t){return '<div style="background:var(--bg2);border-radius:16px;padding:22px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">'+t+'</div>';};
+  var hubName=sk.length?sk[0]:(my[0]||'');
+  var body='';
+  // 수집이 멈췄으면(90분 넘음) '오늘' 자리에 전날 하루치 카드 (전날 카드에 내 줄·거점이 같이 있음)
+  if(!_live&&P==='d')body=_pdH||empty('오늘 수집이 멈춰 있어요. 대리점 수집 폰을 확인해 주세요.');
+  else if(T==='me'&&P==='d')body=mine.length?_clMineHtml(mine,D.at):empty('오늘 아직 내 배달 기록이 없어요.<br>쿠팡 기사 표 기준으로 1시간마다 바뀌어요.');
+  else if(T==='me')body=_cpDrvMainHtml()||empty('이번 주 내 기록이 아직 없어요.');
+  else if(P==='d')body=v?'<div style="display:grid;gap:12px">'+(hubName?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(hubName)+' 거점 · 오늘</div>':'')+_clTodayHtml(sv,D.at)+_clPeaksHtml(sv)+_clHubsHtml(v,my)+'</div>':empty('오늘 거점 현황이 아직 없어요.');
+  else body=(v&&_clWeekHtml(sv))?'<div style="display:grid;gap:12px">'+(hubName?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(hubName)+' 거점 · 이번 주 (수~화)</div>':'')+_clWeekHtml(sv)+'</div>':empty('이번 주 거점 실적이 아직 없어요.');
+  return _clCss()+'<div role="tablist" style="display:flex;gap:6px;margin-bottom:8px">'+pill(T==='me','_clDrvTab(\'me\')','내 현황')+pill(T==='all','_clDrvTab(\'all\')','우리 거점')+'</div>'
+    +'<div role="tablist" style="display:flex;gap:6px;margin-bottom:12px">'+pill(P==='d','window._clDrvP=\'d\';_clDrvTab(window._clDrvT)','오늘')+pill(P==='w','window._clDrvP=\'w\';_clDrvTab(window._clDrvT)','이번 주')+'</div>'
+    +body+_tail;
 }
 
 // ── 쿠팡이츠 '전날 현황' (사용자 2026-12-09 "파일로 기사 전날 실시간현황 만들어봐")
@@ -20687,6 +20701,19 @@ function _cpDrvHistRows(){
     Object.keys(L).sort().reverse().slice(400).forEach(function(k){delete L[k];});
     try{localStorage.setItem(LK,JSON.stringify(L));}catch(e){}
     H=Object.keys(L).map(function(k){return L[k];}).filter(function(x){return x&&x.date&&x.r;});}
+  // 오늘(쿠팡 하루 = KST−6시간)은 폰 실시간 수집 값으로 바로 쌓아 보여 줌 — 새 주가 시작되면 그날부터 보이게 (사용자 2026-12-16 "16일부터 다시 데이타 쌓여야")
+  // 이 폰 저장(localStorage)에는 넣지 않음: 다음 날 서버 기록(실시간 마감·엑셀)이 정식 값
+  var _lt=D0.at?new Date(D0.at).getTime():0,M=(D0.mine||[]).filter(function(o){return o&&(!uid||!o.u||o.u===uid);});
+  if(D0.v&&_lt&&Date.now()-_lt<=90*60000&&M.length){
+    var td=new Date(_lt+3*3600000).toISOString().slice(0,10),R1=function(x){return Math.round(x*10)/10;};
+    if(!H.some(function(x){return x.date===td;})){
+      var r={n:M[0].n,hs:[],done:0,cpd:0,rej:0,can:0,pk:{},live:1};
+      M.forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&r.hs.indexOf(h)<0)r.hs.push(h);});r.done+=+o.done||0;r.rej+=+o.rej||0;r.can+=+o.can||0;
+        [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(function(p){if(+p[1])r.pk[p[0]]=R1((r.pk[p[0]]||0)+(+p[1]));});});
+      r.done=R1(r.done);r.cpd=r.done;r.rej=R1(r.rej);r.can=R1(r.can);
+      H=H.concat([{date:td,src:'live',live:1,r:r}]);
+    }
+  }
   return H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
 }
 // 주(수~화) 시작일
@@ -20694,7 +20721,7 @@ function _cpWkOf(L){var dw=new Date(Date.UTC(+L.slice(0,4),+L.slice(5,7)-1,+L.sl
 // 기록이 있는 주들(최근 주 먼저) — 주마다 따로 남고 골라 볼 수 있게 (사용자 2026-12-11 "주마다 등록되면서 주마다 체크할 수 있게")
 function _cpDrvWeeks(H){var o=[];H.forEach(function(x){var w=_cpWkOf(x.date);if(o.indexOf(w)<0)o.push(w);});return o.sort().reverse();}
 function _cpDrvSelWk(H){var ws=_cpDrvWeeks(H),w=window._cpWk;return ws.indexOf(w)>=0?w:ws[0];}
-window._cpWkSel=function(w){window._cpWk=w;var dm=document.getElementById('dw-cpmain');if(dm)dm.innerHTML=_cpDrvMainHtml()||dm.innerHTML;var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;};
+window._cpWkSel=function(w){window._cpWk=w;var dc=document.getElementById('dw-cl');if(dc&&dc.querySelector('[onclick*=_cpWkSel]'))dc.innerHTML=_clDrvInner();var dm=document.getElementById('dw-cpmain');if(dm)dm.innerHTML=_cpDrvMainHtml()||dm.innerHTML;var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;};
 function _cpWkNav(H,cur){
   var ws=_cpDrvWeeks(H),i=ws.indexOf(cur),md=function(D){return (+D.slice(5,7))+'.'+(+D.slice(8,10))+'('+_bmDow(D)+')';};
   var b=function(w,l){var on=!!w;return '<button type="button"'+(on?' onclick="_cpWkSel(\''+w+'\')"':' disabled')+' style="min-width:44px;min-height:44px;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:'+(on?'var(--text)':'var(--text3)')+';opacity:'+(on?1:.4)+';font-weight:800;font-family:inherit;cursor:'+(on?'pointer':'default')+'">'+l+'</button>';};
