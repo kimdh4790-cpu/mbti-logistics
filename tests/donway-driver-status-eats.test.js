@@ -45,7 +45,7 @@ test('한 주(수~화) 요약: 그 주 날짜만, 완료·거절 합계', () => 
   const s = ctx._daCpWeekOf(r, '2026-12-02');
   assert.strictEqual(s.weekEnd, '2026-12-08');
   assert.strictEqual(s.latest, '2026-12-04');
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(s.total)), { done: 35, rej: 3, can: 0 }); // 취소 칸 (2026-12-10)
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(s.total)), { done: 35, rej: 3, can: 0, pd: 35 }); // 취소 칸, pd = 수락률용 실적(없으면 완료) 2026-12-17 (2026-12-10)
   assert.strictEqual(s.days.length, 2);
   assert.strictEqual(ctx._dwEatsWeekKey('2026-12-08'), '2026-12-02');
 });

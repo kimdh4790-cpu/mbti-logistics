@@ -14775,7 +14775,7 @@ function _cpPerfFrom(cfg){return '';}
 function _cpPerfOn(cfg,wk){var f=_cpPerfFrom(cfg);if(!f||!wk)return false;var fk=(typeof _dwEatsWeekKey==='function'&&_dwEatsWeekKey(f,cfg&&cfg.weekStart))||f;return String(wk).slice(0,10)>=fk;} // wk = 주 시작일 → 시작일이 든 주부터
 function _cpPerfGet(map,date,name){var v=_cpRjGet((map||{})[date],name);return v&&v.length>=3&&v[2]!==''&&v[2]!=null&&isFinite(+v[2])?Math.round(+v[2]*10)/10:null;}
 // 수락률 = 실적 완료 ÷ (실적 완료 + 거절) (사용자 2026-12-17 "수락률퍼센트는 실적건수로 취합, 프모는 총건수"). 실적이 없는 날은 그날 총 건수로 대신
-function _cpAccDone(date,name,orders){var pf=_cpPerfGet(window._cpRejAll,String(date||'').slice(0,10),name);return pf!=null?{v:pf,miss:0}:{v:+orders||0,miss:(+orders||0)>0?1:0};}
+function _cpAccDone(date,name,orders){var M=typeof window!=='undefined'?window._cpRejAll:null,pf=M&&typeof _cpRjGet==='function'?_cpPerfGet(M,String(date||'').slice(0,10),name):null;return pf!=null?{v:pf,miss:0}:{v:+orders||0,miss:(+orders||0)>0?1:0};}
 // 주별 실적 건수 표시: ' · 쿠팡 실적 n건' (실적으로 판정한 주만)
 function _cpPcTxt(w){if(!w||!w.pcOn)return '';return ' · 쿠팡 실적 '+(Math.round((+w.pcRaw||0)*10)/10).toLocaleString()+'건'+(w.pcMiss?' (붙여넣기 없는 '+w.pcMiss+'일은 주문 수)':'');}
 // 그 기간 단가 수수료(%·원): '그 날부터 마진'을 정했으면 그 값, 아니면 기본 마진 칸 (지금 0%)
