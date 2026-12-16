@@ -19919,7 +19919,7 @@ function _clAutoHtml(){
   var A=window._clA,d=A.doc||{},k=A.keyDoc||{},h='<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:6px">'
     +'<div style="font-weight:700;font-size:13px">자동 수집</div>'
     +'<div class="bs-sub" style="margin:0">연결 키는 <b>배민과 같은 키 하나</b>를 써요. 한국 PC에서 <b>이츠로그인.bat</b>로 쿠팡이츠 파트너에 한 번 로그인한 뒤 <b>이츠수집시험.bat</b>를 실행하면 들어와요. 컴퓨터를 꺼 둬도 도는 30분 자동 수집은 배민과 같이 공유기 방식으로 붙일 예정이에요.</div>';
-  if(d.needLogin)h+='<div style="background:rgba(220,38,38,.1);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.5">쿠팡이츠 로그인이 풀렸어요'+(d.needLoginAt?' ('+_blHm(d.needLoginAt)+')':'')+'.<br><span style="font-weight:400">PC에서 <b>이츠로그인.bat</b>를 다시 실행해 주세요.</span></div>';
+  if(d.needLogin)h+='<div style="background:rgba(220,38,38,.1);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.5">쿠팡이츠 로그인이 풀렸어요'+(d.needLoginAt?' ('+_blHm(d.needLoginAt)+')':'')+'.<br><span style="font-weight:400">수집 폰의 파이어폭스에서 쿠팡이츠 파트너에 다시 로그인해 주세요.</span></div>';
   if(d.autoAt)h+='<div class="bs-sub" style="margin:0">마지막 수집: <b>'+_blHm(d.autoAt)+'</b></div>';
   else h+='<div class="bs-sub" style="margin:0">'+(k.pushKeyHash?'연결 키는 배민 쪽에서 이미 만들어져 있어요. 이츠 수집을 한 번 실행하면 여기에 마지막 수집 시각이 떠요.':'아직 연결 키가 없어요. 아래 버튼으로 만들어 PC 로그인 도구에 붙여넣어 주세요 (배민 수집에도 같이 쓰여요).')+'</div>';
   if(A.newKey)h+='<div style="display:flex;gap:6px"><input readonly value="'+esc(A.newKey)+'" onclick="this.select()" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;padding:0 8px;font-size:12px;background:var(--bg);color:var(--text)">'
@@ -19994,17 +19994,19 @@ function _cpRsParse(txt){
 window._cpF=window._cpF||{files:[],auto:false,did:'',busy:false};
 function _cpFilesLoad(did){
   return Promise.all([
-    _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_file').get().then(function(qs){var L=[];qs.forEach(function(x){var d=x.data();L.push({id:x.id,kind:d.kind||'day',label:d.label||'',name:d.name||'',size:d.size||0,at:d.at||'',done:!!d.done,doneAt:d.doneAt||'',auto:!!d.auto,err:d.err||'',data:d.data||null});});L.sort(function(a,b){return String(b.at).localeCompare(String(a.at));});return L;}).catch(function(){return [];}),
+    _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_file').get().then(function(qs){var L=[];qs.forEach(function(x){var d=x.data();L.push({id:x.id,kind:d.kind||'day',label:d.label||'',name:d.name||'',size:d.size||0,at:d.at||'',done:!!d.done,doneAt:d.doneAt||'',auto:!!d.auto,err:d.err||'',data:d.data||null,skip:_cpFileSkip(d.name)});});L.sort(function(a,b){return String(b.at).localeCompare(String(a.at));});return L;}).catch(function(){return [];}),
     _db.collection('companies').doc(did).get().then(function(c){return !!(c.exists&&c.data().cpAutoSettle);}).catch(function(){return false;})
   ]).then(function(r){var F=window._cpF;F.did=did;F.files=r[0];F.auto=r[1];return F;});
 }
+// 세금계산서 요청서(주 정산 화면에 같이 있음, 기사별 금액 없음)는 등록하지 않음 — zip 업로드(_dwExpandZips)와 같은 기준 (1.1.4 폰 2026-12-15 19:39 받음)
+function _cpFileSkip(nm){return /tax\s*invoice|세금\s*계산서/i.test(String(nm||''));}
 function _cpFileU8(d){try{if(!d)return null;if(d.toUint8Array)return d.toUint8Array();if(typeof d==='string'){var b=atob(d),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}}catch(e){}return null;}
 // ids 의 파일을 등록. isAuto=true 면 비밀번호를 묻지 않음(기억된 비밀번호가 없으면 건너뛰고 '비밀번호 필요' 표시)
 function _cpFilesRegister(ids,isAuto){
   var F=window._cpF,did=F.did;
   if(F.busy||!did)return Promise.resolve(0);
   if(typeof XLSX==='undefined')return Promise.resolve(0);
-  var list=F.files.filter(function(f){return !f.done&&f.data&&ids.indexOf(f.id)>=0;});
+  var list=F.files.filter(function(f){return !f.done&&!f.skip&&f.data&&ids.indexOf(f.id)>=0;});
   if(!list.length)return Promise.resolve(0);
   var savedPw='';try{savedPw=localStorage.getItem('dw_xlsxPw')||'';}catch(e){}
   F.busy=true;
@@ -20033,7 +20035,8 @@ function _cpFilesRegister(ids,isAuto){
   };
   // 정산 주·월 나누기 설정(수~화)을 먼저 맞춰 둠 — 수동 저장과 같은 기준
   return _dwEatsCfgSync(did).then(function(){return runKind('day');}).then(function(){return runKind('week');})
-    .then(function(){F.busy=false;if(n)toast('쿠팡이츠 정산서 '+n+'개 등록했어요');return n;})
+    // 등록 중에 실시간 화면이 파일 목록을 다시 읽으면 화면에 '대기'가 남음(2026-12-15 19:43: 4개 등록 알림인데 2개만 '등록됨') → 끝나면 서버에서 다시 읽음
+    .then(function(){F.busy=false;if(n)toast('쿠팡이츠 정산서 '+n+'개 등록했어요');return _cpFilesLoad(did).then(function(){return n;},function(){return n;});})
     .catch(function(e){F.busy=false;toast('정산서 등록 실패: '+(e&&e.message||''));return n;});
 }
 // 쿠팡이츠 정산 화면을 열 때: 자동 등록이 켜져 있으면 아직 안 한 파일을 등록
@@ -20041,9 +20044,9 @@ window._cpFilesAuto=function(did){
   if(!_db||!did)return;
   _cpFilesLoad(did).then(function(F){
     if(!F.auto)return 0;
-    var ids=F.files.filter(function(f){return !f.done&&f.data&&f.err!=='비밀번호 필요';}).map(function(f){return f.id;});
+    var ids=F.files.filter(function(f){return !f.done&&!f.skip&&f.data&&f.err!=='비밀번호 필요';}).map(function(f){return f.id;});
     return ids.length?_cpFilesRegister(ids,true):0;
-  }).then(function(n){if(n&&document.getElementById('cl-admin')&&window._clA)_clAdminRender();});
+  }).then(function(n){if(document.getElementById('cl-admin')&&window._clA)_clAdminRender();});
 };
 window._cpFilesReg=function(id){_cpFilesRegister([id],false).then(function(){_clAdminRender();});};
 window._cpFilesAutoSet=function(on){
@@ -20052,7 +20055,7 @@ window._cpFilesAutoSet=function(on){
   _db.collection('companies').doc(F.did).update({cpAutoSettle:!!on,updatedAt:new Date().toISOString()}).then(function(){F.auto=!!on;toast(on?'자동 등록을 켰어요':'자동 등록을 껐어요');if(on)window._cpFilesAuto(F.did);else _clAdminRender();}).catch(function(e){toast('저장 실패: '+e.message);_clAdminRender();});
 };
 function _cpFilesHtml(){
-  var F=window._cpF,L=F.files||[];
+  var F=window._cpF,L=(F.files||[]).filter(function(f){return !f.skip;});
   var h='<div class="bs-card" style="display:grid;gap:8px;margin-bottom:12px"><div class="bs-h">정산서 파일 <span style="font-weight:400;font-size:12px;color:var(--text3)">(폰에서 쿠팡이츠 정산서를 자동으로 받아요)</span></div>'
     +'<label style="display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px;cursor:pointer"><input type="checkbox" '+(F.auto?'checked':'')+' onchange="_cpFilesAutoSet(this.checked)" style="width:20px;height:20px"> 받으면 바로 정산에 등록 (하루치·일주일치)</label>';
   if(!L.length)return h+'<div class="bs-st">아직 받은 파일이 없어요. 폰 확장 1.1.0 이상이 쿠팡이츠 정산서 화면을 3시간마다 확인해요.</div></div>';
