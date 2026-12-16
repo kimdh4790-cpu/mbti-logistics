@@ -90,3 +90,18 @@ test('예전 저장값(친구 초대 횟수 직접 입력)은 초대 등록 방�
   const o = g({ dwEatsCfg: { dedV: 2, events: [{ id: 'evinv200', type: 'manual', name: '친구 초대 200건 달성', amt: 100000 }] } });
   assert.deepStrictEqual([o.events[0].type, o.events[0].weeks, o.events[0].min], ['ref', 4, 200]);
 });
+test('초대 등록: 손으로 넣은 새 기사 이름(숫자 없음)은 엑셀 키 이름+숫자4자리와 이어짐 (2026-12-16)', () => {
+  const c = cfg({ evAvg: 0 });
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '신우철4978', to: '정교현', d: '2026-12-05' }];
+  const W = (a, b) => ({ '신우철4978': { '2026-12-02': a }, '정교현1234': { '2026-12-02': b } });
+  const g = (rider, mine, wk) => got(run(mk(mine), c, { rider, wkCnt: wk }), 'evinv200');
+  assert.strictEqual(g('신우철4978', [40, 40, 40, 40, 40, 0, 0], W(200, 210)), 100000);
+  assert.strictEqual(g('정교현1234', [42, 42, 42, 42, 42, 0, 0], W(200, 210)), 100000);
+  assert.strictEqual(g('신우철4978', [40, 40, 40, 40, 40, 0, 0], W(200, 150)), 0);
+  // 같은 이름 둘(정교현1234·정교현5678)이면 함부로 잇지 않음
+  const W2 = Object.assign(W(200, 210), { '정교현5678': { '2026-12-02': 210 } });
+  assert.strictEqual(g('신우철4978', [40, 40, 40, 40, 40, 0, 0], W2), 0);
+  // 숫자 붙은 이름은 정확히 같을 때만
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '신우철4978', to: '정교현9999', d: '2026-12-05' }];
+  assert.strictEqual(g('신우철4978', [40, 40, 40, 40, 40, 0, 0], W(200, 210)), 0);
+});
