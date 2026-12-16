@@ -7639,6 +7639,9 @@ service cloud.firestore {
         const _cpNow = new Date().toISOString();
         const n = x => (x===null||x===undefined||x===''||isNaN(+x)) ? null : Math.max(0, Math.min(1e6, Math.round(+x*10)/10));
         const t = (x,l) => String(x==null?'':x).replace(/[<>]/g,'').slice(0,l).trim();
+        // 기사별 시간대 완료 건수 (확장 1.1.11 '피크별 상세 완료 건수' 탭, 2026-12-16): {시간대 이름: 건수}. 없으면 점심·저녁·논피크 3칸
+        const _cpPk = x => { if (!x || typeof x !== 'object') return null; const o = {}; Object.keys(x).slice(0,8).forEach(k => { const v = n(x[k]); const kk = t(k,12); if (kk && v != null) o[kk] = v; }); return Object.keys(o).length ? o : null; };
+        const _cpPkOf = o => o.pk ? Object.entries(o.pk) : [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]];
         let _cpF = {dealerId:{stringValue:_cpDid}, type:{stringValue:'cp_live'}};
         let _cpLinked = 0;
         if (_cpB.needLogin) {
@@ -7647,7 +7650,7 @@ service cloud.firestore {
           const V = _cpB.vals || {}, T = V.today || {}, W = V.week || {};
           const v = {range:t(V.range,40),
             today:{pct:n(T.pct), st:t(T.st,20), asg:n(T.asg), proc:n(T.proc), left:n(T.left), rejN:n(T.rejN), rejP:n(T.rejP), canB:n(T.canB), canA:n(T.canA)},
-            peaks:(Array.isArray(V.peaks)?V.peaks:[]).slice(0,6).map(p => ({n:t((p||{}).n,12), pct:n((p||{}).pct), left:n((p||{}).left), tg:n((p||{}).tg), done:n((p||{}).done), st:t((p||{}).st,8)})),
+            peaks:(Array.isArray(V.peaks)?V.peaks:[]).slice(0,6).map(p => ({n:t((p||{}).n,12), pct:n((p||{}).pct), left:n((p||{}).left), tg:n((p||{}).tg), done:n((p||{}).done), st:t((p||{}).st,8), tm:t((p||{}).tm,12)})),
             week:{range:t(W.range,20), pct:n(W.pct), pkA:n(W.pkA), pkT:n(W.pkT), npA:n(W.npA), npT:n(W.npT), allA:n(W.allA), allT:n(W.allT), rejP:n(W.rejP)},
             hubs:(Array.isArray(V.hubs)?V.hubs:[]).slice(0,10).map(h => { h=h||{}; return {n:t(h.n,30), rejP:n(h.rejP), order:n(h.order), slot:t(h.slot,12), slotSt:t(h.slotSt,12), tg:n(h.tg), asg:n(h.asg), done:n(h.done), tot:n(h.tot), online:n(h.online), plus:n(h.plus), normal:n(h.normal)}; }).filter(h => h.n)};
           if (v.today.asg===null && v.today.pct===null && !v.peaks.some(p => p.tg!==null)) return _cpErr(400,'empty vals');
@@ -7660,7 +7663,7 @@ service cloud.firestore {
             if (!nm) return;
             _cpSV[nm] = {range:t(S.range,40),
               today:{pct:n(ST.pct), st:t(ST.st,20), asg:n(ST.asg), proc:n(ST.proc), left:n(ST.left), rejN:n(ST.rejN), rejP:n(ST.rejP), canB:n(ST.canB), canA:n(ST.canA)},
-              peaks:(Array.isArray(S.peaks)?S.peaks:[]).slice(0,6).map(p => ({n:t((p||{}).n,12), pct:n((p||{}).pct), left:n((p||{}).left), tg:n((p||{}).tg), done:n((p||{}).done), st:t((p||{}).st,8)})),
+              peaks:(Array.isArray(S.peaks)?S.peaks:[]).slice(0,6).map(p => ({n:t((p||{}).n,12), pct:n((p||{}).pct), left:n((p||{}).left), tg:n((p||{}).tg), done:n((p||{}).done), st:t((p||{}).st,8), tm:t((p||{}).tm,12)})),
               week:{range:t(SW.range,20), pct:n(SW.pct), pkA:n(SW.pkA), pkT:n(SW.pkT), npA:n(SW.npA), npT:n(SW.npT), allA:n(SW.allA), allT:n(SW.allT), rejP:n(SW.rejP)}};
           });
           _cpF.siteVals = {stringValue:JSON.stringify(_cpSV)};
@@ -7671,7 +7674,7 @@ service cloud.firestore {
               .map(f => ({u:f.uid?.stringValue||'', n:(f.name?.stringValue||'').trim(), ph:(f.phone?.stringValue||'').replace(/\D/g,'')})).filter(d => d.u);
             const _cpList = _cpB.riders.slice(0,300).map(R => {
               R = R || {};
-              const o = {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej), can:n(R.can), done:n(R.done), order:n(R.order), lp:n(R.lp), dp:n(R.dp), np:n(R.np)};
+              const o = {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej), can:n(R.can), done:n(R.done), order:n(R.order), lp:n(R.lp), dp:n(R.dp), np:n(R.np), pk:_cpPk(R.pk)};
               const ph = String(R.ph||'').replace(/\D/g,'').slice(0,11);
               let m = ph.length >= 10 ? _cpDrv.filter(d => d.ph === ph) : [];
               if (m.length !== 1 && o.n) m = _cpDrv.filter(d => d.n === o.n);
@@ -7686,6 +7689,7 @@ service cloud.firestore {
               const m = _cpIdx[k];
               if (!m) { o.hs = o.h ? [o.h] : []; _cpIdx[k] = o; _cpMerged.push(o); return; }
               ['rej','can','done','order','lp','dp','np'].forEach(f => { if (o[f] != null) m[f] = Math.round(((m[f]||0) + o[f]) * 10) / 10; });
+              if (o.pk) { m.pk = m.pk || {}; Object.keys(o.pk).forEach(k => { m.pk[k] = Math.round(((m.pk[k]||0) + o.pk[k]) * 10) / 10; }); }
               if (o.h && !m.hs.includes(o.h)) m.hs.push(o.h);
             });
             _cpF.riders = {stringValue:JSON.stringify({at:_cpNow, list:_cpMerged})};
@@ -7696,7 +7700,7 @@ service cloud.firestore {
             try {
               const _lvK = new Date(Date.now() + 9*3600e3), _lvHm = _lvK.getUTCHours()*60 + _lvK.getUTCMinutes();
               const _lvD = new Date(_lvK.getTime() - 6*3600e3).toISOString().slice(0,10);
-              const _lvRaw = _cpB.riders.slice(0,300).map(R => { R = R || {}; return {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej)||0, can:n(R.can)||0, done:n(R.done)||0, lp:n(R.lp)||0, dp:n(R.dp)||0, np:n(R.np)||0, p4:String(R.ph||'').replace(/\D/g,'').slice(-4)}; }).filter(o => o.n);
+              const _lvRaw = _cpB.riders.slice(0,300).map(R => { R = R || {}; return {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej)||0, can:n(R.can)||0, done:n(R.done)||0, lp:n(R.lp)||0, dp:n(R.dp)||0, np:n(R.np)||0, pk:_cpPk(R.pk), p4:String(R.ph||'').replace(/\D/g,'').slice(-4)}; }).filter(o => o.n);
               const R1 = x => Math.round(x*10)/10;
               const _lvSum = _lvRaw.reduce((a,o) => a + o.done, 0);
               // 06시 바로 앞뒤(05:57~06:08)는 어느 날 숫자인지 헷갈려서 건너뜀. 아직 아무도 안 탄 아침도 건너뜀
@@ -7712,12 +7716,12 @@ service cloud.firestore {
                     const hn = o.h || '거점 미지정';
                     let H = HB[hn]; if (!H) { H = HB[hn] = {h:hn, n:0, riders:0, pk:{}, multi:null, rej:0, can:0}; HO.push(H); }
                     H.n += o.done; H.riders++; H.rej += o.rej; H.can += o.can;
-                    [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(([k,v]) => { if (v) H.pk[k] = R1((H.pk[k]||0) + v); });
+                    _cpPkOf(o).forEach(([k,v]) => { if (v) H.pk[k] = R1((H.pk[k]||0) + v); });
                     const m0 = _cpMerged.find(x => (x.hs||[]).includes(o.h) && x.n === o.n);
                     const key = (m0 && m0.u) ? 'u:'+m0.u : 'n:'+o.n+'|'+o.p4;
                     let r = P[key]; if (!r) { r = P[key] = {n:o.n, p4:o.p4, hs:[], done:0, pk:{}, multi:null, min:null, km:null, rej:0, can:0}; if (m0 && m0.u) r.u = m0.u; PO.push(r); }
                     r.done += o.done; r.rej += o.rej; r.can += o.can; if (o.h && !r.hs.includes(o.h)) r.hs.push(o.h);
-                    [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(([k,v]) => { if (v) r.pk[k] = R1((r.pk[k]||0) + v); });
+                    _cpPkOf(o).forEach(([k,v]) => { if (v) r.pk[k] = R1((r.pk[k]||0) + v); });
                   });
                   PO.forEach(r => { r.done = R1(r.done); r.rej = R1(r.rej); r.can = R1(r.can); }); PO.sort((a,b) => b.done - a.done);
                   HO.forEach(H => { H.n = R1(H.n); H.rej = R1(H.rej); H.can = R1(H.can); }); HO.sort((a,b) => b.n - a.n);
@@ -7820,7 +7824,7 @@ service cloud.firestore {
         let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
         let _clR = {}; try { _clR = JSON.parse(_clF.riders?.stringValue||'{}') || {}; } catch(e) { _clR = {}; }
         let _clS = {}; try { _clS = JSON.parse(_clF.siteVals?.stringValue||'{}') || {}; } catch(e) { _clS = {}; }
-        const _clMine = _clUid ? (_clR.list||[]).filter(o => o.u === _clUid).map(o => ({h:o.h, hs:o.hs||(o.h?[o.h]:[]), n:o.n, rej:o.rej, can:o.can, done:o.done, order:o.order, lp:o.lp, dp:o.dp, np:o.np})) : [];
+        const _clMine = _clUid ? (_clR.list||[]).filter(o => o.u === _clUid).map(o => ({h:o.h, hs:o.hs||(o.h?[o.h]:[]), n:o.n, rej:o.rej, can:o.can, done:o.done, order:o.order, lp:o.lp, dp:o.dp, np:o.np, pk:o.pk||null})) : [];
         // 기사에게는 본인 거점(기사 정보의 거점 → 없으면 라이더 표의 협력사) 값만. 괄호·빈칸은 빼고 비교 (동래중앙(Z) = 동래중앙)
         const _clKey = x => String(x||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,'');
         let _clSites = _clS;
@@ -7869,7 +7873,7 @@ service cloud.firestore {
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
         // (위에서 이미 _clPd를 선언함 — 같은 줄이 두 번 들어가 Worker 빌드가 깨졌던 것 제거, 2026-12-12)
         // 날짜별 본인 기록 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는 거") — 기사에게만, 본인 줄만
-        let _clMyHist = [], _clHd = 0;
+        let _clMyHist = [], _clHd = 0, _clHubHist = [];
         if (!_clDealer) {
           let _clH = {}; try { _clH = JSON.parse(_clF.pdHist?.stringValue||'{}') || {}; } catch(e) { _clH = {}; }
           if (_clPd && _clPd.date && !_clH[_clPd.date]) _clH[_clPd.date] = _clPd;
@@ -7877,13 +7881,26 @@ service cloud.firestore {
           Object.keys(_clH).sort().reverse().slice(31).forEach(k => delete _clH[k]);
           _clHd = Object.keys(_clH).length;
           Object.keys(_clH).sort().reverse().forEach(D => { const pd = _clH[D]; if (!pd || !pd.date) return; const me = _clFindMe(pd.riders)[0]; if (me) _clMyHist.push({date:pd.date, src:pd.src||'', r:me}); });
+          // 날짜별 본인 거점 합계 (사용자 2026-12-16 "이번주도 저번주잖아", "날짜 또는 주 탭하면 관련 내용 볼 수 있게") — 오늘(실시간으로 쌓는 중)도 포함
+          try {
+            const _clTd = new Date(Date.now() + 3*3600e3).toISOString().slice(0,10);
+            const _clHH = Object.assign({}, _clH);
+            try { const o = JSON.parse(_clF.lvDays?.mapValue?.fields?.[_clTd]?.stringValue || 'null'); if (o && o.date && !_clHH[_clTd]) _clHH[_clTd] = o; } catch(e) {}
+            const _clMyHub = [_clCamp].concat(..._clMine.map(o => o.hs||[])).map(_clKey).filter(Boolean);
+            Object.keys(_clHH).sort().reverse().slice(0,31).forEach(D => {
+              const pd = _clHH[D]; if (!pd || !pd.date) return;
+              const myH = _clMyHub.concat(..._clFindMe(pd.riders).map(r => r.hs||[]).map(a => a.map(_clKey))).filter(_clInReg);
+              const hubs = (Array.isArray(pd.hubs)?pd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)));
+              if (hubs.length) _clHubHist.push({date:pd.date, src:pd.src||'', live:pd.live||0, upd:pd.upd||'', at:pd.at||'', hubs});
+            });
+          } catch(e) {}
         }
         if (_clPd && !_clDealer) {
           const meR = _clFindMe(_clPd.riders);
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', live:_clPd.live||0, upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hd:_clHd}),{headers:_clH});
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 
