@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -24,6 +24,8 @@ async function show() {
   if (s.settleRes && s.settleRes.at) L.push(['정산서 (' + t(s.settleRes.at) + '): ' + (s.settleRes.lines && s.settleRes.lines.length ? s.settleRes.lines.join(' / ') : '새 파일 없음 (' + (s.settleRes.n || 0) + '개 확인)'), (s.settleRes.lines || []).some(x => /실패|오류|큼|빈/.test(x)) ? 'bad' : '']);
   if (!s.settleRes && s.settleSeen) L.push(['정산서 화면 봤지만 안 읽음 (' + t(s.settleSeen.at) + ' · ' + s.settleSeen.why + ')', '']);
   if (!s.settleRes && !s.settleSeen) L.push(['정산서: 아직 안 들름 → [정산서 지금 받기]로 시험할 수 있어요', '']);
+  // 최근 기록 (밤새 끊겼을 때 언제·왜인지 보려고)
+  if (s.hist && s.hist.length) L.push(['최근 기록: ' + s.hist.slice(-8).reverse().map(h => t(h[0]) + ' ' + h[1]).join(' / '), '']);
   const sc = s.scout;
   if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3) L.push(['하단 탭 읽는 중 (' + ((sc.out || []).length) + '개째). 쿠팡 화면으로 돌아가 1~2분 두면 이어서 읽어요. 끝나면 아래 글자 맨 위에 [하단 탭 모두 읽기 끝]이 떠요.', 'bad']);
   const d = s.diag;
