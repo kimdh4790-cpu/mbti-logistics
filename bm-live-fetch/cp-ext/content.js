@@ -275,13 +275,17 @@
       try {
         // 1.1.12 폰(23:46): 못 찾음 → 모든 요소에서 '피크 별 상세'(띄어쓰기 달라도) 글자 칸을 찾고, 누를 수 있는 위 요소를 누름
         const pkRe = /^피크\s*별?\s*상세/;
-        let tb = btn('피크별 상세 완료 건수');
-        if (!tb) {
+        // PC 화면 사진(2026-12-16 23:52): '피크별 상세 완료 건수'는 탭이 아니라 같은 표의 머리글 묶음(점심피크·저녁피크·논피크)
+        // → 이미 읽은 lp/dp/np 가 기사별 시간대 건수. 머리글은 누르지 않음(정렬될 수 있음)
+        const inl = list.filter(r => r.lp != null || r.dp != null || r.np != null).length;
+        if (inl) { info.found = true; info.inline = true; info.n = inl; info.cols = ['점심피크', '저녁피크', '논피크']; }
+        let tb = inl ? null : btn('피크별 상세 완료 건수');
+        if (!tb && !inl) {
           const leaf = [...document.querySelectorAll('body *')].find(e => vis(e) && tx(e).length < 30 && pkRe.test(tx(e)) && ![...e.children].some(k => pkRe.test(tx(k))));
-          if (leaf) tb = leaf.closest('button,a,[role=tab],li,label') || leaf;
+          if (leaf && !leaf.closest('th,thead,table')) tb = leaf.closest('button,a,[role=tab],li,label') || leaf;
         }
         // 못 찾으면 '라이더 정보' 탭 옆 글자를 단서로 남김
-        if (!tb) {
+        if (!tb && !inl) {
           const ri = [...document.querySelectorAll('body *')].find(e => vis(e) && /^라이더\s*정보$/.test(tx(e)) && ![...e.children].some(k => /^라이더\s*정보$/.test(tx(k))));
           let par = ri && ri.parentElement;
           for (let i = 0; par && i < 4 && par.children.length < 2; i++) par = par.parentElement;
