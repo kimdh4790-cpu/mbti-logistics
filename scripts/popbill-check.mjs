@@ -4,7 +4,7 @@ const src = fs.readFileSync('_worker.js', 'utf8');
 const start = src.indexOf('// 팝빌(링크허브) 공식 연동');
 const core = src.slice(src.lastIndexOf('\n', start - 2), src.indexOf('// 정산 문서 id → 팝빌 문서번호'));
 const api = new Function(core + '; return { popbillGetToken, _pbCall };')();
-const env = { POPBILL_LINK_ID: process.env.POPBILL_LINK_ID || '', POPBILL_SECRET_KEY: process.env.POPBILL_SECRET_KEY || '' };
+const env = { POPBILL_LINK_ID: process.env.POPBILL_LINK_ID || 'MBTI', POPBILL_SECRET_KEY: process.env.POPBILL_SECRET_KEY || '' };
 console.log('LinkID set:', !!env.POPBILL_LINK_ID, ' SecretKey set:', !!env.POPBILL_SECRET_KEY);
 const corp = '3738602536';
 const isTest = true;
