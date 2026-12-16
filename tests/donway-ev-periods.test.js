@@ -98,3 +98,16 @@ test('저장된 새 전단 값(주 200건·10만, 6일 10만, 각 30건)은 전�
   assert.deepStrictEqual([E[1].min, E[1].name], [35, '토·일 각 35건']);
   assert.deepStrictEqual([E[2].sum, E[2].min, E[2].amt, E[2].pairs.length], [1, 1000, 400000, 1]);
 });
+test('모이담: 저장된 이벤트에 주말·새 전단 세트가 없으면 전단대로 채워 읽음 (2026-12-16 이벤트 1~4)', () => {
+  const s2 = src.slice(src.indexOf('var _DW_EATS_DEFAULT='), src.indexOf('// ── 정산 방식 설정 모달 ──'));
+  const fl = src.slice(src.indexOf('var _DW_FLYER_OLD='), src.indexOf('window._dwFlyerFill='));
+  const mk = (co) => new Function('var _COMPANY_CFG={companyName:"' + co + '",dwEatsCfg:{dedV:2,events:[{id:"ev6d200",type:"week",name:"주 6일 + 200건 달성",days:6,min:200,amt:100000},{id:"evinv200",type:"ref",weeks:4,min:200,amt:100000,pairs:[{by:"a",to:"b",d:"2026-12-05"}]}]}};' + s2 + fl + '\nreturn _dwEatsCfg();')();
+  const o = mk('모이담');
+  assert.deepStrictEqual(o.events.map(e => e.id), ['ev6d200', 'evinv200', 'fl-dow2', 'fl-dow3']);
+  assert.strictEqual(o.evSets.length, 1);
+  assert.deepStrictEqual([o.evSets[0].from, o.evSets[0].evAcc, o.evSets[0].evAvg, o.evSets[0].overGate], ['2026-12-16', 90, 35, true]);
+  assert.deepStrictEqual(o.evSets[0].events.map(e => e.id), ['fl-att', 'fl-dow2', 'fl-dow3', 'evinv200']);
+  assert.strictEqual(o.evSets[0].events[3].sum, 1);
+  const x = mk('다른대리점');
+  assert.deepStrictEqual([x.events.length, x.evSets.length], [2, 0]);
+});
