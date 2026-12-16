@@ -2977,6 +2977,14 @@ async function acceptExchange(){
           const settleDocId   = gs('settleDocId');
           const taxState      = gs('taxInvoiceState');
           const taxReqAt      = gs('taxInvoiceRequestAt');
+          const taxIsTest     = f['taxInvoiceIsTest']?.booleanValue === true;
+          const drvCeo        = gs('driverCeo');
+          const drvCorp       = gs('driverBizName');
+          const drvAddr       = gs('driverBizAddr');
+          const drvBType      = gs('driverBizType');
+          const drvBClass     = gs('driverBizItem');
+          const drvEmail      = gs('driverEmail');
+          const drvTel        = gs('driverPhone');
           const monthLabel = month.replace('-', '년 ') + '월';
 
           // 라우트별 실적
@@ -3252,55 +3260,49 @@ async function acceptExchange(){
               ${taxSec}
               <div class="net-row"><span style="font-weight:700;font-size:13px">실지급액</span><span style="font-size:22px;font-weight:900;color:#185FA5">₩${net.toLocaleString()}</span></div>
               <div class="ft">${coName} · ${contactPhone} · 사업자번호 ${bizNum}<br>DONWAY 자동 발행 · 고유 링크로 보호됩니다</div>
-              <!-- 세금계산서 신청 섹션 -->
+              <!-- 세금계산서 신청 섹션 (팝빌 역발행) -->
               ${(()=>{
+                const _he = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+                const _box = (bg, bd, title, inner) => `<div id="tax-invoice-section" style="margin:14px;border:1.5px solid ${bd};border-radius:12px;overflow:hidden">
+                    <div style="background:${bg};padding:12px 14px;border-bottom:1px solid ${bd}">
+                      <div style="font-size:12px;font-weight:800;color:#1e3a8a">${title}</div>
+                      ${taxIsTest?'<div style="font-size:10px;color:#b45309;margin-top:2px">시험 모드 — 실제 세금계산서는 나가지 않습니다</div>':''}
+                    </div>${inner}</div>`;
+                const _btn = (href, label, bg) => `<a href="${href}" target="_blank" rel="noopener" style="display:block;padding:12px;background:${bg};color:#fff;border-radius:8px;font-size:13px;font-weight:700;text-decoration:none;text-align:center;min-height:20px">${label}</a>`;
+                const _lk = to => `/api/stmt-tax-link?t=${encodeURIComponent(token)}&to=${to}`;
                 if(taxState==='역발행승인'){
-                  return `<div id="tax-invoice-section" style="margin:14px;border:1.5px solid #d1fae5;border-radius:12px;overflow:hidden">
-                    <div style="background:#ecfdf5;padding:12px 14px;border-bottom:1px solid #d1fae5">
-                      <div style="font-size:12px;font-weight:800;color:#065f46">전자세금계산서</div>
-                    </div>
-                    <div style="padding:16px;text-align:center">
-                      <div style="font-size:20px;margin-bottom:6px">✅</div>
+                  return _box('#ecfdf5','#d1fae5','전자세금계산서',`<div style="padding:16px;text-align:center">
                       <div style="font-size:13px;font-weight:700;color:#059669">발행 완료</div>
-                      <div style="font-size:11px;color:#64748b;margin-top:4px">전자세금계산서가 발행되었습니다</div>
-                    </div>
-                  </div>`;
-                } else if(taxState==='역발행요청'){
-                  const reqDate=taxReqAt?taxReqAt.slice(0,10):'';
-                  return `<div id="tax-invoice-section" style="margin:14px;border:1.5px solid #fef9c3;border-radius:12px;overflow:hidden">
-                    <div style="background:#fefce8;padding:12px 14px;border-bottom:1px solid #fef9c3">
-                      <div style="font-size:12px;font-weight:800;color:#92400e">전자세금계산서</div>
-                    </div>
-                    <div style="padding:16px;text-align:center">
-                      <div style="font-size:20px;margin-bottom:6px">⏳</div>
-                      <div style="font-size:13px;font-weight:700;color:#b45309">승인 대기 중</div>
-                      <div style="font-size:11px;color:#64748b;margin-top:4px">팝빌 앱 또는 문자에서 승인해 주세요${reqDate?' ('+reqDate+' 신청)':''}</div>
-                    </div>
-                  </div>`;
-                } else {
-                  const hasBiz=!!driverBizNum;
-                  return `<div id="tax-invoice-section" style="margin:14px;border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden">
-                    <div style="background:#f8fafc;padding:12px 14px;border-bottom:1px solid #e2e8f0">
-                      <div style="font-size:12px;font-weight:800;color:#1e3a8a">전자세금계산서 신청</div>
-                      <div style="font-size:10px;color:#64748b;margin-top:2px">역발행 방식으로 발급됩니다</div>
-                    </div>
-                    <div id="tax-form" style="padding:14px;display:flex;flex-direction:column;gap:10px">
-                      ${hasBiz?`<div style="font-size:11px;color:#475569;padding:8px 10px;background:#f1f5f9;border-radius:6px">사업자번호 <strong>${driverBizNum}</strong>로 신청합니다</div>`
-                               :`<input id="drv-biznum" type="tel" placeholder="사업자번호 (숫자 10자리)" maxlength="12" style="padding:10px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px">`}
-                      <button onclick="${hasBiz?'requestTax()':'submitBizAndTax()'}" style="padding:12px;background:linear-gradient(135deg,#7c3aed,#a78bfa);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">세금계산서 신청하기</button>
-                      <div id="tax-msg" style="font-size:11px;text-align:center;color:#64748b"></div>
-                    </div>
-                    <div id="tax-done" style="display:none;padding:16px;text-align:center">
-                      <div style="font-size:20px;margin-bottom:6px">✅</div>
-                      <div style="font-size:13px;font-weight:700;color:#059669">세금계산서 등록 신청 완료</div>
-                      <div style="font-size:11px;color:#64748b;margin-top:4px">공인인증서를 등록해야 최종 발행됩니다</div>
-                      <div id="tax-cert-section" style="margin-top:12px;display:none">
-                        <a id="tax-cert-link" href="#" target="_blank" style="display:inline-block;padding:10px 18px;background:linear-gradient(135deg,#7c3aed,#a78bfa);color:#fff;border-radius:8px;font-size:12px;font-weight:700;text-decoration:none">공인인증서 등록하기</a>
-                        <div style="font-size:10px;color:#94a3b8;margin-top:6px">팝빌 앱 설치 후 서명하거나 위 버튼으로 등록하세요</div>
-                      </div>
-                    </div>
-                  </div>`;
+                      <div style="font-size:11px;color:#64748b;margin-top:4px">전자세금계산서가 발행되었습니다</div></div>`);
                 }
+                if(taxState==='역발행요청'){
+                  const reqDate=taxReqAt?taxReqAt.slice(0,10):'';
+                  return _box('#fefce8','#fef9c3','전자세금계산서 — 기사님이 발행해 주세요',`<div style="padding:14px;display:flex;flex-direction:column;gap:10px">
+                      <div style="font-size:12px;color:#475569;line-height:1.6">${_he(coName)}에서 세금계산서 발행을 요청했습니다${reqDate?' ('+reqDate+')':''}.<br>
+                      처음 한 번만 ① 인증서를 등록하고, ② 팝빌에서 요청 온 계산서를 '발행'하면 끝납니다.</div>
+                      ${_btn(_lk('cert'),'① 공동인증서 등록하기 (처음 한 번)','#475569')}
+                      ${_btn(_lk('sbox'),'② 팝빌에서 발행하기','linear-gradient(135deg,#7c3aed,#a78bfa)')}
+                      <div id="tax-msg" style="font-size:11px;text-align:center;color:#64748b">발행하고 이 화면으로 돌아오면 상태가 바뀝니다</div>
+                    </div>`);
+                }
+                const _row = (id, label, val, ph, type) => `<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#475569">${label}
+                    <input id="${id}" type="${type||'text'}" value="${_he(val)}" placeholder="${_he(ph||'')}" style="padding:10px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></label>`;
+                const _note = taxState==='역발행거부' ? '<div style="font-size:11px;color:#dc2626">지난 요청이 거부됐습니다. 대리점에 문의해 주세요.</div>'
+                            : (taxState==='요청취소'||taxState==='발행취소') ? '<div style="font-size:11px;color:#b45309">지난 요청이 취소됐습니다. 대리점에 문의해 주세요.</div>' : '';
+                return _box('#f8fafc','#e2e8f0','전자세금계산서 신청',`<div id="tax-form" style="padding:14px;display:flex;flex-direction:column;gap:10px">
+                      <div style="font-size:11px;color:#64748b">사업자등록증과 같게 적어 주세요. 신청하면 대리점이 팝빌로 발행 요청을 보냅니다.</div>
+                      ${_note}
+                      ${_row('drv-biznum','사업자번호',driverBizNum,'숫자 10자리','tel')}
+                      ${_row('drv-ceo','대표자명',drvCeo||name,'')}
+                      ${_row('drv-corp','상호',drvCorp||drvCeo||name,'')}
+                      ${_row('drv-addr','사업장 주소',drvAddr,'사업자등록증 주소')}
+                      ${_row('drv-btype','업태',drvBType,'예: 운수업')}
+                      ${_row('drv-bclass','종목',drvBClass,'예: 택배')}
+                      ${_row('drv-email','이메일',drvEmail,'세금계산서 받을 이메일','email')}
+                      ${_row('drv-tel','휴대폰',drvTel,'숫자만','tel')}
+                      <button onclick="requestTax()" style="padding:12px;min-height:44px;background:linear-gradient(135deg,#7c3aed,#a78bfa);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">세금계산서 신청하기</button>
+                      <div id="tax-msg" style="font-size:11px;text-align:center;color:#64748b"></div>
+                    </div>`);
               })()}
               <!-- 계좌 등록 폼 -->
               <div id="bank-section" style="margin:14px;border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden">
@@ -3331,39 +3333,33 @@ async function acceptExchange(){
             </div>
             <script>
             var _stmtToken="${token}", _stmtDealer="${gs('dealerId')}", _stmtName="${name}";
-            var _autoBiz="${driverBizNum}", _autoTaxSt="${taxState||''}";
-            if(_autoBiz&&!_autoTaxSt){document.addEventListener('DOMContentLoaded',function(){setTimeout(function(){requestTax(_autoBiz);},900);});}
-            async function requestTax(bizNum){
+            var _autoTaxSt="${taxState||''}";
+            function _tv(id){var e=document.getElementById(id);return e?String(e.value||"").trim():"";}
+            async function requestTax(){
               var msg=document.getElementById("tax-msg");
-              if(msg)msg.textContent="처리 중... (팝빌 연동회원 등록 포함, 잠시 기다려 주세요)";
+              var biz=_tv("drv-biznum").replace(/[^0-9]/g,"");
+              if(biz.length!==10){if(msg){msg.style.color="#dc2626";msg.textContent="사업자번호 10자리를 입력해 주세요";}return;}
+              if(msg){msg.style.color="#64748b";msg.textContent="처리 중... (팝빌 가입 확인 포함, 잠시 기다려 주세요)";}
               try{
-                var res=await fetch("/api/stmt-tax-issue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:_stmtToken,driverBizNum:bizNum||""})});
+                var res=await fetch("/api/stmt-tax-issue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+                  token:_stmtToken,driverBizNum:biz,ceoName:_tv("drv-ceo"),corpName:_tv("drv-corp"),addr:_tv("drv-addr"),
+                  bizType:_tv("drv-btype"),bizClass:_tv("drv-bclass"),email:_tv("drv-email"),tel:_tv("drv-tel").replace(/[^0-9]/g,"")})});
                 var d=await res.json();
-                if(d.ok){
-                  var tf=document.getElementById("tax-form");
-                  var td=document.getElementById("tax-done");
-                  if(tf)tf.style.display="none";
-                  if(td)td.style.display="block";
-                  if(d.certUrl){
-                    var cs=document.getElementById("tax-cert-section");
-                    var cl=document.getElementById("tax-cert-link");
-                    if(cs)cs.style.display="block";
-                    if(cl)cl.href=d.certUrl;
-                  }
-                } else if(d.alreadyRequested){
-                  if(msg){msg.style.color="#b45309";msg.textContent="이미 신청된 세금계산서가 있습니다";}
-                } else {
-                  if(msg){msg.style.color="#dc2626";msg.textContent=d.error||"오류가 발생했습니다. 관리자에게 문의하세요.";}
-                }
+                if(d.ok){location.reload();return;}
+                if(d.alreadyRequested){location.reload();return;}
+                if(msg){msg.style.color="#dc2626";msg.textContent=d.error||"오류가 발생했습니다. 대리점에 문의해 주세요.";}
               }catch(e){if(msg){msg.style.color="#dc2626";msg.textContent="네트워크 오류가 발생했습니다";}}
             }
-            async function submitBizAndTax(){
-              var inp=document.getElementById("drv-biznum");
-              var msg=document.getElementById("tax-msg");
-              if(!inp)return;
-              var biz=inp.value.replace(/[^0-9]/g,"");
-              if(biz.length!==10){if(msg){msg.style.color="#dc2626";msg.textContent="사업자번호 10자리를 입력해주세요";}return;}
-              await requestTax(biz);
+            async function _syncTax(){
+              try{
+                var res=await fetch("/api/stmt-tax-state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:_stmtToken})});
+                var d=await res.json();
+                if(d.ok&&d.state&&d.state!==_autoTaxSt)location.reload();
+              }catch(e){}
+            }
+            if(_autoTaxSt==="역발행요청"){
+              document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")_syncTax();});
+              setTimeout(_syncTax,800);
             }
             async function submitBank(){
               var bn=document.getElementById("bank-name").value;
@@ -8324,172 +8320,147 @@ service cloud.firestore {
       }
     }
 
-    // ── DONWAY 팝빌 전자세금계산서 역발행 (/api/popbill-issue) ──
+    // ── DONWAY 팝빌 전자세금계산서 역발행 요청 — 관리자 🧾 창 버튼 (/api/popbill-issue) ──
     if (path === '/api/popbill-issue' && method === 'POST') {
-      const _pbUser = await verifyFirebaseToken(request, env);
-      if (!_pbUser) return new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}});
+      const _pbJ = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: { 'Content-Type': 'application/json' } });
       try {
         const body = await request.json();
-        const result = await popbillIssueReverseDonway(env, body);
-        return new Response(JSON.stringify(result), {
-          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+        const settleId = String(body.settleId || '');
+        if (!settleId) return _pbJ({ ok: false, error: 'settleId 필수' }, 400);
+        const _fsT = await getAccessToken(env);
+        const sDoc = await fsGet(_fsT, 'settlements', settleId);
+        const dealerId = _pbFsVal((sDoc && sDoc.fields) || {}, 'dealerId');
+        // 그 정산의 대리점 본인(또는 슈퍼어드민)만 요청 가능
+        const _pbUser = dealerId ? await requireDealerOf(request, env, dealerId) : await requireAdmin(request, env);
+        if (!_pbUser || !dealerId) return _pbJ({ ok: false, error: 'Unauthorized' }, 401);
+        const result = await popbillDonwayRequest(env, {
+          settleId, dealerId, stmtToken: body.stmtToken || '',
+          driver: body.driver || {},
+          supply: body.supplyAmt, tax: body.taxAmt, total: body.totalAmt,
+          writeDate: body.writeDate, itemName: body.itemName,
+          driverFcmToken: body.driverFcmToken || ''
         });
-      } catch(e) {
-        return new Response(JSON.stringify({ ok: false, error: e.message }), {
-          status: 500, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
-        });
+        return _pbJ(result);
+      } catch (e) {
+        return _pbJ({ ok: false, error: e.message, missing: e.missing || undefined }, 200);
       }
     }
 
-    // ── 팝빌 연동 상태 확인 + 실제 토큰 발급 테스트 (/api/popbill-status) ──
+    // ── 팝빌 연결 확인 (슈퍼어드민 전용, 토큰만 받아 봄 — 가입·발행 없음) (/api/popbill-status?corp=사업자번호) ──
     if (path === '/api/popbill-status' && method === 'GET') {
-      const pw = (new URL(request.url)).searchParams.get('pw') || '';
-      const _pbSUser = pw === 'mbtico2026' ? { email: 'admin' } : await verifyFirebaseToken(request, env);
-      if (!_pbSUser) return new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}});
-      const linkId    = (env.POPBILL_LINK_ID    || '').trim();
-      const secretKey = (env.POPBILL_SECRET_KEY || '').trim();
-      const testMode  = (env.POPBILL_TEST_MODE  || '').trim();
+      const _pbSUser = await requireAdmin(request, env);
+      if (!_pbSUser) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+      const isTest = _pbIsTest(env);
+      const linkId = String(env.POPBILL_LINK_ID || '').trim();
+      const secretKey = String(env.POPBILL_SECRET_KEY || '').trim();
+      const corp = _pbCorp(url.searchParams.get('corp') || '3738602536');
       let tokenTest = { ok: false, error: '키 미설정' };
-      let autoJoinResult = null;
+      let member = null;
       if (linkId && secretKey) {
         try {
-          const token = await popbillGetToken(env, '3738602536');
-          tokenTest = { ok: true, token: token ? token.slice(0,8)+'...' : '(empty)' };
-        } catch(e) {
-          tokenTest = { ok: false, error: e.message };
-          // 1016 = 미가입 회원 → 자동으로 DONWAY 사업자 등록 시도
-          if (e.message && e.message.includes('1016')) {
-            try {
-              autoJoinResult = await popbillJoinMemberDebug(env, '3738602536', '유한회사엠비티아이', '김형우', 'DONWAY3738602536', 'Mbtico2026!', '법인', '소프트웨어');
-              if (autoJoinResult.code >= 0 || autoJoinResult.code === -10) {
-                // code -10 = 이미 가입된 ID → 그래도 토큰 재시도
-                const token2 = await popbillGetToken(env, '3738602536');
-                tokenTest = { ok: true, token: token2 ? token2.slice(0,8)+'...' : '(empty)', autoJoined: true };
-              }
-            } catch(e2) {
-              autoJoinResult = { code: -1, message: e2.message };
-            }
-          }
-        }
+          _pbTokenCache.delete((isTest ? 'T' : 'P') + corp);
+          const t = await popbillGetToken(env, corp, isTest);
+          tokenTest = { ok: true, token: t ? t.slice(0, 6) + '...' : '(empty)' };
+        } catch (e) { tokenTest = { ok: false, error: e.message }; }
+        try {
+          const c = await _pbCall(env, isTest, { uri: `/Join?CorpNum=${corp}&LID=${encodeURIComponent(linkId)}` });
+          member = c.data;
+        } catch (e) { member = { error: e.message }; }
       }
       return new Response(JSON.stringify({
         configured: !!(linkId && secretKey),
-        testMode:   testMode !== 'false',
-        POPBILL_LINK_ID:    linkId    ? `${linkId} (${linkId.length}자)` : '❌ 미등록',
-        POPBILL_SECRET_KEY: secretKey ? `${secretKey.slice(0,4)}...${secretKey.slice(-4)} (${secretKey.length}자)` : '❌ 미등록',
-        POPBILL_TEST_MODE:  testMode  || '미설정(기본값: 테스트모드)',
-        auth_base: testMode === 'false' ? 'auth.popbill.com' : 'testauth.popbill.com',
-        api_base:  testMode === 'false' ? 'serviceapi.popbill.com' : 'testserviceapi.popbill.com',
-        hint: testMode !== 'false' ? '⚠️ 테스트 모드: LINK_ID가 팝빌 테스트 서버에 미활성화 시 1016 오류. POPBILL_TEST_MODE=false 로 변경하면 프로덕션 서버 사용.' : null,
-        tokenTest,
-        autoJoinResult
-      }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
+        donwayServer: isTest ? '테스트 서버 (실제 세금계산서 안 나감)' : '실서버',
+        linkIdSet: !!linkId,
+        corp, tokenTest, member
+      }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
-    // ── 팝빌 DONWAY 회원 초기 등록 (/api/popbill-init) ──────────────────────
-    if (path === '/api/popbill-init' && method === 'POST') {
-      const pw = (new URL(request.url)).searchParams.get('pw') || '';
-      if (pw !== 'mbtico2026') return new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}});
+    // ── 기사 /stmt 명세서에서 세금계산서 역발행 신청 (/api/stmt-tax-issue) ──
+    // 명세서 링크(token)가 곧 열쇠. 저장된 기사 정보 우선, 빈 칸만 기사가 입력한 값으로 채움
+    if (path === '/api/stmt-tax-issue' && method === 'POST') {
+      const _pbJ = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: { 'Content-Type': 'application/json' } });
       try {
-        const joinResult = await popbillJoinMember(env, '3738602536', '유한회사엠비티아이', '김형우', 'DONWAY3738602536', 'Mbtico2026!', '법인', '소프트웨어');
-        let tokenTest = null;
-        if (joinResult.code >= 0 || joinResult.code === -10) {
-          try {
-            const token = await popbillGetToken(env, '3738602536');
-            tokenTest = { ok: true, token: token ? token.slice(0,8)+'...' : '(empty)' };
-          } catch(e2) { tokenTest = { ok: false, error: e2.message }; }
-        }
-        return new Response(JSON.stringify({ joinResult, tokenTest }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
-      } catch(e) {
-        return new Response(JSON.stringify({ ok: false, error: e.message }), { status: 500, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+        const body = await request.json();
+        const stmtToken = String(body.token || '');
+        if (!stmtToken) return _pbJ({ ok: false, error: 'token 필수' }, 400);
+        const bodyBiz = _pbCorp(body.driverBizNum);
+        if (body.driverBizNum && bodyBiz.length !== 10) return _pbJ({ ok: false, error: '사업자번호 10자리를 입력해 주세요' }, 400);
+        const fsToken = await getAccessToken(env);
+        const docData = await fsGet(fsToken, 'statement_share', stmtToken);
+        if (!docData || !docData.fields) return _pbJ({ ok: false, error: '명세서를 찾을 수 없습니다' }, 404);
+        const f = docData.fields;
+        const g = k => String(_pbFsVal(f, k) || '').trim();
+        const st = g('taxInvoiceState');
+        if (st === '역발행요청' || st === '역발행승인') return _pbJ({ ok: false, alreadyRequested: true });
+        const settleId = g('settleDocId');
+        const dealerId = g('dealerId') || g('_dealerId');
+        if (!settleId) return _pbJ({ ok: false, error: '이 명세서는 예전 방식으로 보내져서 신청할 수 없습니다. 대리점에 새 명세서를 요청해 주세요.' });
+        const b = k => String(body[k] || '').trim().slice(0, 300);
+        const driver = {
+          corpNum: g('driverBizNum') || bodyBiz,
+          ceoName: g('driverCeo') || b('ceoName') || g('driverName'),
+          corpName: g('driverBizName') || b('corpName') || g('driverCeo') || b('ceoName') || g('driverName'),
+          addr: g('driverBizAddr') || b('addr'),
+          bizType: g('driverBizType') || b('bizType'),
+          bizClass: g('driverBizItem') || b('bizClass'),
+          email: g('driverEmail') || b('email'),
+          tel: g('driverPhone') || b('tel')
+        };
+        if (!driver.corpNum) return _pbJ({ ok: false, needBizNum: true, error: '사업자번호를 입력해 주세요' });
+        // 기사가 채운 값은 명세서에 저장 (다음에 다시 안 묻게)
+        await _pbFsPatch(fsToken, 'statement_share', stmtToken, {
+          driverBizNum: driver.corpNum, driverCeo: driver.ceoName, driverBizName: driver.corpName,
+          driverBizAddr: driver.addr, driverBizType: driver.bizType, driverBizItem: driver.bizClass,
+          driverEmail: driver.email, driverPhone: driver.tel
+        });
+        const vatInc = Math.round(Number(_pbFsVal(f, 'vatIncome')) || 0);
+        const month = g('month');
+        const lastDay = month ? new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate() : 0;
+        const result = await popbillDonwayRequest(env, {
+          settleId, stmtToken, dealerId, driver,
+          total: vatInc, supply: Math.round(vatInc / 1.1), tax: vatInc - Math.round(vatInc / 1.1),
+          writeDate: month ? month.replace('-', '') + String(lastDay).padStart(2, '0') : '',
+          itemName: (month ? (+month.slice(5, 7)) + '월 ' : '') + '배송 위탁 수수료'
+        });
+        return _pbJ(result);
+      } catch (e) {
+        return _pbJ({ ok: false, error: e.message, missing: e.missing || undefined });
       }
     }
 
-    // ── 기사 /stmt 페이지에서 세금계산서 역발행 신청 (/api/stmt-tax-issue) ──
-    if (path === '/api/stmt-tax-issue' && method === 'POST') {
+    // ── 기사 명세서: 팝빌 상태 다시 읽기 (/api/stmt-tax-state) ──
+    if (path === '/api/stmt-tax-state' && method === 'POST') {
+      const _pbJ = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
       try {
         const body = await request.json();
-        const { token: stmtToken, driverBizNum: bodyBizNum } = body;
-        if (!stmtToken) return new Response(JSON.stringify({ok:false,error:'token 필수'}), {status:400, headers:{'Content-Type':'application/json'}});
-
-        // 사업자번호 형식 검증 (10자리 숫자, 하이픈 허용)
-        const cleanedBizNum = bodyBizNum ? String(bodyBizNum).replace(/-/g,'').trim() : '';
-        if (cleanedBizNum && !/^\d{10}$/.test(cleanedBizNum)) {
-          return new Response(JSON.stringify({ok:false,error:'올바른 사업자번호 형식이 아닙니다'}), {status:400, headers:{'Content-Type':'application/json'}});
-        }
-
         const fsToken = await getAccessToken(env);
-        // statement_share 문서 조회
-        const docRes = await fetch(`${FS_BASE}/statement_share/${stmtToken}`, {
-          headers: { 'Authorization': `Bearer ${fsToken}` }
-        });
-        if (!docRes.ok) return new Response(JSON.stringify({ok:false,error:'명세서를 찾을 수 없습니다'}), {status:404, headers:{'Content-Type':'application/json'}});
-        const docData = await docRes.json();
-        const f = docData.fields || {};
-        const gs2 = k => f[k]?.stringValue || '';
-        const gn2 = k => parseFloat(f[k]?.integerValue || f[k]?.doubleValue || 0);
+        const d = await fsGet(fsToken, 'statement_share', String(body.token || ''));
+        const mgtKey = _pbFsVal((d && d.fields) || {}, 'taxInvoiceMgtKey');
+        if (!mgtKey) return _pbJ({ ok: false, error: '신청 기록 없음' });
+        const s = await popbillDonwaySync(env, mgtKey);
+        return _pbJ({ ok: true, state: s.state, isTest: s.isTest });
+      } catch (e) { return _pbJ({ ok: false, error: e.message }); }
+    }
 
-        // 중복 신청 방지
-        const existingState = gs2('taxInvoiceState');
-        if (existingState === '역발행요청' || existingState === '역발행승인') {
-          return new Response(JSON.stringify({ok:false,alreadyRequested:true}), {headers:{'Content-Type':'application/json'}});
-        }
-
-        // Firestore 저장값 우선, 없을 때만 body 입력값 사용 (재입력 방지)
-        const storedBizNum = gs2('driverBizNum');
-        const senderCorpNum = storedBizNum || cleanedBizNum;
-        if (!senderCorpNum) {
-          return new Response(JSON.stringify({ok:false,needBizNum:true}), {headers:{'Content-Type':'application/json'}});
-        }
-
-        const receiverCorpNum = gs2('bizNum')||'';
-        const settleDocId     = gs2('settleDocId');
-        const vatInc = gn2('vatIncome') || gn2('net');
-        const supplyAmt = Math.round(vatInc / 1.1);
-        const taxAmt    = vatInc - supplyAmt;
-        const senderName   = gs2('driverName');
-        const receiverName = gs2('_coName') || gs2('companyName');
-        const month        = gs2('month');
-        const writeDate    = month ? month.replace('-','') + '01' : '';
-
-        // 기사 팝빌 연동회원 자동 등록
-        if (receiverCorpNum) {
-          try { await popbillAutoJoinDriver(env, senderCorpNum, senderName, receiverCorpNum); } catch(e) { console.error('[stmt-tax-issue] 팝빌 자동가입:', e.message); }
-        }
-
-        // 공인인증서 등록 URL 발급
-        let certUrl = '';
-        try { certUrl = await popbillGetDriverCertUrl(env, senderCorpNum); } catch(e) {}
-
-        const issueResult = await popbillIssueReverseDonway(env, {
-          settleId:       settleDocId || stmtToken,
-          senderCorpNum,
-          senderName,
-          receiverCorpNum,
-          receiverName,
-          supplyAmt,
-          taxAmt,
-          totalAmt: vatInc,
-          writeDate,
-          itemName: '쿠팡 배송 정산비'
-        });
-
-        // statement_share 업데이트
-        const now = new Date().toISOString();
-        const patchFields = {
-          taxInvoiceState:     { stringValue: '역발행요청' },
-          taxInvoiceRequestAt: { stringValue: now },
-          ...(cleanedBizNum ? { driverBizNum: { stringValue: cleanedBizNum } } : {})
-        };
-        await fetch(`${FS_BASE}/statement_share/${stmtToken}?${Object.keys(patchFields).map(k=>`updateMask.fieldPaths=${k}`).join('&')}`, {
-          method: 'PATCH',
-          headers: { 'Authorization': `Bearer ${fsToken}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fields: patchFields })
-        });
-
-        return new Response(JSON.stringify({ok:true, certUrl, ...issueResult}), {headers:{'Content-Type':'application/json'}});
-      } catch(e) {
-        return new Response(JSON.stringify({ok:false,error:e.message}), {status:500,headers:{'Content-Type':'application/json'}});
+    // ── 기사 명세서: 팝빌 화면 바로 열기 (/api/stmt-tax-link?t=명세서&to=cert|sbox) ──
+    // cert = 공동인증서 등록, sbox = 매출 문서함(대리점이 요청한 계산서를 '발행')
+    if (path === '/api/stmt-tax-link' && method === 'GET') {
+      const _pbErr = m => new Response('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;padding:32px;text-align:center;color:#334155">' + m + '</body>', { status: 400, headers: { 'Content-Type': 'text/html;charset=utf-8' } });
+      try {
+        const t = url.searchParams.get('t') || '';
+        const to = url.searchParams.get('to') === 'cert' ? 'CERT' : 'SBOX';
+        const fsToken = await getAccessToken(env);
+        const d = await fsGet(fsToken, 'statement_share', t);
+        const f = (d && d.fields) || {};
+        const corp = _pbCorp(_pbFsVal(f, 'driverBizNum'));
+        const mgtKey = _pbFsVal(f, 'taxInvoiceMgtKey');
+        if (!corp || !mgtKey) return _pbErr('먼저 명세서에서 세금계산서 신청을 해 주세요.');
+        const kd = await fsGet(fsToken, 'popbill_keys', mgtKey);
+        const isTest = _pbFsVal((kd && kd.fields) || {}, 'isTest') !== false;
+        const go = await popbillGetUrl(env, isTest, corp, to);
+        return Response.redirect(go, 302);
+      } catch (e) {
+        return _pbErr('팝빌 화면을 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.<br><small>' + String(e.message || '').replace(/[<>&]/g, '') + '</small>');
       }
     }
 
@@ -8543,105 +8514,44 @@ service cloud.firestore {
       }
     }
 
-    // ── DONWAY 팝빌 웹훅 (/api/popbill-webhook) ──
+    // ── DONWAY 팝빌 웹훅 (/api/popbill-webhook) — 팝빌 파트너센터에 이 주소 등록 ──
+    // 받는 값(공식): corpNum, stateCode, invoiceeMgtKey, eventType(Issue·CancelIssue·NTS 등)
+    // 내용은 믿지 않고 문서번호로 팝빌에서 상태를 다시 읽어 반영
     if (path === '/api/popbill-webhook' && method === 'POST') {
+      const _pbJ = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: { 'Content-Type': 'application/json' } });
       try {
-        // 웹훅 시크릿 검증 — 설정된 경우 반드시 일치해야 함
-        const whSecret = request.headers.get('X-Popbill-Signature') ||
-                         request.headers.get('X-Popbill-Webhook-Secret') ||
-                         url.searchParams.get('secret') || '';
-        if (env.POPBILL_WEBHOOK_SECRET && whSecret !== env.POPBILL_WEBHOOK_SECRET) {
-          return new Response(JSON.stringify({ error: 'Forbidden' }), {
-            status: 403, headers: { 'Content-Type': 'application/json' }
-          });
+        if (env.POPBILL_WEBHOOK_SECRET) {
+          const sec = String(env.POPBILL_WEBHOOK_SECRET);
+          const auth = request.headers.get('Authorization') || '';
+          let basicPw = '';
+          if (/^Basic /i.test(auth)) { try { basicPw = atob(auth.slice(6).trim()).split(':').slice(1).join(':'); } catch (e) {} }
+          const got = request.headers.get('X-Api-Key') || basicPw || url.searchParams.get('secret') || '';
+          if (got !== sec) return _pbJ({ error: 'Forbidden' }, 403);
         }
-        const body = await request.json();
-        const { MgtKey, State, StateDate } = body;
-        const fsToken = await getAccessToken(env);
-        if (MgtKey) {
-          const settleId = MgtKey.replace(/^DW/, '');
-          const now = new Date().toISOString();
-          const patchFields = {
-            taxInvoiceState:     { stringValue: State || '알수없음' },
-            taxInvoiceUpdatedAt: { stringValue: StateDate || now },
-            taxInvoiceMgtKey:    { stringValue: MgtKey }
-          };
-          const maskQs = Object.keys(patchFields).map(k => `updateMask.fieldPaths=${k}`).join('&');
-          await Promise.allSettled([
-            fetch(`${FS_BASE}/settlements/${settleId}?${maskQs}`, {
-              method: 'PATCH',
-              headers: { 'Authorization': `Bearer ${fsToken}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fields: patchFields })
-            }),
-            // statement_share 도 동기화 (기사 명세서 페이지 상태 반영)
-            fetch(`${FS_BASE}/statement_share/${settleId}?${maskQs}`, {
-              method: 'PATCH',
-              headers: { 'Authorization': `Bearer ${fsToken}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fields: patchFields })
-            })
-          ]);
-          if (State === '3' || State === '역발행승인') {
-            const settleDoc = await fsGet(fsToken, 'settlements', settleId);
-            const fields = settleDoc.fields || {};
-            const driverToken  = fields.driverFcmToken?.stringValue;
-            const agencyToken  = fields.agencyFcmToken?.stringValue;
-            const driverName   = fields.driverName?.stringValue || '기사';
-            const agencyName   = fields.agencyName?.stringValue || '대리점';
-            const totalAmt     = fields.totalAmount?.integerValue || fields.totalAmount?.doubleValue || 0;
-            const amtStr       = Number(totalAmt).toLocaleString('ko-KR');
-            const receiverCorp = fields.receiverCorpNum?.stringValue || '373-86-02536';
-
-            // 기사 승인 → 대리점 명의로 최종 발행(Issue) → 국세청 전송
-            let issueOk = false;
-            try {
-              const mgtKeyFromDoc = fields.taxInvoiceMgtKey?.stringValue || MgtKey;
-              await popbillIssueTaxinvoice(env, mgtKeyFromDoc, receiverCorp, `DONWAY 역발행 정산 #${settleId}`);
-              issueOk = true;
-              // 최종 발행 완료 상태 업데이트
-              const issueFields = {
-                taxInvoiceState:   { stringValue: '역발행승인' },
-                taxInvoiceIssuedAt:{ stringValue: new Date().toISOString() }
-              };
-              const issueMask = Object.keys(issueFields).map(k => `updateMask.fieldPaths=${k}`).join('&');
-              await Promise.allSettled([
-                fetch(`${FS_BASE}/settlements/${settleId}?${issueMask}`, {
-                  method:'PATCH', headers:{'Authorization':`Bearer ${fsToken}`,'Content-Type':'application/json'},
-                  body: JSON.stringify({ fields: issueFields })
-                }),
-                fetch(`${FS_BASE}/statement_share/${settleId}?${issueMask}`, {
-                  method:'PATCH', headers:{'Authorization':`Bearer ${fsToken}`,'Content-Type':'application/json'},
-                  body: JSON.stringify({ fields: issueFields })
-                })
-              ]);
-            } catch(issueErr) {
-              console.error('[popbill-webhook] Issue 발행 실패:', issueErr.message);
-            }
-
-            const fcmPromises = [];
-            if (driverToken) fcmPromises.push(sendFCMPush(driverToken,
-              issueOk ? '세금계산서 발행 완료' : '세금계산서 승인 완료',
-              `${agencyName} 세금계산서 ${amtStr}원이 승인${issueOk ? '·발행' : ''}되었습니다.`,
-              { type: 'tax_invoice_approved', settleId }));
-            if (agencyToken) fcmPromises.push(sendFCMPush(agencyToken,
-              issueOk ? '세금계산서 역발행·국세청 전송 완료' : '세금계산서 역발행 승인 완료',
-              `${driverName} 기사 세금계산서 ${amtStr}원 역발행이 ${issueOk ? '발행 완료(국세청 전송)' : '승인'}되었습니다.`,
-              { type: 'tax_invoice_approved', settleId }));
-            await Promise.allSettled(fcmPromises);
+        const body = await request.json().catch(() => ({}));
+        const mgtKey = String(body.invoiceeMgtKey || '').trim();
+        if (!/^DW[0-9a-f]{22}$/.test(mgtKey)) return _pbJ({ ok: true, skipped: true });
+        const s = await popbillDonwaySync(env, mgtKey);
+        if (s.state !== s.prevState && (s.state === '역발행승인' || s.state === '역발행거부')) {
+          const fsToken = await getAccessToken(env);
+          const settleDoc = await fsGet(fsToken, 'settlements', s.settleId);
+          const fields = (settleDoc && settleDoc.fields) || {};
+          const driverToken = _pbFsVal(fields, 'driverFcmToken');
+          const agencyToken = _pbFsVal(fields, 'agencyFcmToken');
+          const driverName = _pbFsVal(fields, 'driverName') || '기사';
+          const amtStr = Number(_pbFsVal(fields, 'totalAmount') || 0).toLocaleString('ko-KR');
+          const jobs = [];
+          if (s.state === '역발행승인') {
+            if (driverToken) jobs.push(sendFCMPush(driverToken, '세금계산서 발행 완료', `세금계산서 ${amtStr}원이 발행되었습니다.`, { type: 'tax_invoice_approved', settleId: s.settleId }));
+            if (agencyToken) jobs.push(sendFCMPush(agencyToken, '세금계산서 발행 완료', `${driverName} 기사 세금계산서 ${amtStr}원이 발행되었습니다.`, { type: 'tax_invoice_approved', settleId: s.settleId }));
+          } else if (agencyToken) {
+            jobs.push(sendFCMPush(agencyToken, '세금계산서 발행 거부', `${driverName} 기사가 세금계산서 발행 요청을 거부했습니다.`, { type: 'tax_invoice_rejected', settleId: s.settleId }));
           }
-          if (State === '역발행거부') {
-            const settleDoc = await fsGet(fsToken, 'settlements', settleId);
-            const fields = settleDoc.fields || {};
-            const agencyToken = fields.agencyFcmToken?.stringValue;
-            const driverName  = fields.driverName?.stringValue || '기사';
-            if (agencyToken) await sendFCMPush(agencyToken, '세금계산서 역발행 거부',
-              `${driverName} 기사가 세금계산서 역발행 요청을 거부했습니다.`, { type: 'tax_invoice_rejected', settleId });
-          }
+          await Promise.allSettled(jobs);
         }
-        return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });
-      } catch(e) {
-        return new Response(JSON.stringify({ ok: false, error: e.message }), {
-          status: 500, headers: { 'Content-Type': 'application/json' }
-        });
+        return _pbJ({ ok: true, state: s.state });
+      } catch (e) {
+        return _pbJ({ ok: false, error: e.message }, 500);
       }
     }
 
@@ -19664,152 +19574,6 @@ score 기준: 지역일치(30점)+단가우수(25점)+차종적합(20점)+긴급
   });
 }
 
-// ── 팝빌 회원 등록 (LINKAUTHKEY, 기존 토큰 불필요) ──────────────────────────
-async function popbillJoinMember(env, corpNum, corpName, ceoName, id, pwd, bizType, bizClass) {
-  const BASE = env.POPBILL_TEST_MODE !== 'false' ? 'https://testserviceapi.popbill.com' : 'https://serviceapi.popbill.com';
-  const linkId    = (env.POPBILL_LINK_ID || '').trim();
-  const secretKey = (env.POPBILL_SECRET_KEY || '').trim();
-  if (!linkId || !secretKey) throw new Error('POPBILL 인증키 미설정');
-  const cleanCorpNum = corpNum.replace(/-/g, '').trim();
-  const now = new Date();
-  const _p = n => String(n).padStart(2, '0');
-  const timestamp = `${now.getUTCFullYear()}${_p(now.getUTCMonth()+1)}${_p(now.getUTCDate())}${_p(now.getUTCHours())}${_p(now.getUTCMinutes())}${_p(now.getUTCSeconds())}`;
-  // /Join 엔드포인트는 LINKAUTHKEY 직접 인증 (session token 불필요)
-  // 서비스 API LINKAUTHKEY 서명: timestamp\n${linkId} (CorpNum 제외 — Token API와 다름)
-  const signMsg = `${timestamp}\n${linkId}`;
-  const signature = await popbillHmacSign(signMsg, secretKey);
-  const joinBody = {
-    LinkID: linkId,
-    CorpNum: cleanCorpNum,
-    ID: id || `DW${cleanCorpNum}`,
-    PWD: pwd || cleanCorpNum.slice(-4) + 'Mb0!',
-    Ceoname: ceoName || corpName || '',
-    CorpName: corpName || '',
-    Address: '',
-    BizType: bizType || '법인',
-    BizClass: bizClass || '소프트웨어',
-    ContactName: ceoName || corpName || '',
-    ContactEmail: '',
-    ContactTEL: ''
-  };
-  const resp = await fetch(`${BASE}/Join`, {
-    method: 'POST',
-    headers: {
-      'x-lh-date': timestamp,
-      'Authorization': `LINKAUTHKEY ${linkId}:${signature}`,
-      'Content-Type': 'application/json; charset=utf-8'
-    },
-    body: JSON.stringify(joinBody)
-  });
-  const text = await resp.text();
-  let data;
-  try { data = JSON.parse(text); } catch { data = { code: -1, message: text }; }
-  return data;
-}
-
-// ── 팝빌 회원 등록 (디버그용 — HTTP 상태코드·rawText 포함) ──────────────────
-async function popbillJoinMemberDebug(env, corpNum, corpName, ceoName, id, pwd, bizType, bizClass) {
-  const BASE = env.POPBILL_TEST_MODE !== 'false' ? 'https://testserviceapi.popbill.com' : 'https://serviceapi.popbill.com';
-  const linkId    = (env.POPBILL_LINK_ID || '').trim();
-  const secretKey = (env.POPBILL_SECRET_KEY || '').trim();
-  if (!linkId || !secretKey) return { httpStatus: 0, rawText: '', code: -1, message: 'POPBILL 인증키 미설정' };
-  const cleanCorpNum = corpNum.replace(/-/g, '').trim();
-  const now = new Date();
-  const _p = n => String(n).padStart(2, '0');
-  const timestamp = `${now.getUTCFullYear()}${_p(now.getUTCMonth()+1)}${_p(now.getUTCDate())}${_p(now.getUTCHours())}${_p(now.getUTCMinutes())}${_p(now.getUTCSeconds())}`;
-  const signMsg = `${timestamp}\n${linkId}`;
-  const signature = await popbillHmacSign(signMsg, secretKey);
-  const joinBody = {
-    LinkID: linkId,
-    CorpNum: cleanCorpNum,
-    ID: id || `DW${cleanCorpNum}`,
-    PWD: pwd || cleanCorpNum.slice(-4) + 'Mb0!',
-    Ceoname: ceoName || corpName || '',
-    CorpName: corpName || '',
-    Address: '',
-    BizType: bizType || '법인',
-    BizClass: bizClass || '소프트웨어',
-    ContactName: ceoName || corpName || '',
-    ContactEmail: '',
-    ContactTEL: ''
-  };
-  let httpStatus = 0;
-  let rawText = '';
-  try {
-    const resp = await fetch(`${BASE}/Join`, {
-      method: 'POST',
-      headers: {
-        'x-lh-date': timestamp,
-        'Authorization': `LINKAUTHKEY ${linkId}:${signature}`,
-        'Content-Type': 'application/json; charset=utf-8'
-      },
-      body: JSON.stringify(joinBody)
-    });
-    httpStatus = resp.status;
-    rawText = await resp.text();
-  } catch(e) {
-    return { httpStatus: 0, rawText: e.message, code: -1, message: `fetch 실패: ${e.message}` };
-  }
-  let parsed = null;
-  try { parsed = JSON.parse(rawText); } catch { /* plain text */ }
-  return {
-    httpStatus,
-    rawText: rawText.slice(0, 300),
-    signMsg: signMsg.replace(secretKey, '***'),
-    joinBodySent: { ...joinBody, PWD: '***' },
-    code: parsed?.code ?? -1,
-    message: parsed?.message ?? rawText
-  };
-}
-
-// ── 팝빌 HMAC-SHA256 서명 ──────────────────────────────────────────────────
-async function popbillHmacSign(message, base64Key) {
-  const keyBytes = Uint8Array.from(atob(base64Key), c => c.charCodeAt(0));
-  const msgBytes = new TextEncoder().encode(message);
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
-  );
-  const sig = await crypto.subtle.sign('HMAC', cryptoKey, msgBytes);
-  return btoa(String.fromCharCode(...new Uint8Array(sig)));
-}
-
-// ── 팝빌 세션 토큰 발급 ──────────────────────────────────────────────────
-async function popbillGetToken(env, corpNum) {
-  const linkId    = (env.POPBILL_LINK_ID || '').trim();
-  const secretKey = (env.POPBILL_SECRET_KEY || '').trim();
-  if (!linkId || !secretKey) throw new Error('POPBILL 인증키 미설정 (POPBILL_LINK_ID / POPBILL_SECRET_KEY)');
-
-  // 사업자번호 하이픈 제거 (예: 373-86-02536 → 3738602536)
-  const cleanCorpNum = corpNum.replace(/-/g, '').trim();
-
-  // yyyyMMddHHmmss 형식 (팝빌 요구 형식, T/Z 없음, 14자리)
-  const now = new Date();
-  const _p = n => String(n).padStart(2, '0');
-  const timestamp = `${now.getUTCFullYear()}${_p(now.getUTCMonth()+1)}${_p(now.getUTCDate())}${_p(now.getUTCHours())}${_p(now.getUTCMinutes())}${_p(now.getUTCSeconds())}`;
-
-  const signMsg = `${timestamp}\n${linkId}\n${cleanCorpNum}`;
-  const signature = await popbillHmacSign(signMsg, secretKey);
-
-  // 테스트 모드는 testauth, 실환경은 auth
-  const authBase = env.POPBILL_TEST_MODE !== 'false' ? 'https://testauth.popbill.com' : 'https://auth.popbill.com';
-  const resp = await fetch(`${authBase}/Token`, {
-    method: 'POST',
-    headers: {
-      'x-lh-date': timestamp,
-      'Authorization': `LINKAUTHKEY ${linkId}:${signature}`,
-      'Content-Type': 'application/json; charset=utf-8'
-    },
-    body: JSON.stringify({ CorpNum: cleanCorpNum, ID: '' })
-  });
-
-  const respText = await resp.text();
-  if (!resp.ok) throw new Error(`팝빌 토큰 발급 실패 (${resp.status}): ${respText}`);
-  let data;
-  try { data = JSON.parse(respText); } catch { throw new Error('팝빌 토큰 응답 파싱 실패: ' + respText); }
-  if (!data.session_token) throw new Error('팝빌 session_token 없음: ' + JSON.stringify(data));
-  return data.session_token;
-}
-
 // ── 팝빌 역발행 요청 (대리점이 기사에게 발행 요청) ────────────────────────
 async function popbillIssueReverse(env, params) {
   const {
@@ -19950,196 +19714,321 @@ async function popbillIssueReverse(env, params) {
   };
 }
 
-// ── DONWAY 팝빌 역발행 (운영 모드) ──────────────────────────────────────────
-async function popbillIssueReverseDonway(env, params) {
-  const {
-    settleId, senderCorpNum, senderName, senderCEO, senderEmail,
-    receiverCorpNum, receiverName, receiverEmail,
-    supplyAmt, taxAmt, totalAmt, writeDate, itemName,
-    driverFcmToken, agencyFcmToken
-  } = params;
+// ════════════════════════════════════════════════════════════════════════
+// 팝빌(링크허브) 공식 연동 — DONWAY 세금계산서 역발행 (2026-12-17 재작성)
+// 공식 SDK(npm popbill 1.64.2 / linkhub 1.8.2)와 같은 방식:
+//   인증  https://auth.linkhub.co.kr/{POPBILL|POPBILL_TEST}/Token  (LINKHUB 서명, x-lh-version 2.0)
+//   API   https://popbill.linkhub.co.kr  /  https://popbill-test.linkhub.co.kr
+//   기능 구분은 X-HTTP-Method-Override (REQUEST 등)
+// DONWAY 흐름: 대리점(공급받는자)이 역발행 요청 → 기사(공급자)가 팝빌에서 인증서로 발행 → 국세청 전송
+// ════════════════════════════════════════════════════════════════════════
 
-  if (!senderCorpNum || !receiverCorpNum) throw new Error('공급자/공급받는자 사업자번호 필수');
-  if (!settleId) throw new Error('settleId 필수');
+// DONWAY는 POPBILL_DONWAY_LIVE=true 로 켜기 전까지 항상 팝빌 테스트 서버 사용 (실제 세금계산서 안 나감)
+function _pbIsTest(env) {
+  return String((env && env.POPBILL_DONWAY_LIVE) || '').trim() !== 'true';
+}
+function _pbApiBase(isTest) {
+  return isTest ? 'https://popbill-test.linkhub.co.kr' : 'https://popbill.linkhub.co.kr';
+}
+function _pbCorp(n) { return String(n || '').replace(/[^0-9]/g, ''); }
 
-  // 사업자번호 하이픈 제거
-  const cleanSenderCorpNum   = senderCorpNum.replace(/-/g, '').trim();
-  const cleanReceiverCorpNum = receiverCorpNum.replace(/-/g, '').trim();
+async function _pbSha256B64(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return btoa(String.fromCharCode(...new Uint8Array(d)));
+}
+async function _pbHmacB64(message, base64Key) {
+  const keyBytes = Uint8Array.from(atob(base64Key), c => c.charCodeAt(0));
+  const k = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(message));
+  return btoa(String.fromCharCode(...new Uint8Array(sig)));
+}
+// 토큰 요청 서명 — linkhub TokenBuilder.newToken 과 같은 순서
+async function _pbTokenSignature(secretKey, serviceId, body, xDate, forwardIp) {
+  const target = 'POST\n' + (await _pbSha256B64(body)) + '\n' + xDate + '\n'
+    + (forwardIp ? forwardIp + '\n' : '') + '2.0\n' + `/${serviceId}/Token`;
+  return _pbHmacB64(target, secretKey);
+}
 
-  const mgtKey = `DW${settleId}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
-  const isTest = env.POPBILL_TEST_MODE !== 'false';
-  const BASE = isTest ? 'https://testserviceapi.popbill.com' : 'https://serviceapi.popbill.com';
+const _pbTokenCache = new Map();
+// isTest 를 안 넘기면 예전 호출(용차 등) 호환으로 POPBILL_TEST_MODE 를 따름
+async function popbillGetToken(env, corpNum, isTest) {
+  if (isTest === undefined) isTest = String(env.POPBILL_TEST_MODE || '').trim() !== 'false';
+  const linkId = String(env.POPBILL_LINK_ID || '').trim();
+  const secretKey = String(env.POPBILL_SECRET_KEY || '').trim();
+  if (!linkId || !secretKey) throw new Error('POPBILL 인증키 미설정 (POPBILL_LINK_ID / POPBILL_SECRET_KEY)');
+  const corp = _pbCorp(corpNum);
+  const cacheKey = (isTest ? 'T' : 'P') + corp;
+  const hit = _pbTokenCache.get(cacheKey);
+  if (hit && Date.parse(hit.expiration || '') - Date.now() > 60000) return hit.session_token;
+  const serviceId = isTest ? 'POPBILL_TEST' : 'POPBILL';
+  const body = JSON.stringify({ access_id: corp, scope: ['member', '110'] });
+  const xDate = new Date().toISOString();
+  const forwardIp = '*'; // Worker 나가는 IP가 계속 바뀜 → 토큰 IP 제한 끔 (SDK IPRestrictOnOff=false 와 같음)
+  const sig = await _pbTokenSignature(secretKey, serviceId, body, xDate, forwardIp);
+  const resp = await fetch(`https://auth.linkhub.co.kr/${serviceId}/Token`, {
+    method: 'POST',
+    headers: {
+      'x-lh-date': xDate,
+      'x-lh-version': '2.0',
+      'x-lh-forwarded': forwardIp,
+      'Authorization': `LINKHUB ${linkId} ${sig}`,
+      'Content-Type': 'Application/json'
+    },
+    body
+  });
+  const text = await resp.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch (e) {}
+  if (!resp.ok || !data.session_token) {
+    throw new Error(`팝빌 토큰 발급 실패 (${resp.status}) ${data.code || ''} ${data.message || text.slice(0, 200)}`.trim());
+  }
+  _pbTokenCache.set(cacheKey, data);
+  return data.session_token;
+}
 
-  // 대리점(DONWAY) 자체를 팝빌 연동회원으로 등록 (최초 1회)
-  try { await popbillAutoJoinDriver(env, cleanReceiverCorpNum, receiverName || '엠비티아이', cleanReceiverCorpNum); } catch(e) { console.error('[popbill-join-agency]', e.message); }
+// 팝빌 API 호출 공통 — 응답 {code:1,...} 이 성공, 실패는 {code:-숫자, message}
+async function _pbCall(env, isTest, opt) {
+  const headers = { 'Content-Type': 'application/json;charset=utf-8' };
+  if (opt.corpNum) headers['Authorization'] = 'Bearer ' + (await popbillGetToken(env, opt.corpNum, isTest));
+  if (opt.override) headers['X-HTTP-Method-Override'] = opt.override;
+  const isPost = opt.method === 'POST' || !!opt.override;
+  const resp = await fetch(_pbApiBase(isTest) + opt.uri, {
+    method: isPost ? 'POST' : 'GET',
+    headers,
+    body: isPost ? JSON.stringify(opt.body || {}) : undefined
+  });
+  const text = await resp.text();
+  let data;
+  try { data = JSON.parse(text); } catch (e) { data = { message: text.slice(0, 300) }; }
+  return { httpOk: resp.ok, status: resp.status, data: data || {} };
+}
 
-  const pbToken = await popbillGetToken(env, cleanReceiverCorpNum);
-  const wDate = writeDate || new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const supply = Number(supplyAmt) || 0;
-  const tax    = Number(taxAmt)    || Math.round(supply * 0.1);
-  const total  = Number(totalAmt)  || supply + tax;
+// 정산 문서 id → 팝빌 문서번호(영문·숫자 24자 이내). 같은 정산은 늘 같은 번호 → 중복 요청 막힘
+async function _pbMgtKey(settleId) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(settleId)));
+  return 'DW' + Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 22);
+}
 
-  const invoiceBody = {
-    MgtKey:           mgtKey,
-    WriteDate:        wDate,
-    IssueType:        '역발행',
-    TaxType:          '과세',
-    InvoiceType:      '일반',
-    PurposeType:      '영수',
-    SupplyCostTotal:  String(supply),
-    TaxTotal:         String(tax),
-    TotalAmount:      String(total),
-    SenderCorpNum:    cleanSenderCorpNum,
-    SenderCorpName:   senderName || '',
-    SenderCEOName:    senderCEO  || senderName || '',
-    SenderEmail:      senderEmail || '',
-    SenderBizType:    '개인',
-    SenderBizClass:   '택배',
-    ReceiverCorpNum:  cleanReceiverCorpNum,
-    ReceiverCorpName: receiverName || '',
-    ReceiverEmail:    receiverEmail || '',
-    DetailList: [{
-      SerialNum:   1,
-      PurchaseDT:  wDate,
-      ItemName:    itemName || '쿠팡 배송 정산비',
-      Qty:         '1',
-      UnitCost:    String(supply),
-      SupplyCost:  String(supply),
-      Tax:         String(tax),
-      TotalAmount: String(total)
-    }],
-    Memo: `DONWAY 정산 #${settleId}`
+// 팝빌 상태코드(3자리) → 화면 상태. 1xx 임시저장, 2xx 발행 대기(역발행 요청), 3xx 발행완료, 4xx 거부, 5xx 요청취소, 6xx 발행취소
+function _pbStateLabel(code) {
+  const h = Math.floor((parseInt(code, 10) || 0) / 100);
+  return ({ 1: '임시저장', 2: '역발행요청', 3: '역발행승인', 4: '역발행거부', 5: '요청취소', 6: '발행취소' })[h] || '알수없음';
+}
+
+// 팝빌 연동회원 확인 → 없으면 가입. 가입에 필요한 칸이 비면 무엇이 빠졌는지 알려 줌
+async function popbillJoinIfNeeded(env, isTest, m) {
+  const linkId = String(env.POPBILL_LINK_ID || '').trim();
+  const corp = _pbCorp(m.corpNum);
+  if (corp.length !== 10) throw new Error('사업자번호 10자리가 필요합니다');
+  const chk = await _pbCall(env, isTest, { uri: `/Join?CorpNum=${corp}&LID=${encodeURIComponent(linkId)}` });
+  if (chk.data.code === 1) return { member: true, joined: false };
+  if (chk.data.code !== 0) throw new Error(`팝빌 가입 확인 실패: ${chk.data.message || chk.status}`);
+  const need = { CEOName: '대표자명', CorpName: '상호', Addr: '사업장 주소', BizType: '업태', BizClass: '종목', ContactEmail: '이메일', ContactTEL: '연락처' };
+  const form = {
+    CEOName: m.ceoName, CorpName: m.corpName || m.ceoName, Addr: m.addr, BizType: m.bizType, BizClass: m.bizClass,
+    ContactName: m.contactName || m.ceoName, ContactEmail: m.email, ContactTEL: m.tel
   };
-
-  // 역발행즉시요청(RegistRequest #8): 등록+요청 한 번에 처리
-  // URL SenderCorpNum = API 호출 주체(공급받는자/대리점). invoiceBody 내 SenderCorpNum(기사)와 다름.
-  const resp = await fetch(
-    `${BASE}/Taxinvoice/역발행즉시요청?SenderCorpNum=${cleanReceiverCorpNum}&MgtKey=${mgtKey}`,
-    {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${pbToken}`, 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(invoiceBody)
-    }
-  );
-
-  const resultText = await resp.text();
-  let resultData;
-  try { resultData = JSON.parse(resultText); } catch { resultData = { raw: resultText }; }
-
-  try {
-    const fsToken = await getAccessToken(env);
-    const patchFields = {
-      taxInvoiceState:    { stringValue: '역발행요청' },
-      taxInvoiceMgtKey:   { stringValue: mgtKey },
-      taxInvoiceIsTest:   { booleanValue: isTest },
-      taxInvoiceRequestAt:{ stringValue: new Date().toISOString() },
-      ...(driverFcmToken ? { driverFcmToken: { stringValue: driverFcmToken } } : {}),
-      ...(agencyFcmToken ? { agencyFcmToken: { stringValue: agencyFcmToken } } : {}),
-      ...(senderName     ? { driverName:     { stringValue: senderName } }     : {}),
-      ...(receiverName   ? { agencyName:     { stringValue: receiverName } }   : {}),
-      totalAmount:        { integerValue: total }
-    };
-    await fetch(
-      `${FS_BASE}/settlements/${settleId}?${Object.keys(patchFields).map(k => `updateMask.fieldPaths=${k}`).join('&')}`,
-      {
-        method: 'PATCH',
-        headers: { 'Authorization': `Bearer ${fsToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fields: patchFields })
-      }
-    );
-    if (driverFcmToken) {
-      await sendFCMPush(driverFcmToken, '전자세금계산서 역발행 요청',
-        `${receiverName || '대리점'}에서 ${total.toLocaleString('ko-KR')}원 세금계산서 역발행을 요청했습니다. 앱에서 확인해주세요.`,
-        { type: 'tax_invoice_request', settleId }
-      );
-    }
-  } catch(e) {
-    console.error('[popbill-donway] Firestore 기록 오류:', e.message);
+  const missing = Object.keys(need).filter(k => !String(form[k] || '').trim()).map(k => need[k]);
+  if (missing.length) {
+    const e = new Error(`${m.who || ''} 팝빌 가입에 필요한 정보가 없습니다: ${missing.join(', ')}`.trim());
+    e.missing = missing;
+    throw e;
   }
-
-  return { ok: resp.ok, resultCode: resultData?.resultCode, message: resultData?.message, mgtKey };
+  let id = 'dw' + corp;
+  const idc = await _pbCall(env, isTest, { uri: `/IDCheck?ID=${encodeURIComponent(id)}` });
+  if (idc.data.code === 1) id += Math.random().toString(36).slice(2, 6);
+  // 비밀번호는 저장하지 않음 — 기사는 DONWAY 링크(팝빌 바로 열기)로 들어가고, 필요하면 팝빌에서 재설정
+  const rnd = Array.from(crypto.getRandomValues(new Uint8Array(9))).map(b => b.toString(36)).join('').slice(0, 12);
+  const pwd = rnd + 'Dw7!';
+  const j = await _pbCall(env, isTest, {
+    method: 'POST', uri: '/Join',
+    body: Object.assign({ ID: id, Password: pwd, LinkID: linkId, CorpNum: corp }, form)
+  });
+  if (j.data.code !== 1) throw new Error(`팝빌 회원가입 실패: ${j.data.message || j.status}`);
+  return { member: true, joined: true, id };
 }
 
-// ── 팝빌 기사 자동 연동회원 등록 (CheckIsMember → JoinMember) ─────────────
-async function popbillAutoJoinDriver(env, driverCorpNum, driverName, agencyCorpNum) {
-  const BASE = env.POPBILL_TEST_MODE !== 'false' ? 'https://testserviceapi.popbill.com' : 'https://serviceapi.popbill.com';
-  const linkId = (env.POPBILL_LINK_ID || '').trim();
-  // 사업자번호 하이픈 제거
-  const cleanDriverCorpNum  = driverCorpNum.replace(/-/g, '').trim();
-  const cleanAgencyCorpNum  = agencyCorpNum.replace(/-/g, '').trim();
-  // 대리점 토큰으로 기사 회원 여부 확인
-  const agencyToken = await popbillGetToken(env, cleanAgencyCorpNum);
-  const checkRes = await fetch(`${BASE}/Join/CheckIsMember?CorpNum=${cleanDriverCorpNum}&LinkID=${encodeURIComponent(linkId)}`, {
-    headers: { 'Authorization': `Bearer ${agencyToken}` }
+// 팝빌 화면 바로 열기 URL (30초 유효) — CERT 인증서 등록, SBOX 매출 문서함(기사가 발행), PBOX 매입 문서함, LOGIN 메인
+async function popbillGetUrl(env, isTest, corpNum, tg) {
+  const uri = (tg === 'SBOX' || tg === 'PBOX' || tg === 'TBOX' || tg === 'WRITE') ? `/Taxinvoice?TG=${tg}` : `/Member?TG=${tg}`;
+  const r = await _pbCall(env, isTest, { uri, corpNum });
+  if (!r.httpOk || !r.data.url) throw new Error(`팝빌 화면 주소 받기 실패: ${r.data.message || r.status}`);
+  return r.data.url;
+}
+
+// 역발행 요청 문서 상태 (대리점 쪽 문서번호로 조회)
+async function popbillGetInfoBuy(env, isTest, receiverCorpNum, mgtKey) {
+  const r = await _pbCall(env, isTest, { uri: `/Taxinvoice/BUY/${encodeURIComponent(mgtKey)}`, corpNum: receiverCorpNum });
+  if (!r.httpOk) throw new Error(`팝빌 상태 조회 실패: ${r.data.message || r.status}`);
+  return r.data;
+}
+
+// Firestore 문서 일부 필드 쓰기 (문자열·숫자·참거짓만)
+async function _pbFsPatch(fsToken, collection, docId, obj) {
+  const fields = {};
+  Object.keys(obj).forEach(k => {
+    const v = obj[k];
+    if (v === undefined || v === null) return;
+    if (typeof v === 'boolean') fields[k] = { booleanValue: v };
+    else if (typeof v === 'number') fields[k] = Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+    else fields[k] = { stringValue: String(v) };
   });
-  const checkData = await checkRes.json();
-  if (checkData.code === 1) return { alreadyMember: true };
-  if (checkData.code === 0) {
-    // ID 중복 확인 (CheckID API) — 팝빌 공식 프로세스
-    let candidateId = `DW${cleanDriverCorpNum}`;
-    const checkIdRes = await fetch(`${BASE}/Member/CheckID/${encodeURIComponent(candidateId)}`, {
-      headers: { 'Authorization': `Bearer ${agencyToken}` }
-    }).catch(() => null);
-    if (checkIdRes) {
-      const checkIdData = await checkIdRes.json().catch(() => ({}));
-      // code 1 = 이미 사용중 → suffix 추가
-      if (checkIdData.code === 1) candidateId = `DW${cleanDriverCorpNum}A`;
-    }
-    const joinBody = {
-      LinkID: linkId,
-      CorpNum: cleanDriverCorpNum,
-      ID: candidateId,
-      PWD: cleanDriverCorpNum.slice(-4) + 'Mb0!',
-      Ceoname: driverName || '',
-      CorpName: driverName || '',
-      Address: '',
-      BizType: '개인',
-      BizClass: '택배',
-      ContactName: driverName || '',
-      ContactEmail: '',
-      ContactTEL: ''
-    };
-    const joinRes = await fetch(`${BASE}/Join`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${agencyToken}`, 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(joinBody)
-    });
-    const joinData = await joinRes.json();
-    if (joinData.code < 0) throw new Error(`팝빌 기사 회원등록 실패: ${joinData.message}`);
-    return { joined: true };
+  const mask = Object.keys(fields).map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+  return fetch(`${FS_BASE}/${collection}/${encodeURIComponent(docId)}?${mask}`, {
+    method: 'PATCH',
+    headers: { 'Authorization': `Bearer ${fsToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields })
+  });
+}
+function _pbFsVal(f, k) {
+  const v = f && f[k];
+  if (!v) return '';
+  return v.stringValue !== undefined ? v.stringValue
+    : v.integerValue !== undefined ? v.integerValue
+    : v.doubleValue !== undefined ? v.doubleValue
+    : v.booleanValue !== undefined ? v.booleanValue : '';
+}
+
+// 대리점(공급받는자) 정보 — companies/{dealerId}
+async function _pbAgencyInfo(fsToken, dealerId) {
+  const doc = await fsGet(fsToken, 'companies', dealerId);
+  const f = (doc && doc.fields) || {};
+  const g = k => String(_pbFsVal(f, k) || '').trim();
+  return {
+    corpNum: _pbCorp(g('bizNum') || g('bizNumber')),
+    corpName: g('companyName') || g('name'),
+    ceoName: g('ceoName') || g('repName'),
+    addr: g('bizAddr') || g('address') || g('addr'),
+    bizType: g('bizType'),
+    bizClass: g('bizItem') || g('bizClass'),
+    email: g('taxEmail') || g('email') || g('contactEmail'),
+    tel: g('settlementPhone') || g('phone'),
+    contactName: g('settlementContact') || g('ceoName') || g('repName'),
+    who: '대리점'
+  };
+}
+
+// DONWAY 역발행 요청 한 번에: 대리점·기사 팝빌 가입 확인 → 역발행 요청(REQUEST) → Firestore 기록
+// p = { settleId, stmtToken, dealerId, driver:{corpNum,corpName,ceoName,addr,bizType,bizClass,email,tel},
+//       supply, tax, total, writeDate(YYYYMMDD), itemName, driverFcmToken, agencyFcmToken }
+async function popbillDonwayRequest(env, p) {
+  const isTest = _pbIsTest(env);
+  if (!p.settleId) throw new Error('정산 문서 번호가 없습니다');
+  if (!p.dealerId) throw new Error('대리점 정보가 없습니다');
+  const fsToken = await getAccessToken(env);
+  const ag = await _pbAgencyInfo(fsToken, p.dealerId);
+  if (ag.corpNum.length !== 10) throw new Error('대리점 사업자번호가 등록돼 있지 않습니다 (설정에서 입력)');
+  if (!ag.corpName || !ag.ceoName) throw new Error('대리점 상호·대표자명이 등록돼 있지 않습니다');
+  const dr = Object.assign({ who: '기사' }, p.driver || {});
+  dr.corpNum = _pbCorp(dr.corpNum);
+  if (dr.corpNum.length !== 10) throw new Error('기사 사업자번호 10자리가 필요합니다');
+  if (dr.corpNum === ag.corpNum) throw new Error('기사와 대리점 사업자번호가 같습니다');
+  if (!dr.ceoName) throw new Error('기사 대표자명이 필요합니다');
+
+  await popbillJoinIfNeeded(env, isTest, ag);
+  await popbillJoinIfNeeded(env, isTest, dr);
+
+  const total = Math.round(Number(p.total) || 0);
+  const supply = Math.round(Number(p.supply) || Math.round(total / 1.1));
+  const tax = Math.round(Number(p.tax) || (total - supply));
+  if (!(total > 0) || supply + tax !== total) throw new Error('금액이 맞지 않습니다 (공급가 + 세액 = 합계)');
+  const wDate = String(p.writeDate || '').replace(/[^0-9]/g, '').slice(0, 8)
+    || new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
+  const mgtKey = await _pbMgtKey(p.settleId);
+
+  const ti = {
+    writeDate: wDate,
+    chargeDirection: '역과금', // 역발행 수수료를 대리점(공급받는자)이 냄 — 기사 포인트 충전 불필요
+    issueType: '역발행',
+    purposeType: '영수',
+    taxType: '과세',
+    invoicerCorpNum: dr.corpNum,
+    invoicerCorpName: dr.corpName || dr.ceoName,
+    invoicerCEOName: dr.ceoName,
+    invoicerAddr: dr.addr || '',
+    invoicerBizType: dr.bizType || '',
+    invoicerBizClass: dr.bizClass || '',
+    invoicerContactName: dr.ceoName,
+    invoicerEmail: dr.email || '',
+    invoicerHP: dr.tel || '',
+    invoiceeType: '사업자',
+    invoiceeCorpNum: ag.corpNum,
+    invoiceeMgtKey: mgtKey,
+    invoiceeCorpName: ag.corpName,
+    invoiceeCEOName: ag.ceoName,
+    invoiceeAddr: ag.addr || '',
+    invoiceeBizType: ag.bizType || '',
+    invoiceeBizClass: ag.bizClass || '',
+    invoiceeContactName1: ag.contactName || ag.ceoName,
+    invoiceeEmail1: ag.email || '',
+    supplyCostTotal: String(supply),
+    taxTotal: String(tax),
+    totalAmount: String(total),
+    detailList: [{
+      serialNum: 1,
+      purchaseDT: wDate,
+      itemName: p.itemName || '배송 위탁 수수료',
+      qty: '1',
+      unitCost: String(supply),
+      supplyCost: String(supply),
+      tax: String(tax)
+    }],
+    memo: `DONWAY 정산 ${p.settleId}`
+  };
+  const r = await _pbCall(env, isTest, { uri: '/Taxinvoice', corpNum: ag.corpNum, override: 'REQUEST', body: ti });
+  const ok = r.httpOk && r.data.code === 1;
+  if (!ok) return { ok: false, isTest, mgtKey, code: r.data.code, error: `팝빌 역발행 요청 실패: ${r.data.message || r.status}` };
+
+  const now = new Date().toISOString();
+  const rec = {
+    taxInvoiceState: '역발행요청', taxInvoiceMgtKey: mgtKey, taxInvoiceIsTest: isTest,
+    taxInvoiceRequestAt: now, taxInvoiceAgencyCorp: ag.corpNum, driverBizNum: dr.corpNum,
+    totalAmount: total, driverName: dr.ceoName, agencyName: ag.corpName,
+    driverFcmToken: p.driverFcmToken || undefined, agencyFcmToken: p.agencyFcmToken || undefined
+  };
+  const jobs = [
+    _pbFsPatch(fsToken, 'popbill_keys', mgtKey, {
+      settleId: p.settleId, stmtToken: p.stmtToken || '', dealerId: p.dealerId,
+      agencyCorp: ag.corpNum, driverCorp: dr.corpNum, isTest, createdAt: now
+    }),
+    _pbFsPatch(fsToken, 'settlements', p.settleId, rec)
+  ];
+  if (p.stmtToken) jobs.push(_pbFsPatch(fsToken, 'statement_share', p.stmtToken, {
+    taxInvoiceState: '역발행요청', taxInvoiceMgtKey: mgtKey, taxInvoiceIsTest: isTest,
+    taxInvoiceRequestAt: now, taxInvoiceAgencyCorp: ag.corpNum, driverBizNum: dr.corpNum
+  }));
+  await Promise.allSettled(jobs);
+  if (p.driverFcmToken) {
+    try {
+      await sendFCMPush(p.driverFcmToken, '세금계산서 발행 요청',
+        `${ag.corpName}에서 ${total.toLocaleString('ko-KR')}원 세금계산서 발행을 요청했습니다. 명세서에서 '팝빌에서 발행하기'를 눌러 주세요.`,
+        { type: 'tax_invoice_request', settleId: p.settleId });
+    } catch (e) {}
   }
-  throw new Error(`팝빌 회원확인 실패: ${checkData.message} (${checkData.code})`);
+  return { ok: true, isTest, mgtKey, message: r.data.message || '' };
 }
 
-// ── 팝빌 공인인증서 등록 URL 발급 (GetTaxCertURL, 인증서 관리 #1) ──────────
-async function popbillGetDriverCertUrl(env, driverCorpNum) {
-  const BASE = env.POPBILL_TEST_MODE !== 'false' ? 'https://testserviceapi.popbill.com' : 'https://serviceapi.popbill.com';
-  const cleanCorpNum = driverCorpNum.replace(/-/g, '').trim();
-  const pbToken = await popbillGetToken(env, cleanCorpNum);
-  // 전자세금계산서 공인인증서 등록 팝업 URL
-  const resp = await fetch(`${BASE}/Taxinvoice/GetURL?CorpNum=${cleanCorpNum}&TOGO=CERT`, {
-    headers: { 'Authorization': `Bearer ${pbToken}` }
-  });
-  const data = await resp.json();
-  return data.url || data.URL || '';
+// 문서 상태를 팝빌에서 다시 읽어 Firestore 갱신 (웹훅이 안 와도 맞춰짐)
+async function popbillDonwaySync(env, mgtKey) {
+  const fsToken = await getAccessToken(env);
+  const kd = await fsGet(fsToken, 'popbill_keys', mgtKey);
+  const kf = (kd && kd.fields) || {};
+  const settleId = _pbFsVal(kf, 'settleId');
+  const stmtToken = _pbFsVal(kf, 'stmtToken');
+  const agencyCorp = _pbFsVal(kf, 'agencyCorp');
+  const isTest = _pbFsVal(kf, 'isTest') !== false;
+  if (!settleId || !agencyCorp) throw new Error('요청 기록을 찾을 수 없습니다');
+  const info = await popbillGetInfoBuy(env, isTest, agencyCorp, mgtKey);
+  const state = _pbStateLabel(info.stateCode);
+  const sd = await fsGet(fsToken, 'settlements', settleId);
+  const prevState = _pbFsVal((sd && sd.fields) || {}, 'taxInvoiceState');
+  const upd = {
+    taxInvoiceState: state, taxInvoiceStateCode: String(info.stateCode || ''),
+    taxInvoiceUpdatedAt: new Date().toISOString(),
+    taxInvoiceNtsNum: info.ntsconfirmNum || info.ntsConfirmNum || undefined
+  };
+  const jobs = [_pbFsPatch(fsToken, 'settlements', settleId, upd)];
+  if (stmtToken) jobs.push(_pbFsPatch(fsToken, 'statement_share', stmtToken, upd));
+  await Promise.allSettled(jobs);
+  return { state, prevState, stateCode: info.stateCode, settleId, stmtToken, isTest };
 }
-
-// ── 팝빌 역발행 최종 발행 (Issue #6, 기사 승인 후 대리점이 호출) ─────────────
-async function popbillIssueTaxinvoice(env, mgtKey, corpNum, memo) {
-  const BASE = env.POPBILL_TEST_MODE !== 'false' ? 'https://testserviceapi.popbill.com' : 'https://serviceapi.popbill.com';
-  const cleanCorpNum = corpNum.replace(/-/g, '').trim();
-  const pbToken = await popbillGetToken(env, cleanCorpNum);
-  const body = { Memo: memo || '역발행 최종 발행' };
-  const resp = await fetch(
-    `${BASE}/Taxinvoice/발행?CorpNum=${cleanCorpNum}&MgtKey=${mgtKey}`,
-    {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${pbToken}`, 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(body)
-    }
-  );
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(`팝빌 발행 실패 (${resp.status}): ${data.message || resp.statusText}`);
-  return { ok: true, resultCode: data.resultCode, message: data.message };
-}
-
