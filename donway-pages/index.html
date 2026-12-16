@@ -20017,6 +20017,13 @@ function _clLive(at){
   var ago=m>=1e8?'수집 없음':m<120?m+'분 전':m<2880?Math.floor(m/60)+'시간 전':Math.floor(m/1440)+'일 전';
   return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#f2a65a">멈춤 · '+ago+'</span>';
 }
+// 쿠팡 하루(6:00~다음날 5:59) 기간 글자: 수집 시각 기준으로 계산(화면 다른 곳의 주간 기간을 잘못 읽는 경우 막음)
+function _clDayRange(at,v){
+  var t=Date.parse(at||'');
+  if(isNaN(t))return v&&v.range?esc(v.range):'오늘';
+  var d=new Date(t+3*3600e3),n=new Date(d.getTime()+864e5),f=function(x){return (x.getUTCMonth()+1)+'.'+x.getUTCDate();};
+  return f(d)+' 6:00 ~ '+f(n)+' 5:59';
+}
 function _clTodayHtml(v,at){
   var T=(v&&v.today)||{},cu=function(x){return x==null?'-':'<span data-cu="'+(+x)+'" data-cd="'+(+x%1?1:0)+'">'+_clF(x)+'</span>';};
   var C=2*Math.PI*44,p=T.pct==null?0:Math.max(0,Math.min(100,+T.pct)),off=C*(1-p/100),col=(+T.pct||0)>=100?'#c9a84c':'#3ddc97';
@@ -20025,7 +20032,7 @@ function _clTodayHtml(v,at){
   setTimeout(_blBotAnim,30);
   return '<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;font-family:Pretendard,-apple-system,sans-serif">'
     +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px">쿠팡이츠 오늘의 실적'+_clLive(at)+'</div>'
-    +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(v&&v.range?esc(v.range):'오늘')+(at?' · '+_blHm(at)+' 수집':'')+'</div></div>'
+    +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+_clDayRange(at,v)+(at?' · '+_blHm(at)+' 수집':'')+'</div></div>'
     +(T.st?'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,.1);color:rgba(255,255,255,.8)">'+esc(T.st)+'</span>':'')+'</div>'
     +'<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'
     +'<div style="position:relative;width:104px;height:104px;flex:none"><svg viewBox="0 0 100 100" width="104" height="104" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/><circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/></svg>'
