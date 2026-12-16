@@ -7642,6 +7642,20 @@ service cloud.firestore {
         let _cpLinked = 0;
         if (_cpB.needLogin) {
           Object.assign(_cpF, {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_cpNow}, autoErr:{stringValue:t(_cpB.reason||'login',60)}});
+          // 로그인 풀림 → 대리점 폰에 앱 알림 (사용자 2026-12-17: 6시간마다 인증번호는 사람이 넣음 → 그 순간을 바로 알게). 확장이 1시간에 1번만 보냄
+          try {
+            const _cpCo = await fetch(`${_cpBase}/companies/${_cpDid}?mask.fieldPaths=fcmToken&mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${_cpTok}`}});
+            const _cpCf = _cpCo.ok ? ((await _cpCo.json()).fields||{}) : {};
+            const _cpFt = _cpCf.fcmToken?.stringValue || '';
+            if (_cpFt) {
+              const _cpNm = _cpCf.companyName?.stringValue || _cpCf.name?.stringValue || '';
+              const _cpOtp = _cpB.reason === 'otp';
+              await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_cpFt,
+                notification:{title:(_cpNm?'['+_cpNm+'] ':'')+'쿠팡이츠 로그인 필요',body:_cpOtp?'수집 폰에 인증번호 화면이 떴어요. 메일로 온 인증번호를 넣어 주세요.':'수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.'},
+                data:{type:'cp_login'},android:{priority:'high',notification:{tag:'cp-login'}},
+                webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'cp-login',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+            }
+          } catch (e) {}
         } else {
           const V = _cpB.vals || {}, T = V.today || {}, W = V.week || {};
           const v = {range:t(V.range,40),
