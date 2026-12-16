@@ -142,3 +142,16 @@ test('설정 저장 때 친구 초대 등록은 서버 최신 값 유지 (2026-1
   assert.strictEqual(o.evSets[0].events[0].pairs[0].to, '정교현');
   assert.strictEqual(o.events[0].amt, 100000);
 });
+test('친구 초대 카드: 배달 기사 관리 기사도 줄로 (정산 자료 없음, 같은 이름·다른 플랫폼·삭제 제외) (2026-12-16)', () => {
+  const b2 = src.indexOf('function _dwRefSaveEvs(');
+  global.window = { _cpDrvs: [{ name: '정교현', platform: 'cpe' }, { name: '김정수' }, { name: '신우철' }, { name: '배민만', platform: 'bm' }, { name: '퇴사', dlvDeleted: true }], _dwRefKeys: ['신우철4978'] };
+  global.esc = (x) => String(x); global._bsW = (n) => String(n);
+  try {
+    const card = new Function(src.slice(a, b2) + '\nreturn _dwRefCard;')();
+    const c = { weekStart: 3, events: [{ id: 'evinv200', type: 'ref', weeks: 4, min: 200, amt: 100000, pairs: [{ by: '신우철4978', to: '정교현', d: '2026-12-16' }] }] };
+    const h = card('dw', c, '수~화', [{ name: '신우철4978', evItems: [] }]);
+    const rows = (h.match(/<b>[^<]*<\/b>/g) || []).filter(x => x !== '<b>두 기사 모두</b>');
+    assert.deepStrictEqual(rows, ['<b>신우철4978</b>', '<b>김정수</b>', '<b>정교현</b>']);
+    assert.ok(h.includes('신우철4978의 초대로 들어옴'));
+  } finally { delete global.window; delete global.esc; delete global._bsW; }
+});
