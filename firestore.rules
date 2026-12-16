@@ -157,6 +157,8 @@ service cloud.firestore {
     match /beauty_sales/{docId}           { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
     match /beauty_reserves/{docId}        { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
     match /biometrics/{docId}             { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
+    // 통장 관리(경리 장부, 2026-12-16): 대리점·직원만, 기사 계정은 읽기·쓰기 불가
+    match /bank_ledger/{docId}            { allow read: if canRead() && !isDrvAcct(); allow create: if canWrite() && !isDrvAcct(); allow update, delete: if canOwn() && !isDrvAcct(); }
     match /cal_memos/{docId}              { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
     match /clean_dispatch/{docId}         { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
     match /clean_orders/{docId}           { allow read: if canRead(); allow create: if canWrite(); allow update, delete: if canOwn(); }
