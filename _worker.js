@@ -7609,6 +7609,49 @@ service cloud.firestore {
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_bsH}); }
     }
 
+    // ── 쿠팡 인증번호 원격 입력 (사용자 2026-12-17 "폰은 집에 두는데 인증번호 넣으려면 집에 있어야 돼"):
+    // 사람이 메일에서 본 번호를 자기 폰 DONWAY 화면에 직접 입력 → 서버가 5분만 보관 → 집 수집 폰 확장이 받아 쿠팡 인증 칸에 채움.
+    // 번호를 읽고 넣는 건 사람. 메일을 읽지 않음. 받으면 바로 지움.
+    if (path === '/api/cp-otp' && method === 'POST') {
+      const _otH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      try {
+        const _otB = await request.clone().json().catch(()=>({}));
+        const _otDid = String(_otB.dealerId||'');
+        const _otC = String(_otB.code||'').replace(/\s/g,'');
+        if (!_otDid || /[\/?#\s]/.test(_otDid) || _otDid.length>80) return new Response(JSON.stringify({ok:false,error:'dealerId'}),{status:400,headers:_otH});
+        if (!/^\d{4,8}$/.test(_otC)) return new Response(JSON.stringify({ok:false,error:'인증번호는 숫자 4~8자리예요'}),{status:400,headers:_otH});
+        if (!(await requireDealerOf(request, env, _otDid))) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_otH});
+        const _otTok = await getAccessToken(env);
+        const _otW = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_otDid}_cplive?updateMask.fieldPaths=otpCode`,{method:'PATCH',headers:{'Authorization':`Bearer ${_otTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{otpCode:{stringValue:JSON.stringify({c:_otC,at:Date.now()})}}})});
+        if (!_otW.ok) return new Response(JSON.stringify({ok:false,error:'저장 실패'}),{status:500,headers:_otH});
+        return new Response(JSON.stringify({ok:true}),{headers:_otH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_otH}); }
+    }
+    if (path === '/api/cp-otp-pull' && method === 'POST') {
+      const _opH = {'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
+      try {
+        const _opKey = String(request.headers.get('X-Bm-Key')||'');
+        const _opDot = _opKey.lastIndexOf('.');
+        const _opDid = _opDot>0 ? _opKey.slice(0,_opDot) : '';
+        const _opSec = _opDot>0 ? _opKey.slice(_opDot+1) : '';
+        if (!_opDid || /[\/?#\s]/.test(_opDid) || _opDid.length>80 || !/^[0-9a-f]{40,128}$/.test(_opSec)) return new Response(JSON.stringify({ok:false,error:'bad key'}),{status:401,headers:_opH});
+        const _opTok = await getAccessToken(env);
+        const _opBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
+        const _opKr = await fetch(`${_opBase}/delivery_sessions/${_opDid}_bmlive?mask.fieldPaths=pushKeyHash`,{headers:{'Authorization':`Bearer ${_opTok}`}});
+        const _opWant = _opKr.ok ? (((await _opKr.json()).fields||{}).pushKeyHash?.stringValue||'') : '';
+        const _opGot = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(_opSec)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+        let _opDiff = _opWant.length === _opGot.length ? 0 : 1;
+        for (let i=0;i<_opGot.length;i++) _opDiff |= (_opGot.charCodeAt(i) ^ (_opWant.charCodeAt(i)||0));
+        if (!_opWant || _opDiff) return new Response(JSON.stringify({ok:false,error:'key mismatch'}),{status:401,headers:_opH});
+        const _opR = await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?mask.fieldPaths=otpCode`,{headers:{'Authorization':`Bearer ${_opTok}`}});
+        let _opO = null; try { _opO = JSON.parse((_opR.ok ? (((await _opR.json()).fields||{}).otpCode?.stringValue) : '') || 'null'); } catch(e) {}
+        if (!_opO || !_opO.c) return new Response(JSON.stringify({ok:true,code:''}),{headers:_opH});
+        await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?updateMask.fieldPaths=otpCode`,{method:'PATCH',headers:{'Authorization':`Bearer ${_opTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{otpCode:{stringValue:''}}})});
+        const _opFresh = Date.now() - (+_opO.at||0) < 5*60e3;
+        return new Response(JSON.stringify({ok:true,code:_opFresh?String(_opO.c):''}),{headers:_opH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_opH}); }
+    }
+
     // ── 쿠팡이츠 실시간 현황 자동 수집 (2026-12-08): PC(이츠수집시험.bat, bm-live-fetch/cp-fetch.js)가 파트너 '실시간 현황'·'라이더 현황'을 읽어 보냄 ──
     // 연결 키는 배민과 같은 키 하나(사용자 2026-12-08) → delivery_sessions/{did}_bmlive.pushKeyHash 로 확인, 값은 {did}_cplive 에 저장
     // riders: 연락처(ph)는 DONWAY 기사 연결에만 쓰고 저장 안 함
@@ -7642,6 +7685,20 @@ service cloud.firestore {
         let _cpLinked = 0;
         if (_cpB.needLogin) {
           Object.assign(_cpF, {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_cpNow}, autoErr:{stringValue:t(_cpB.reason||'login',60)}});
+          // 로그인 풀림 → 대리점 폰에 앱 알림 (사용자 2026-12-17: 6시간마다 인증번호는 사람이 넣음 → 그 순간을 바로 알게). 확장이 1시간에 1번만 보냄
+          try {
+            const _cpCo = await fetch(`${_cpBase}/companies/${_cpDid}?mask.fieldPaths=fcmToken&mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${_cpTok}`}});
+            const _cpCf = _cpCo.ok ? ((await _cpCo.json()).fields||{}) : {};
+            const _cpFt = _cpCf.fcmToken?.stringValue || '';
+            if (_cpFt) {
+              const _cpNm = _cpCf.companyName?.stringValue || _cpCf.name?.stringValue || '';
+              const _cpOtp = _cpB.reason === 'otp';
+              await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_cpFt,
+                notification:{title:(_cpNm?'['+_cpNm+'] ':'')+'쿠팡이츠 로그인 필요',body:_cpOtp?'메일로 온 쿠팡 인증번호를 DONWAY 쿠팡이츠 실시간 현황 화면에 넣어 주세요. (5분 안에)':'수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.'},
+                data:{type:'cp_login'},android:{priority:'high',notification:{tag:'cp-login'}},
+                webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'cp-login',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+            }
+          } catch (e) {}
         } else {
           const V = _cpB.vals || {}, T = V.today || {}, W = V.week || {};
           const v = {range:t(V.range,40),
