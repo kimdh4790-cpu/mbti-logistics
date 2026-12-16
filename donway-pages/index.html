@@ -14683,7 +14683,9 @@ function _dwDeliveryLoad(did, ym){
   var res=document.getElementById('dw-settle-results');
   if(!res)return;
   window._dwCpeSent=null;window._dwCpeReads={};
-  _dpLoad(did).then(function(){return _dwCpGet(did,ym);}).then(function(snap){ // 일정산(달력) 먼저 불러옴 (2026-12-08)
+  // 대리점 로그인은 회사 설정(_COMPANY_CFG)이 화면을 열 때 안 채워져, 저장해 둔 마진·이벤트·친구 초대 등록 없이 기본값으로 계산되던 문제 (2026-12-17 '이미 등록된 초대예요'인데 정산서엔 '해당 없음')
+  //  → 정산 화면을 그릴 때마다 서버 설정을 먼저 읽음. 못 읽으면 기본값으로 계산하지 않고 멈춤
+  _dwEatsCfgSync(did).catch(function(){throw new Error('쿠팡이츠 설정을 불러오지 못했어요. 새로고침 후 다시 열어 주세요');}).then(function(){return _dpLoad(did);}).then(function(){return _dwCpGet(did,ym);}).then(function(snap){ // 일정산(달력) 먼저 불러옴 (2026-12-08)
     window._dwCpeSent=(snap.exists&&snap.data().cpeSent)||null;
     window._cpSentW=(snap.exists&&snap.data().cpeSentW)||{}; // 주 정산서 보낸 기록 {주시작일:{at,h}} (2026-12-16 주 단위로 고르기)
     window._cpDayNoti=(snap.exists&&snap.data().dayNoti)||{}; // 익일·주말 정산서 기사별 알림 보낸 시각 (2026-12-10)
@@ -14797,7 +14799,8 @@ function _cpRpAdj(cfg,d){
 //  예전: 화면에 들고 있던 설정(못 불러왔으면 기본값) 전체로 dwEatsCfg를 통째로 바꿔 이벤트·친구 초대 등록이 지워질 수 있었음
 function _dwEatsCfgSync(did){
   return _db.collection('companies').doc(did).get().then(function(d){
-    var x=(d&&d.exists&&d.data())||{};if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=x.dwEatsCfg||{};_COMPANY_CFG.dwRefPairs=Array.isArray(x.dwRefPairs)?x.dwRefPairs:[];}
+    var x=(d&&d.exists&&d.data())||{};if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=x.dwEatsCfg||{};_COMPANY_CFG.dwRefPairs=Array.isArray(x.dwRefPairs)?x.dwRefPairs:[];
+      ['companyName','name','createdAt'].forEach(function(k){if(x[k]!=null&&_COMPANY_CFG[k]==null)_COMPANY_CFG[k]=x[k];});} // 모이담 판별·가입일용 (메뉴 분기에 쓰는 services 등은 넣지 않음)
   },function(){throw new Error('쿠팡이츠 설정을 불러오지 못해 저장을 멈췄어요. 새로고침 후 다시 해 주세요');});
 }
 function _dwEatsCfg(){
@@ -15632,6 +15635,8 @@ function _dwRefCard(k,c,wl,list){
     +'<div class="bs-sub">초대한 기사 줄에 초대받은 기사 이름과 초대일을 넣고 \'초대 등록\'을 누르세요. '+_dwPeriodsOf(c).map(function(x){var pf=x.from?md(x.from)+' 주부터 초대: ':(_dwPeriodsOf(c).length>1?'그 전 초대: ':'');
       return pf+(x.e.sum?'초대일이 든 주(한 주 = '+esc(wl)+')부터 '+(x.e.weeks||4)+'주 합계로 <b>두 기사 각각</b> '+_bsW(x.e.min||0)+'건 이상이면 두 사람 각각 '+_bsW(x.e.amt)+'원이 '+(x.e.weeks||4)+'주째 정산(금요일 지급)에 확정돼요.'
         :'초대일이 든 주(한 주 = '+esc(wl)+')부터 '+(x.e.weeks||4)+'주 동안, 그 주에 <b>두 기사 모두</b> '+_bsW(x.e.min||0)+'건 이상이면 두 사람 각각 '+_bsW(x.e.amt)+'원이 그 주 정산(지급)분에 자동으로 확정돼요.');}).join('<br>')+' 한 명이라도 못 채우면 둘 다 미적용이에요. 주가 끝난 뒤(정산표 받기 전)에 등록해도 그 주로 들어가요.</div>'
+    // 저장된 초대 전체 (사용자 2026-12-17 '이미 등록된 초대'만 뜨고 안 보였음) — 어느 줄에도 안 붙는 등록도 여기서 보고 지움
+    +(k!=='bs'?'<div style="margin:8px 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px"><b style="font-size:13px">저장된 초대 '+P.length+'건</b>'+(P.length?P.map(function(p,i){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px"><span>'+esc(RK(p.by))+' → '+esc(RK(p.to))+' · 초대일 '+md(p.d)+'</span><button type="button" onclick="_dwRefDel(\''+k+'\',\''+esc(id)+'\','+i+')" aria-label="초대 삭제" style="min-height:40px;min-width:44px;border:none;background:#fee2e2;color:#dc2626;border-radius:8px;cursor:pointer">삭제</button></div>';}).join(''):'<div class="bs-sub">아직 없어요</div>')+'</div>':'')
     +'<datalist id="dw-ref-names-'+k+'">'+_dwRefNames(list,DV).map(function(n){return '<option value="'+esc(n)+'">';}).join('')+'</datalist>'+rows+'</div>';
 }
 // 기간별 친구 초대 규칙 [{from,e}] — 같은 규칙이 이어지면 하나로 (2026-12-16)
@@ -15673,21 +15678,29 @@ window._dwRefAdd=function(k,id,by,u){
 };
 // 이츠 친구 초대 등록·삭제: 회사 문서 dwRefPairs에 한 건씩 (arrayUnion/arrayRemove) — 다른 저장과 겹쳐도 안 지워짐 (2026-12-16)
 function _dwRefPut(id,p,add,msg){
+  // 2026-12-17 사용자 '이미 등록된 초대예요'만 뜨고 정산서엔 해당 없음 → 같은 두 사람이 다른 초대일로 남아 있으면 날짜를 바꾸고,
+  //  저장 뒤 서버에서 다시 읽어 실제로 들어갔는지 확인해서 알려 줌. 예전 방식(설정 안 pairs)에 남은 것도 원본 설정에서 지움
   var did=_CU.dealerId||_CU.uid||'',FV=firebase.firestore.FieldValue,ref=_db.collection('companies').doc(did);
+  var two=function(x){return x&&x.by===p.by&&x.to===p.to;};
+  var rmOld=function(match){ // match(x) 인 등록을 dwRefPairs와 원본 설정 pairs에서 지움
+    var cur=(_COMPANY_CFG&&_COMPANY_CFG.dwRefPairs)||[],rm=cur.filter(match);
+    var raw=(_COMPANY_CFG&&_COMPANY_CFG.dwEatsCfg)||{},hit=0,fx=function(evs){return (evs||[]).map(function(e){if(!e||e.type!=='ref'||!Array.isArray(e.pairs))return e;var q=e.pairs.filter(function(x){return !match(x);});if(q.length!==e.pairs.length){hit=1;return Object.assign({},e,{pairs:q});}return e;});};
+    var ev=fx(raw.events),es=(Array.isArray(raw.evSets)?raw.evSets:[]).map(function(x){return x&&Array.isArray(x.events)?Object.assign({},x,{events:fx(x.events)}):x;});
+    var up={};if(rm.length)up.dwRefPairs=FV.arrayRemove.apply(FV,rm);if(hit){up['dwEatsCfg.events']=ev;up['dwEatsCfg.evSets']=es;}
+    return Object.keys(up).length?ref.update(up):Promise.resolve();};
+  var has=function(){var U=_dwRefUnion(_dwEatsCfg()),o=null;Object.keys(U).forEach(function(k){(U[k].pairs||[]).forEach(function(x){if(two(x))o=x;});});return o;};
+  var note='';
   return _dwEatsCfgSync(did).then(function(){
-    var cur=(_COMPANY_CFG&&_COMPANY_CFG.dwRefPairs)||[],same=function(x){return x&&x.by===p.by&&x.to===p.to&&x.d===p.d;};
-    if(add){if(_dwRefUnion(_dwEatsCfg())[id]&&_dwRefUnion(_dwEatsCfg())[id].pairs.some(function(x){return x.by===p.by&&x.to===p.to;})){toast('이미 등록된 초대예요');return 'dup';}
-      return ref.update({dwRefPairs:FV.arrayUnion({id:id,by:p.by,to:p.to,d:p.d,at:new Date().toISOString()})});}
-    var rm=cur.filter(same);return rm.length?ref.update({dwRefPairs:FV.arrayRemove.apply(FV,rm)}):null;
-  }).then(function(r){
-    if(r==='dup')return 'dup';
-    if(add)return _dwEatsCfgSync(did);
-    // 예전 방식(설정 안 pairs)에 남은 같은 초대도 지움
-    return _dwEatsCfgSync(did).then(function(){var has=[].concat.apply(_dwEatsCfg().events||[],(_dwEatsCfg().evSets||[]).map(function(x){return x.events||[];})).some(function(e){return e&&e.type==='ref'&&(e.pairs||[]).some(function(x){return x.by===p.by&&x.to===p.to&&x.d===p.d;});});
-      if(!has)return;var nc=Object.assign({},_dwEatsCfg(),{dedV:2}),U=_dwRefUnion(nc),fx=function(evs){return (evs||[]).map(function(e){if(!e||e.type!=='ref')return e;var b=U[e.id]||{pairs:[],refs:{}};return Object.assign({},e,{refs:b.refs,pairs:b.pairs.filter(function(x){return !(x.by===p.by&&x.to===p.to&&x.d===p.d);})});});};
-      nc.events=fx(nc.events);nc.evSets=(nc.evSets||[]).map(function(x){return Object.assign({},x,{events:fx(x.events)});});delete nc.refPairs;
-      return ref.update({dwEatsCfg:nc}).then(function(){_COMPANY_CFG.dwEatsCfg=nc;});});
-  }).then(function(r){if(r==='dup')return;toast(msg);_dwDeliveryLoad(did,window._dwSettleYm);}).catch(function(e){toast('저장 실패: '+e.message);});
+    var ex=has();
+    if(!add)return rmOld(function(x){return two(x)&&x.d===p.d;});
+    if(ex&&ex.d===p.d){note='이미 같은 초대일로 등록돼 있어요 ('+p.by+' → '+p.to+' · '+String(p.d).slice(5).replace('-','.')+')';return;}
+    if(ex)note='초대일을 '+String(ex.d||'').slice(5).replace('-','.')+' → '+String(p.d).slice(5).replace('-','.')+'로 바꿨어요';
+    return (ex?rmOld(two):Promise.resolve()).then(function(){return ref.update({dwRefPairs:FV.arrayUnion({id:id,by:p.by,to:p.to,d:p.d,at:new Date().toISOString()})});});
+  }).then(function(){return _dwEatsCfgSync(did);}).then(function(){
+    var x=has(),ok=add?!!(x&&x.d===p.d):!(x&&x.d===p.d);
+    toast(ok?(note||msg):'저장이 확인되지 않았어요. 새로고침 후 다시 해 주세요');
+    _dwDeliveryLoad(did,window._dwSettleYm);
+  }).catch(function(e){toast('저장 실패: '+e.message);});
 }
 // 예전 방식(이벤트 설정 안 pairs)에 남아 있는 초대는 회사 문서 dwRefPairs로 옮겨 둠 — 예전 화면·설정 저장이 설정을 덮어써도 남게 (사용자 2026-12-17 '배포하니 초대 다 사라졌잖아')
 function _dwRefMigrate(did){
@@ -15755,13 +15768,13 @@ window._dwEvRefSave=function(k){
 // 대리점 보기 정산서: 주별 단가 · 이벤트 · 세전 · 공제 · 실지급 · 쿠팡 지급과 회사마진 · 일자별(거절·취소 입력)
 function _cpStmtAdmin(r,c){
   var W=_bsW,DC=window._dwDeliveryCfg||{},R=function(a,b,cls){return '<div class="bs-row'+(cls?' '+cls:'')+'"><span>'+a+'</span><span>'+b+'</span></div>';};
-  var h='<div><h4>정산서 · '+esc(window._dwSettleYm||'')+' ('+(r.mOff?'':'마진 '+esc(_dwMarginLabel(c))+' · ')+esc(_dwOverLabel(c))+')</h4>'
+  var h='<div><h4>정산서 · '+esc(window._dwSettleYm||'')+' ('+(r.mOff||_cpMarginOff(c)?'':'마진 '+esc(_dwMarginLabel(c))+' · ')+esc(_dwOverLabel(c))+')</h4>'
     +(r.hubs&&r.hubs.length?R('거점'+(r.hubs.length>1?' (합산)':''),_hubTxt(r.hubs)):'')
     +(r.weeks||[]).map(function(w){
       return R('<b>'+(w.week?esc(w.week.slice(5).replace('-','.'))+' ~ '+esc(w.weekEnd.slice(5).replace('-','.')):'날짜 미상')+'</b> · '+W(w.count)+'건'+_cpPcTxt(w)+(w.workDays?' · '+w.workDays+'일 출근':''),W(w.gross)+'원')
         +w.breakdown.map(function(b){return R('<span class="bs-sub">'+esc(b.label||'')+'</span>','<span class="bs-sub">'+W(b.pay)+'원</span>','s');}).join('');
     }).join('')
-    +(!r.ds&&(r.ev||r.over)?R('기본 지급 (쿠팡 지급 − 마진)',W(r.base)+'원')+(r.over?R(esc(_dwOverLabel(c))+' 추가지급','<span class="pos">+'+W(r.over)+'원</span>'):''):'')
+    +(!r.ds&&(r.ev||r.over)?R(_cpMarginOff(c)?'기본 지급 (쿠팡 정산 예정금액)':'기본 지급 (쿠팡 지급 − 마진)',W(r.base)+'원')+(r.over?R(esc(_dwOverLabel(c))+' 추가지급','<span class="pos">+'+W(r.over)+'원</span>'):''):'')
     +_bsEvRows({ev:r.ev,evItems:_cpEvItemsLbl(r)},R,false,'적용 ')
     +(r.ds?_dsRowsCore(r.ds,function(a,b,k){return R(k==='g'?'<span class="pos">'+a+'</span>':a,k==='g'?'<span class="pos">'+b+'</span>':b,k==='g'?'':k);},{wh:_dwPct(DC.taxRate).replace('%',''),emp:_dwPct(DC.empRate).replace('%',''),ind:_dwPct(DC.indRate).replace('%','')},DC.all,_dwBkLabel(DC),_dwDfTxt(DC,r.ds.n))+_dpSkipRows(r,R)+'</div>':'')
     +(r.ds?'':R('<b>세전 합계'+(r.ev?' (이벤트 포함)':'')+'</b>','<b>'+W(r.preTax)+'원</b>')
@@ -15775,7 +15788,7 @@ function _cpStmtAdmin(r,c){
   h+='<div><h4>회사 수입 <span class="bs-badge na">대리점만</span></h4>'
     +R('쿠팡 지급 (라이더별 실지급액, 부가세 제외)',W(r.coupang)+'원')
     +R('부가세 수입 (쿠팡 지급 × 10%)','+'+W(r.vat||0)+'원')
-    +(r.mOff?'':R('회사 마진 ('+esc(_dwMarginLabel(c))+')','+'+W(r.margin||0)+'원'))
+    +(r.mOff||_cpMarginOff(c)?'':R('회사 마진 ('+esc(_dwMarginLabel(c))+')','+'+W(r.margin||0)+'원'))
     +(r.over?R(esc(_dwOverLabel(c))+' 추가지급','−'+W(r.over)+'원','m'):'')
     +(r.ev?R('이벤트 지급','−'+W(r.ev)+'원','m'):'')
     +'<div class="bs-extra"><span>회사 수입 ('+_cpCoTxt(c,1,r.ev)+')</span><b class="'+((r.company||0)>=0?'pos':'neg')+'">'+((r.company||0)>=0?'+':'−')+W(Math.abs(r.company||0))+'원</b></div>'
@@ -16103,7 +16116,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
       var ec=_dwEatsCalcDriver(mdays,mAmt,mOrders,ECFG,cpEx,{manual:(window._dwEvManual||{})[d.name]||{},rider:d.name,wkCnt:WKCNT,weekCp:wkCp,weekRp:wkRp,acc:accM,nOv:nM});
       var hubBy={};mdays.forEach(function(x){var rec=(d.dailyRecords||{})[x.date];if(rec&&rec.hubs&&Object.keys(rec.hubs).length){Object.keys(rec.hubs).forEach(function(hk){var nm=_cpHubName(hk)||hk;hubBy[nm]=(hubBy[nm]||0)+(+rec.hubs[hk].orders||0);});}else hubBy['']=(hubBy['']||0)+(+x.orders||0);});
       var hubsL=_hubList(hubBy,(_cpCampMap([{name:d.name}])[d.name])||_cpHubName(d.hub)||'');
-      return{name:d.name,hubs:hubsL,accM:accM,nM:nM,orders0:sel?null:mOrders,orders:nM!=null?nM:mOrders,preTax:ec.gross,base:ec.base,over:ec.over,margin:ec.margin,ev:ec.ev,evItems:ec.evItems,tax33:ec.tax,taxWork:ec.ind,taxEmp:ec.emp,deduct:ec.deduct,bk:ec.bk,df:ec.df,net:ec.net,
+      return{mOff:_cpMarginOff(ECFG),name:d.name,hubs:hubsL,accM:accM,nM:nM,orders0:sel?null:mOrders,orders:nM!=null?nM:mOrders,preTax:ec.gross,base:ec.base,over:ec.over,margin:ec.margin,ev:ec.ev,evItems:ec.evItems,tax33:ec.tax,taxWork:ec.ind,taxEmp:ec.emp,deduct:ec.deduct,bk:ec.bk,df:ec.df,net:ec.net,
         coupang:ec.coupang,vat:ec.vat,company:ec.company,weeks:ec.weeks,topRate:ec.topRate,days:dailyList,totalRej:totalRej,totalCan:totalCan,
         accN:Math.round(dailyList.reduce(function(s2,x){return s2+_cpAccDone(x.date,d.name,x.orders).v;},0)*10)/10,accMiss:dailyList.reduce(function(s2,x){return s2+_cpAccDone(x.date,d.name,x.orders).miss;},0),
         incomeTax:ec.incomeTax,localTax:ec.localTax,weekPay:wp,weekDetail:Object.assign({},((window._dwAdjDet||{})[d.name])||{},d.weekDetail||{})};
@@ -21601,7 +21614,7 @@ function _daCpePage(){
 }
 // 저장된 쿠팡이츠 월 문서를 모두 읽어 기사 × 날짜 표로 정리 → window._cpaData={byName:{이름:{name,days:{날짜:{done,rej}}}}, weeks:[주 시작일...]}
 function _daCpLoad(did){
-  return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','coupang_settle').get().then(function(qs){
+  return _dwEatsCfgSync(did).catch(function(){}).then(function(){return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','coupang_settle').get();}).then(function(qs){
     var C0=_dwEatsCfg(),ws=C0.weekStart,by={},wk={};
     qs.forEach(function(x){var cr=x.data().cpRej||{};(x.data().drivers||[]).forEach(function(d){
       var nm=String(d.name||'').trim();if(!nm)return;
