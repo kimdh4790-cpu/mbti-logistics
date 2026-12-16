@@ -27489,7 +27489,10 @@ function _bkTaxParse(u8){
     var w=t.match(/(\d{4})년\s*(\d{1,2})월\s*(\d)\s*주차/);if(w&&!lbl)lbl=w[1]+'년 '+(+w[2])+'월 '+w[3]+'주차';});});
   if(amt==null||!wt)return null;
   var f=new Date(wt+'T00:00:00Z');f.setUTCDate(f.getUTCDate()+3);
-  return {amt:amt,wf:wf,wt:wt,lbl:lbl,pay:f.toISOString().slice(0,10)};
+  var pay=f.toISOString().slice(0,10);
+  // 이번만: 12월 2주차(12.02~12.08)는 이월돼 12.18(금)에 3주차와 같이 들어옴. 다음 주부터는 그 주 금요일 (사용자 2026-12-16 "이번만 저번주 이월이고 담주부터는 그주만")
+  if(wf==='2026-12-02')pay='2026-12-18';
+  return {amt:amt,wf:wf,wt:wt,lbl:lbl,pay:pay};
 }
 function _bkTaxImport(did,P,src){
   if(!P||!(P.amt>0))return Promise.resolve(0);
