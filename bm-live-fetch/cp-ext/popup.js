@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'ck', 'touchAt', 'touchN']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -25,6 +25,8 @@ async function show() {
   if (!s.settleRes && s.settleSeen) L.push(['정산서 화면 봤지만 안 읽음 (' + t(s.settleSeen.at) + ' · ' + s.settleSeen.why + ')', '']);
   if (!s.settleRes && !s.settleSeen) L.push(['정산서: 아직 안 들름 → [정산서 지금 받기]로 시험할 수 있어요', '']);
   L.push([s.keepAt ? '화면 꺼짐 대비: 켜 둠 (' + t(s.keepAt) + ')' : '화면 꺼짐 대비: 안 켬 → [화면 꺼도 계속 돌게 하기]', '']);
+  if (s.touchAt) L.push(['로그인 유지 새로고침: ' + t(s.touchAt) + ' (' + (s.touchN || 0) + '번째, 20분마다)', '']);
+  if (s.ck && s.ck.at) L.push(['로그인 쿠키 (' + t(s.ck.at) + '): 브라우저 닫으면 끝 ' + s.ck.sess + '개' + (s.ck.soon && s.ck.soon.length ? ' · 곧 끝남 ' + s.ck.soon.map(c => c.n + ' ' + t(c.e)).join(', ') : ' · 하루 안에 끝나는 것 없음'), '']);
   // 최근 기록 (밤새 끊겼을 때 언제·왜인지 보려고)
   if (s.hist && s.hist.length) L.push(['최근 기록: ' + s.hist.slice(-8).reverse().map(h => t(h[0]) + ' ' + h[1]).join(' / '), '']);
   const sc = s.scout;
@@ -81,7 +83,7 @@ $('scout').onclick = async () => {
   await chrome.runtime.sendMessage({ cmd: 'scout' });
 };
 // 파이어폭스(폰)는 사이트 접근을 따로 허용해야 함
-const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*', 'https://3pl-settlement.coupangeats.com/*'];
+const ORIGINS = ['https://partner.coupangeats.com/*', 'https://donway.ai.kr/*', 'https://3pl-settlement.coupangeats.com/*', 'https://*.coupangeats.com/*', 'https://*.coupang.com/*'];
 async function permCheck() {
   try { const ok = await chrome.permissions.contains({ origins: ORIGINS }); $('perm').style.display = ok ? 'none' : 'block'; } catch (e) {}
 }

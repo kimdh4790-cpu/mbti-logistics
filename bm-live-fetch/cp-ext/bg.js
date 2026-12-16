@@ -16,7 +16,39 @@ function inWindow() { // 지금은 안 씀(24시간)
 const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
-function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); }
+function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); chrome.alarms.create('touch', { periodInMinutes: 20, delayInMinutes: 20 }); }
+
+// ── 로그인 오래 유지 (사용자 2026-12-16 "최대한 사람 손 없이"): 2단계 인증을 대신 넘기지는 않고, 정상 사용처럼 자주 들르기만 함
+// 1) 20분마다 열려 있는 실시간 현황 탭을 새로고침만 함 (읽기·누르기 없음). 쿠팡 로그인이 '안 쓰면 풀리는' 방식이면 이걸로 유지됨
+async function touch() {
+  try {
+    const { want, settleWant, scout } = await st.get(['want', 'settleWant', 'scout']);
+    if (want && Date.now() - want < 10 * 60e3) return; // 1시간 차례 진행 중
+    if (settleWant && Date.now() - (settleWant.busy || settleWant.at || 0) < 5 * 60e3) return;
+    if (scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
+    const tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' });
+    const t = tabs.find(x => /peak-dashboard/.test(x.url || ''));
+    if (!t) return;
+    await chrome.tabs.reload(t.id);
+    const { touchN } = await st.get('touchN');
+    await st.set({ touchAt: Date.now(), touchN: (touchN || 0) + 1 });
+    setTimeout(cookieInfo, 15000);
+  } catch (e) {}
+}
+// 2) 로그인 쿠키가 언제 끝나는지(이름·만료 시각만, 값은 읽지도 저장하지도 않음) → 팝업에 표시. 정해진 시간으로 끝나는지 알려고
+async function cookieInfo() {
+  try {
+    if (!chrome.cookies) return;
+    const L = [];
+    for (const d of ['coupangeats.com', 'coupang.com']) {
+      const cs = await chrome.cookies.getAll({ domain: d });
+      for (const c of cs) L.push({ d: c.domain, n: String(c.name).slice(0, 40), e: c.session ? 0 : Math.round((c.expirationDate || 0) * 1000) });
+    }
+    // 하루 안에 끝나는 것만 (보통 로그인 관련), 빨리 끝나는 순
+    const soon = L.filter(x => x.e && x.e - Date.now() < 36 * 3600e3).sort((a, b) => a.e - b.e).slice(0, 8);
+    await st.set({ ck: { at: Date.now(), n: L.length, sess: L.filter(x => !x.e).length, soon } });
+  } catch (e) {}
+}
 chrome.runtime.onInstalled.addListener(setup);
 chrome.runtime.onStartup.addListener(setup);
 
@@ -59,7 +91,7 @@ async function hist(x) { try { const { hist: H } = await st.get('hist'); const L
 async function loginLost() {
   const { loginSentAt, needLogin: was } = await st.get(['loginSentAt', 'needLogin']);
   badge('!', '#d64545');
-  if (!was) await hist('로그인 풀림');
+  if (!was) { const { touchAt } = await st.get('touchAt'); await hist('로그인 풀림' + (touchAt ? ' (마지막 새로고침 ' + Math.round((Date.now() - touchAt) / 60e3) + '분 전)' : '')); }
   await st.set({ needLogin: true });
   if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
 }
@@ -140,6 +172,7 @@ async function sendBody(body, tries) {
   await hist(ok ? '보냄' + (body.riders ? ' · 기사 ' + body.riders.length + '명' : '') : '보내기 실패');
   await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
+  cookieInfo();
   badge(ok ? '' : '오류', '#d64545');
 }
 // ── 정산서 파일 (사용자 2026-12-15 "정산서 하루치·일주일치 자동 등록, 하루치는 전날 것")
@@ -182,6 +215,7 @@ chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'retry') retrySend();
   if (a.name === 'check') check(false);
   if (a.name === 'check2') check(true);
+  if (a.name === 'touch') touch();
 });
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
