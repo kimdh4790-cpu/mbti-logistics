@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -24,6 +24,7 @@ async function show() {
   if (s.settleRes && s.settleRes.at) L.push(['정산서 (' + t(s.settleRes.at) + '): ' + (s.settleRes.lines && s.settleRes.lines.length ? s.settleRes.lines.join(' / ') : '새 파일 없음 (' + (s.settleRes.n || 0) + '개 확인)'), (s.settleRes.lines || []).some(x => /실패|오류|큼|빈/.test(x)) ? 'bad' : '']);
   if (!s.settleRes && s.settleSeen) L.push(['정산서 화면 봤지만 안 읽음 (' + t(s.settleSeen.at) + ' · ' + s.settleSeen.why + ')', '']);
   if (!s.settleRes && !s.settleSeen) L.push(['정산서: 아직 안 들름 → [정산서 지금 받기]로 시험할 수 있어요', '']);
+  L.push([s.keepAt ? '화면 꺼짐 대비: 켜 둠 (' + t(s.keepAt) + ')' : '화면 꺼짐 대비: 안 켬 → [화면 꺼도 계속 돌게 하기]', '']);
   // 최근 기록 (밤새 끊겼을 때 언제·왜인지 보려고)
   if (s.hist && s.hist.length) L.push(['최근 기록: ' + s.hist.slice(-8).reverse().map(h => t(h[0]) + ' ' + h[1]).join(' / '), '']);
   const sc = s.scout;
@@ -61,6 +62,13 @@ $('now').onclick = async () => {
   lines($('st'), [['쿠팡이츠 화면으로 넘어가요. 2분 동안 그 화면을 그대로 두세요(탭·버튼이 저절로 눌려요). 그다음 이 창을 열어 확인하세요.', '']]);
   await chrome.runtime.sendMessage({ cmd: 'now' });
   setTimeout(show, 60000);
+};
+// 화면 꺼짐 대비 탭 (소리 없는 오디오). 이미 열려 있으면 그 탭으로
+$('keep').onclick = async () => {
+  const u = chrome.runtime.getURL('keepalive.html');
+  let t = []; try { t = await chrome.tabs.query({ url: u }); } catch (e) {}
+  if (t[0]) await chrome.tabs.update(t[0].id, { active: true }); else await chrome.tabs.create({ url: u, active: true });
+  setTimeout(() => { try { window.close(); } catch (e) {} }, 500);
 };
 $('settle').onclick = async () => {
   lines($('st'), [['쿠팡이츠 정산서 화면으로 넘어가요. 이 창은 닫히니 쿠팡 화면을 2분 그대로 두었다가 다시 열어 \'정산서\' 줄을 확인하세요.', '']]);
