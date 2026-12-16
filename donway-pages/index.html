@@ -20299,8 +20299,12 @@ function _clDrvFetch(did){
 window._clDrvTab=function(t){window._clDrvT=t;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 function _clDrvInner(){
   var D=window._clD||{},v=D.v,mine=D.mine||[];
-  // 실시간 탭은 전체 현황이든 내 현황이든 전날 하루치 (사용자 2026-12-10 "전체현황이든 내현황이든 실시간은 전날")
-  if(D.pd&&D.pd.date)return _clCss()+_clPvDrvHtml(D.pd,window._CU&&_CU.uid);
+  // 실시간 탭: 폰 수집이 살아 있으면(마지막 수집 90분 안) 오늘 실시간을 먼저, 전날 하루치는 그 아래 (2026-12-16 폰 수집 성공 뒤)
+  // 수집이 멈췄거나 없으면 예전처럼 전날 하루치만 (사용자 2026-12-10 "실시간은 전날" — 그땐 실시간 수집이 안 됐음)
+  var _lt=D.at?new Date(D.at).getTime():0,_live=!!(v&&_lt&&Date.now()-_lt<=90*60000);
+  var _pdH=D.pd&&D.pd.date?_clCss()+_clPvDrvHtml(D.pd,window._CU&&_CU.uid):'';
+  if(!_live&&_pdH)return _pdH;
+  var _tail=_pdH?'<div style="height:14px"></div><div style="font-size:13px;font-weight:800;margin-bottom:8px">전날 하루 현황</div>'+_pdH:'';
   if(!v&&!mine.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
   var my=[];mine.forEach(function(m){(m.hs||[m.h]).forEach(function(h){if(h&&my.indexOf(h)<0)my.push(h);});});
   // 본인 거점 값이 있으면 그 거점 기준 (서버가 기사에게는 본인 거점만 보냄)
@@ -20308,7 +20312,7 @@ function _clDrvInner(){
   var all=v?'<div style="display:grid;gap:12px">'+(sk.length?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(sk[0])+' 거점</div>':'')+_clTodayHtml(sv,D.at)+_clPeaksHtml(sv)+_clHubsHtml(v,my)+_clWeekHtml(sv)+'</div>':'';
   var T=window._clDrvT==='me'&&mine.length?'me':(window._clDrvT==='all'||!mine.length?'all':'me');
   var tb=function(k,l){var on=T===k;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_clDrvTab(\''+k+'\')" class="cl-pill'+(on?' on':'')+'" style="flex:1">'+l+'</button>';};
-  return _clCss()+(mine.length&&all?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('me','내 현황')+tb('all','전체 현황')+'</div>':'')+(T==='me'?_clMineHtml(mine,D.at):all);
+  return _clCss()+(mine.length&&all?'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+tb('me','내 현황')+tb('all','전체 현황')+'</div>':'')+(T==='me'?_clMineHtml(mine,D.at):all)+_tail;
 }
 
 // ── 쿠팡이츠 '전날 현황' (사용자 2026-12-09 "파일로 기사 전날 실시간현황 만들어봐")
