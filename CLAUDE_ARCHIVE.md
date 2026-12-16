@@ -640,9 +640,10 @@
 | `POPBILL_SECRET_KEY` | (Cloudflare Secret에만 보관) | 팝빌 비밀키 — 박주선 팀장 발급 |
 | `POPBILL_TEST_MODE` | `true` | `'false'` = 실환경 / 다른 값 = 테스트환경 |
 
-### API 엔드포인트
-- **테스트**: `https://testserviceapi.popbill.com`
-- **실환경**: `https://serviceapi.popbill.com`
+### API 엔드포인트 (2026-12-17 정정 — 예전 주소는 공식이 아니라 연결이 안 됐음)
+- **인증(토큰)**: `https://auth.linkhub.co.kr/POPBILL_TEST/Token` (테스트) / `.../POPBILL/Token` (실서버), `LINKHUB` 서명 x-lh-version 2.0
+- **API**: `https://popbill-test.linkhub.co.kr` (테스트) / `https://popbill.linkhub.co.kr` (실서버), 기능은 `X-HTTP-Method-Override`
+- 기준: 공식 SDK npm `popbill` 1.64.2 · `linkhub` 1.8.2 와 서명 결과 대조 일치
 
 ### 역발행 프로세스 (기사 → 대리점)
 ```
@@ -674,7 +675,14 @@
 - **Cloudflare Secret 3개 등록 완료** (mbti-logistics Worker)
 - **POPBILL_TEST_MODE=false 실환경 전환 완료** (2026-09-28)
 - 실환경 API: serviceapi.popbill.com 연결 중
-- 테스트 계정: mbtico2026 / Mbtico2026! → test.popbill.com (테스트 시 참고용)
+- (2026-12-17) 테스트 계정 비밀번호는 공개 저장소라 문서에서 지움 → 팝빌에서 비밀번호 변경 필요
+
+### 2026-12-17 재작성 (DONWAY AI정산 역발행)
+- `_worker.js` 끝부분: `popbillGetToken`(공식 서명)·`_pbCall`·`popbillJoinIfNeeded`·`popbillDonwayRequest`·`popbillDonwaySync`·`popbillGetUrl`
+- **DONWAY는 `POPBILL_DONWAY_LIVE=true` 시크릿을 넣기 전까지 항상 팝빌 테스트 서버** (실제 계산서 안 나감). `POPBILL_TEST_MODE`는 용차 쪽 예전 호출만 사용
+- 흐름: 대리점 역발행 요청(REQUEST, 역과금) → 기사가 명세서의 '팝빌에서 발행하기'(매출 문서함)에서 인증서로 발행 → 웹훅/상태조회로 반영
+- 문서번호: `DW` + sha256(정산 문서 id) 22자. `popbill_keys/{문서번호}` 에 정산 id·명세서 토큰 저장
+- 엔드포인트: `/api/popbill-issue`(대리점 본인), `/api/popbill-status`(슈퍼어드민, 토큰만 확인), `/api/stmt-tax-issue`·`/api/stmt-tax-state`·`/api/stmt-tax-link`(명세서 링크), `/api/popbill-webhook`(`POPBILL_WEBHOOK_SECRET` = X-Api-Key 또는 Basic 비밀번호). `/api/popbill-init` 삭제
 
 ---
 

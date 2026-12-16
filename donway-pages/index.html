@@ -32317,6 +32317,11 @@ async function _sendAlimtalkWithStmt(x,r,name,month,net,phone,coName){
       bizItem:(_cachedCompanyDoc&&_cachedCompanyDoc.bizItem)||'',
       ceoName:(_cachedCompanyDoc&&(_cachedCompanyDoc.ceoName||_cachedCompanyDoc.repName))||''
     };
+    // ★ 팝빌 역발행용: 정산 문서 번호 + 기사 사업자 정보 (빈 칸은 기사가 명세서에서 채움)
+    try{var _pbD=_pbDrvInfo(x);stmtData.settleDocId=x.id||x.fbId||'';
+      stmtData.driverBizNum=_pbD.corpNum;stmtData.driverCeo=_pbD.ceoName;stmtData.driverBizName=_pbD.corpName;
+      stmtData.driverBizAddr=_pbD.addr;stmtData.driverBizType=_pbD.bizType;stmtData.driverBizItem=_pbD.bizClass;
+      stmtData.driverEmail=_pbD.email;stmtData.driverPhone=_pbD.tel;}catch(_pbE){}
     if(_db)_db.collection('statement_share').doc(token).set(stmtData).catch(function(){});
     var variables={'#{고객회사명}':coName||'','#{이름}':name||'','#{월}':month||'',
       '#{명세서링크}':stmtUrl,
@@ -33468,7 +33473,7 @@ function openTaxInvoice(id){
     +'</div>'
     +'<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:4px">'
     +'<button onclick="window.print()" style="padding:8px 18px;background:#1e40af;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">🖨️ 인쇄</button>'
-    +'<button id="pbIssueBtn" onclick="_dwPopbillIssue(\''+id+'\',\''+esc(bizNum)+'\',\''+esc(bizName)+'\',\''+esc(agencyBizNum)+'\',\''+esc(agencyName)+'\','+supply+','+vat+','+total+',\''+yr+mo2+issDay+'\',\''+esc(driverFcmTok)+'\')" style="padding:8px 18px;background:#15803d;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">🧾 팝빌 발행</button>'
+    +'<button id="pbIssueBtn" onclick="_dwPopbillIssue(\''+id+'\')" style="padding:8px 18px;background:#15803d;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">🧾 팝빌 발행 요청</button>'
     +'<button onclick="var m=document.getElementById(\'tax-mo-s\');if(m)m.remove();" style="padding:8px 18px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;font-size:13px;cursor:pointer">닫기</button>'
     +'</div>'
     +'</div>';
@@ -33480,9 +33485,33 @@ function openTaxInvoice(id){
   document.body.appendChild(mo2El);
 }
 
-async function _dwPopbillIssue(settleId,senderBiz,senderName,receiverBiz,receiverName,supply,vat,total,writeDate,driverFcmToken){
-  if(!senderBiz){toast('❌ 기사 사업자번호 미입력 — 정산서 수정에서 입력하세요');return;}
-  if(!receiverBiz){toast('❌ 대리점 사업자번호 미입력 — 계약 > 위탁자 정보에서 입력하세요');return;}
+// ★ 팝빌 역발행용 기사 사업자 정보 (정산서 저장값 > 기사 관리 순)
+function _pbDrvInfo(x){
+  x=x||{};
+  var _uid=x.userId||x.driver||'';
+  var d=(window._drvCache||[]).find(function(r){return r.userId===_uid||r.driverId===_uid||r.id===_uid||r.name===_uid;})||{};
+  var nm=x.driverName||d.name||x.driver||'';
+  return {
+    corpNum:String(x.bizNum||d.bizNum||'').replace(/[^0-9]/g,''),
+    corpName:x.bizName||d.bizName||nm,
+    ceoName:x.bizRep||x.bizOwner||d.bizRep||d.bizOwner||nm,
+    addr:x.bizAddr||d.bizAddr||'',
+    bizType:x.bizType||d.bizType||'',
+    bizClass:x.bizItem||d.bizItem||'',
+    email:x.bizEmail||x.email||d.bizEmail||d.email||'',
+    tel:String(x.phone||d.phone||'').replace(/[^0-9]/g,''),
+    fcm:x.driverFcmToken||d.fcmToken||''
+  };
+}
+// 관리자 🧾 창 '팝빌 발행 요청' — 대리점이 기사에게 역발행 요청 (기사가 팝빌에서 발행하면 끝)
+async function _dwPopbillIssue(settleId){
+  var x=(_settleCache||[]).find(function(s){return s.id===settleId||s.fbId===settleId;});
+  if(!x){toast('❌ 정산서를 찾을 수 없습니다');return;}
+  var dv=_pbDrvInfo(x);
+  if(dv.corpNum.length!==10){toast('❌ 기사 사업자번호 미입력 — 정산 수정에서 입력하세요');return;}
+  var r=calcNet(x);var total=Math.round(r.income||0);var supply=Math.round(total/1.1);
+  var ym=x.month||'';var wd='';
+  if(ym){var ld=new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate();wd=ym.replace('-','')+String(ld).padStart(2,'0');}
   var btn=document.getElementById('pbIssueBtn');
   if(btn){btn.disabled=true;btn.textContent='처리중...';}
   try{
@@ -33491,28 +33520,26 @@ async function _dwPopbillIssue(settleId,senderBiz,senderName,receiverBiz,receive
       method:'POST',
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
       body:JSON.stringify({
-        settleId:settleId,
-        senderCorpNum:senderBiz,senderName:senderName,
-        receiverCorpNum:receiverBiz,receiverName:receiverName,
-        supplyAmt:supply,taxAmt:vat,totalAmt:total,
-        writeDate:writeDate,
-        driverFcmToken:driverFcmToken||''
+        settleId:x.id||x.fbId,
+        driver:{corpNum:dv.corpNum,corpName:dv.corpName,ceoName:dv.ceoName,addr:dv.addr,bizType:dv.bizType,bizClass:dv.bizClass,email:dv.email,tel:dv.tel},
+        supplyAmt:supply,taxAmt:total-supply,totalAmt:total,writeDate:wd,
+        itemName:(ym?(+ym.slice(5,7))+'월 ':'')+'배송 위탁 수수료',
+        driverFcmToken:dv.fcm
       })
     });
     var d=await res.json();
     if(d.ok){
-      toast('✅ 팝빌 역발행 요청 완료 (MgtKey: '+d.mgtKey+')');
-      if(btn){btn.textContent='✅ 발행완료';btn.style.background='#64748b';}
+      toast('✅ 기사에게 발행 요청을 보냈어요'+(d.isTest?' (시험 모드)':''));
+      if(btn){btn.textContent='✅ 요청 완료';btn.style.background='#64748b';}
     } else {
-      toast('❌ 팝빌 오류: '+(d.error||JSON.stringify(d.result||{})));
-      if(btn){btn.disabled=false;btn.textContent='🧾 팝빌 발행';}
+      toast('❌ '+(d.error||'팝빌 오류'));
+      if(btn){btn.disabled=false;btn.textContent='🧾 팝빌 발행 요청';}
     }
   }catch(e){
     toast('❌ '+e.message);
-    if(btn){btn.disabled=false;btn.textContent='🧾 팝빌 발행';}
+    if(btn){btn.disabled=false;btn.textContent='🧾 팝빌 발행 요청';}
   }
 }
-
 function openSE(id){
   if(!id||id==='undefined'){_showSEModal(null);return;}
   if(!_db||!_CU){toast('❌ 로그인 필요');return;}
