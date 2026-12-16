@@ -190,11 +190,11 @@ test('쿠팡이츠 응원: 151건째부터 추가·주 6일+200건 (2026-12-07)'
 test('쿠팡이츠 월 누적: 1일~말일 완료·거절·취소 (2026-12-07)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
   const i = src.indexOf('function _daCpMonSum('), j = src.indexOf('window._daCpMonGo', i);
-  const sum = new Function(src.slice(i, j) + '\nreturn _daCpMonSum;')();
+  const k = src.indexOf('function _cpAccT('), sum = new Function(src.slice(k, src.indexOf('\n', k)) + '\n' + src.slice(i, j) + '\nreturn _daCpMonSum;')(); // 수락률 = 실적(pd) 기준 (2026-12-17)
   const by = { 김: { days: { '2026-11-30': { done: 9, rej: 9, can: 9 }, '2026-12-01': { done: 30, rej: 2, can: 1 }, '2026-12-02': { done: 20, rej: 0, can: 0 } } },
     이: { days: { '2026-12-01': { done: 10, rej: 0, can: 0 } } }, 박: { days: { '2026-11-29': { done: 5, rej: 0, can: 0 } } } };
   const S = sum(by, '2026-12');
-  assert.deepStrictEqual(S.tot, { done: 60, rej: 2, can: 1, acc: 96.8 });
+  assert.deepStrictEqual(S.tot, { done: 60, rej: 2, can: 1, pd: 60, acc: 96.8 }); // 실적(pd) 없으면 완료로 대신
   assert.deepStrictEqual(S.list.map(o => [o.n, o.done, o.rej, o.can, o.days]), [['김', 50, 2, 1, 2], ['이', 10, 0, 0, 1]]);
   assert.strictEqual(S.nd, 2);
 });
