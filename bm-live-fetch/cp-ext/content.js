@@ -273,7 +273,21 @@
     if (list.length) {
       const info = { at: Date.now(), found: false, cols: [], n: 0 };
       try {
-        const tb = btn('피크별 상세 완료 건수') || [...document.querySelectorAll('button,a,li,div,span,[role=tab]')].find(e => vis(e) && /^피크별\s*상세/.test(tx(e)) && ![...e.children].some(k => /^피크별\s*상세/.test(tx(k))));
+        // 1.1.12 폰(23:46): 못 찾음 → 모든 요소에서 '피크 별 상세'(띄어쓰기 달라도) 글자 칸을 찾고, 누를 수 있는 위 요소를 누름
+        const pkRe = /^피크\s*별?\s*상세/;
+        let tb = btn('피크별 상세 완료 건수');
+        if (!tb) {
+          const leaf = [...document.querySelectorAll('body *')].find(e => vis(e) && tx(e).length < 30 && pkRe.test(tx(e)) && ![...e.children].some(k => pkRe.test(tx(k))));
+          if (leaf) tb = leaf.closest('button,a,[role=tab],li,label') || leaf;
+        }
+        // 못 찾으면 '라이더 정보' 탭 옆 글자를 단서로 남김
+        if (!tb) {
+          const ri = [...document.querySelectorAll('body *')].find(e => vis(e) && /^라이더\s*정보$/.test(tx(e)) && ![...e.children].some(k => /^라이더\s*정보$/.test(tx(k))));
+          let par = ri && ri.parentElement;
+          for (let i = 0; par && i < 4 && par.children.length < 2; i++) par = par.parentElement;
+          info.tabs = par ? [...par.children].map(tx).filter(Boolean).slice(0, 6).map(x => x.slice(0, 20)) : [];
+          info.ri = !!ri;
+        }
         if (tb) {
           info.found = true;
           step('기사별 시간대 건수 읽는 중');

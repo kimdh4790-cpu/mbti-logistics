@@ -26,7 +26,7 @@ async function show() {
   if (!s.settleRes && !s.settleSeen) L.push(['정산서: 아직 안 들름 → [정산서 지금 받기]로 시험할 수 있어요', '']);
   L.push([s.keepAt ? '화면 꺼짐 대비: 켜 둠 (' + t(s.keepAt) + ')' : '화면 꺼짐 대비: 안 켬 → [화면 꺼도 계속 돌게 하기]', '']);
   if (s.touchAt) L.push(['로그인 유지 새로고침: ' + t(s.touchAt) + ' (' + (s.touchN || 0) + '번째, 20분마다)', '']);
-  if (s.pkInfo && s.pkInfo.at) L.push(['기사별 시간대 건수 (' + t(s.pkInfo.at) + '): ' + (!s.pkInfo.found ? '\'피크별 상세\' 탭 못 찾음' : s.pkInfo.n + '명 읽음' + (s.pkInfo.cols && s.pkInfo.cols.length ? ' · 칸 ' + s.pkInfo.cols.join(' / ') : '')), s.pkInfo.found && s.pkInfo.n ? '' : 'warn']);
+  if (s.pkInfo && s.pkInfo.at) L.push(['기사별 시간대 건수 (' + t(s.pkInfo.at) + '): ' + (!s.pkInfo.found ? '\'피크별 상세\' 탭 못 찾음' + (s.pkInfo.tabs ? ' · 옆 탭: ' + (s.pkInfo.tabs.join(' / ') || (s.pkInfo.ri ? '없음' : '라이더 정보 탭도 없음')) : '') : s.pkInfo.n + '명 읽음' + (s.pkInfo.cols && s.pkInfo.cols.length ? ' · 칸 ' + s.pkInfo.cols.join(' / ') : '')), s.pkInfo.found && s.pkInfo.n ? '' : 'warn']);
   if (s.ck && s.ck.at) L.push(['로그인 쿠키 (' + t(s.ck.at) + '): 브라우저 닫으면 끝 ' + s.ck.sess + '개' + (s.ck.soon && s.ck.soon.length ? ' · 곧 끝남 ' + s.ck.soon.map(c => c.n + ' ' + t(c.e)).join(', ') : ' · 하루 안에 끝나는 것 없음'), '']);
   // 최근 기록 (밤새 끊겼을 때 언제·왜인지 보려고)
   if (s.hist && s.hist.length) L.push(['최근 기록: ' + s.hist.slice(-8).reverse().map(h => t(h[0]) + ' ' + h[1]).join(' / '), '']);
