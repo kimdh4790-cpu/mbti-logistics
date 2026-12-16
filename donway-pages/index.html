@@ -20691,6 +20691,19 @@ function _cpDrvHistRows(){
     Object.keys(L).sort().reverse().slice(400).forEach(function(k){delete L[k];});
     try{localStorage.setItem(LK,JSON.stringify(L));}catch(e){}
     H=Object.keys(L).map(function(k){return L[k];}).filter(function(x){return x&&x.date&&x.r;});}
+  // 오늘(쿠팡 하루 = KST−6시간)은 폰 실시간 수집 값으로 바로 쌓아 보여 줌 — 새 주가 시작되면 그날부터 보이게 (사용자 2026-12-16 "16일부터 다시 데이타 쌓여야")
+  // 이 폰 저장(localStorage)에는 넣지 않음: 다음 날 서버 기록(실시간 마감·엑셀)이 정식 값
+  var _lt=D0.at?new Date(D0.at).getTime():0,M=(D0.mine||[]).filter(function(o){return o&&(!uid||!o.u||o.u===uid);});
+  if(D0.v&&_lt&&Date.now()-_lt<=90*60000&&M.length){
+    var td=new Date(_lt+3*3600000).toISOString().slice(0,10),R1=function(x){return Math.round(x*10)/10;};
+    if(!H.some(function(x){return x.date===td;})){
+      var r={n:M[0].n,hs:[],done:0,cpd:0,rej:0,can:0,pk:{},live:1};
+      M.forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&r.hs.indexOf(h)<0)r.hs.push(h);});r.done+=+o.done||0;r.rej+=+o.rej||0;r.can+=+o.can||0;
+        [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(function(p){if(+p[1])r.pk[p[0]]=R1((r.pk[p[0]]||0)+(+p[1]));});});
+      r.done=R1(r.done);r.cpd=r.done;r.rej=R1(r.rej);r.can=R1(r.can);
+      H=H.concat([{date:td,src:'live',live:1,r:r}]);
+    }
+  }
   return H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
 }
 // 주(수~화) 시작일
