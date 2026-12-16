@@ -27191,20 +27191,22 @@ var _BK_IN_CATS=['입금','쿠팡 정산금','기타 입금'],_BK_OUT_CATS=['주
 function _bkDid(){return _CU&&(_CU.dealerId||_CU.uid);}
 function _bkMeta(did){return _db.collection('delivery_sessions').doc(did+'_bank');}
 function _bkMon(did,ym){return _db.collection('delivery_sessions').doc(did+'_bank_'+ym);}
-function _bkGet(r){return r.get().then(function(x){return x.exists?(x.data()||{}):{};});}
+// 문서 get()은 문서가 없을 때 배포된 Firestore 규칙이 막음 → dealerId·type 조건 query로 읽음 (_dwCpGet과 같은 방식, 2026-12-16)
+function _bkDocs(did){return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bank').get().then(function(qs){var m={};qs.forEach(function(x){m[x.id]=x.data()||{};});return m;});}
+function _bkGet(r){var did=String(r.id).split('_')[0];return _bkDocs(did).then(function(m){return m[r.id]||{};});}
 function _bkReadAll(did){
-  return _bkGet(_bkMeta(did)).then(function(m){var ms=(m.months||[]).slice().sort();
-    return Promise.all(ms.map(function(ym){return _bkGet(_bkMon(did,ym)).then(function(d){return d.entries||[];}).catch(function(){return [];});}))
+  return _bkDocs(did).then(function(D){var m=D[did+'_bank']||{},ms=(m.months||[]).slice().sort();
+    return Promise.resolve(ms.map(function(ym){return (D[did+'_bank_'+ym]||{}).entries||[];}))
       .then(function(r){var a=[].concat.apply([],r);if(m.start&&m.start.date)a.push({id:'start',kind:'start',date:m.start.date,amount:Math.round(+m.start.amount||0),name:'시작 잔액',ts:m.start.ts||0});return a;});});
 }
 function _bkAdd(did,rows){
   var by={};rows.forEach(function(r){r.id=r.id||(Date.now().toString(36)+Math.random().toString(36).slice(2,7));r.ts=r.ts||Date.now();(by[r.date.slice(0,7)]=by[r.date.slice(0,7)]||[]).push(r);});
   var AU=firebase.firestore.FieldValue.arrayUnion,yms=Object.keys(by);
-  return Promise.all(yms.map(function(ym){return _bkMon(did,ym).set({dealerId:did,ym:ym,entries:AU.apply(null,by[ym])},{merge:true});}))
-    .then(function(){return _bkMeta(did).set({dealerId:did,months:AU.apply(null,yms)},{merge:true});});
+  return Promise.all(yms.map(function(ym){return _bkMon(did,ym).set({dealerId:did,type:'bank',ym:ym,entries:AU.apply(null,by[ym])},{merge:true});}))
+    .then(function(){return _bkMeta(did).set({dealerId:did,type:'bank',months:AU.apply(null,yms)},{merge:true});});
 }
 function _bkMod(did,ym,id,fn){ // fn(entry) → 고친 entry 또는 null(삭제)
-  var ref=_bkMon(did,ym);return _bkGet(ref).then(function(d){var a=(d.entries||[]).map(function(e){return e.id===id?fn(e):e;}).filter(Boolean);return ref.set({dealerId:did,ym:ym,entries:a},{merge:true});});
+  var ref=_bkMon(did,ym);return _bkGet(ref).then(function(d){var a=(d.entries||[]).map(function(e){return e.id===id?fn(e):e;}).filter(Boolean);return ref.set({dealerId:did,type:'bank',ym:ym,entries:a},{merge:true});});
 }
 function _bkToday(){return new Date(Date.now()+9*3600e3).toISOString().slice(0,10);}
 function _bkDayLbl(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';}
@@ -27306,7 +27308,7 @@ window._bkStartSave=function(){
   var did=_CU&&(_CU.dealerId||_CU.uid),dt=String((document.getElementById('bk-st-date')||{}).value||''),v=(document.getElementById('bk-st-amt')||{}).value;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(dt)){toast('날짜를 골라 주세요');return;}
   if(v===''||isNaN(+v)){toast('잔고 금액을 넣어 주세요');return;}
-  _bkMeta(did).set({dealerId:did,start:{date:dt,amount:Math.round(+v),ts:Date.now()}},{merge:true})
+  _bkMeta(did).set({dealerId:did,type:'bank',start:{date:dt,amount:Math.round(+v),ts:Date.now()}},{merge:true})
     .then(function(){toast('시작 잔액 저장');window._bkYm=dt.slice(0,7);_bkRefresh();}).catch(function(e){toast('저장 실패: '+e.message);});
 };
 window._bkSave=function(){
