@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'ck', 'touchAt', 'touchN']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'ck', 'touchAt', 'touchN', 'pkInfo']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -26,6 +26,7 @@ async function show() {
   if (!s.settleRes && !s.settleSeen) L.push(['정산서: 아직 안 들름 → [정산서 지금 받기]로 시험할 수 있어요', '']);
   L.push([s.keepAt ? '화면 꺼짐 대비: 켜 둠 (' + t(s.keepAt) + ')' : '화면 꺼짐 대비: 안 켬 → [화면 꺼도 계속 돌게 하기]', '']);
   if (s.touchAt) L.push(['로그인 유지 새로고침: ' + t(s.touchAt) + ' (' + (s.touchN || 0) + '번째, 20분마다)', '']);
+  if (s.pkInfo && s.pkInfo.at) L.push(['기사별 시간대 건수 (' + t(s.pkInfo.at) + '): ' + (!s.pkInfo.found ? '\'피크별 상세\' 탭 못 찾음' : s.pkInfo.n + '명 읽음' + (s.pkInfo.cols && s.pkInfo.cols.length ? ' · 칸 ' + s.pkInfo.cols.join(' / ') : '')), s.pkInfo.found && s.pkInfo.n ? '' : 'warn']);
   if (s.ck && s.ck.at) L.push(['로그인 쿠키 (' + t(s.ck.at) + '): 브라우저 닫으면 끝 ' + s.ck.sess + '개' + (s.ck.soon && s.ck.soon.length ? ' · 곧 끝남 ' + s.ck.soon.map(c => c.n + ' ' + t(c.e)).join(', ') : ' · 하루 안에 끝나는 것 없음'), '']);
   // 최근 기록 (밤새 끊겼을 때 언제·왜인지 보려고)
   if (s.hist && s.hist.length) L.push(['최근 기록: ' + s.hist.slice(-8).reverse().map(h => t(h[0]) + ' ' + h[1]).join(' / '), '']);

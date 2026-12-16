@@ -268,6 +268,32 @@
       }
       const a = btn('전체', true); if (a) { try { await press(a); } catch (e) {} }
     }
+    // '피크별 상세 완료 건수' 탭: 기사별 시간대(아침·점심 피크·점심 논피크·저녁 피크·저녁 논피크) 완료 건수 (사용자 2026-12-16 "내 현황이면 5개 시간대에서 내가 탄 건수")
+    // 탭 전환만 누름(값 안 바꿈). 못 찾거나 못 읽으면 지금처럼 점심·저녁·논피크 3칸만
+    if (list.length) {
+      const info = { at: Date.now(), found: false, cols: [], n: 0 };
+      try {
+        const tb = btn('피크별 상세 완료 건수') || [...document.querySelectorAll('button,a,li,div,span,[role=tab]')].find(e => vis(e) && /^피크별\s*상세/.test(tx(e)) && ![...e.children].some(k => /^피크별\s*상세/.test(tx(k))));
+        if (tb) {
+          info.found = true;
+          step('기사별 시간대 건수 읽는 중');
+          await press(tb);
+          await waitFor(() => { const t = body(); return /이름/.test(t) && !noData(t); }, 15000);
+          await sleep(1500);
+          await pickMaxRows(); await scrollAll();
+          const key = o => o.n + '|' + (o.ph || '');
+          for (const t of P.readTablesInPage()) {
+            if (!info.cols.length && /이름/.test(t.cols.join(' '))) info.cols = t.cols.slice(0, 14).map(x => String(x).slice(0, 20));
+            for (const o of P.parsePkTable(t)) {
+              const m = list.find(r => key(r) === key(o) && (!o.h || !r.h || r.h === o.h)) || list.find(r => r.n === o.n && (!o.h || !r.h || r.h === o.h));
+              if (m) { m.pk = o.pk; info.n++; }
+            }
+          }
+          const b0 = btn('라이더 정보'); if (b0) { try { await press(b0); } catch (e) {} }
+        }
+      } catch (e) {}
+      try { await chrome.storage.local.set({ pkInfo: info }); } catch (e) {}
+    }
     if (list.length) {
       try { await chrome.storage.local.set({ riders: { at: Date.now(), list }, ridersN: 9 }); } catch (e) {}
       send({ kind: 'riders', riders: list, done: true });
