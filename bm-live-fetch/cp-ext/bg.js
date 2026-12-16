@@ -55,6 +55,19 @@ async function openDash(show) {
 
 // 최근 기록 (2026-12-16: 밤새 로그인이 풀렸는데 언제·왜인지 알 수 없었음) — 시도·성공·로그인 풀림을 시각과 함께 24개까지
 async function hist(x) { try { const { hist: H } = await st.get('hist'); const L = (H || []).concat([[Date.now(), x]]).slice(-24); await st.set({ hist: L }); } catch (e) {} }
+// 로그인 풀림: 팝업 '!' + 최근 기록 + DONWAY 카드에 '로그인 풀림' (한 시간에 한 번만 보냄)
+async function loginLost() {
+  const { loginSentAt, needLogin: was } = await st.get(['loginSentAt', 'needLogin']);
+  badge('!', '#d64545');
+  if (!was) await hist('로그인 풀림');
+  await st.set({ needLogin: true });
+  if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
+}
+// 쿠팡 로그인 화면(xauth.coupang.com 2단계 인증 등)으로 넘어가면 우리 화면 읽기가 안 돌아서 풀린 줄 몰랐음 (2026-12-16 19:53 폰)
+// → 탭 주소만 보고 알림. 로그인 화면에서는 아무것도 누르거나 넣지 않음
+const isLoginUrl = u => /^https:\/\/(xauth|login|accounts?)\.coupang\.com\//.test(u || '') || /^https:\/\/partner\.coupangeats\.com\/.*(login|signin)/i.test(u || '');
+chrome.tabs.onUpdated.addListener((id, ch, tab) => { const u = ch.url || (ch.status === 'complete' && tab && tab.url); if (u && isLoginUrl(u)) loginLost(); });
+async function loginTabOpen() { try { const t = await chrome.tabs.query({}); return t.some(x => isLoginUrl(x.url)); } catch (e) { return false; } }
 async function collect(force) {
   const { key, riderUrl, scout, settleWant } = await st.get(['key', 'riderUrl', 'scout', 'settleWant']);
   if (!key) { badge('키', '#c9a84c'); return; }
@@ -64,6 +77,8 @@ async function collect(force) {
   if (!force && settleWant && Date.now() - (settleWant.busy || settleWant.at) < 3 * 60e3) { chrome.alarms.create('cp2', { delayInMinutes: 4 }); return; }
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
   await hist(force ? '시도(지금 보내기)' : '시도');
+  // 로그인 화면 탭만 남아 있으면 새 탭을 또 열지 않음 (열어도 로그인 화면으로 넘어감)
+  if (!force && await loginTabOpen()) { let p = []; try { p = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {} if (!p.length) { await loginLost(); return; } }
   // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
   const how = await openDash(force);
   await st.set({ tryHow: how, injected: 0 });
@@ -209,11 +224,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       await st.set({ diag: Object.assign({ at: Date.now(), kind: m.kind }, m.diag || {}) });
       badge('?', '#c9a84c');
     } else if (m.kind === 'login') {
-      const { loginSentAt } = await st.get('loginSentAt');
-      badge('!', '#d64545');
-      { const { needLogin: was } = await st.get('needLogin'); if (!was) await hist('로그인 풀림'); }
-      await st.set({ needLogin: true });
-      if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
+      await loginLost();
     }
   })();
   return !!(m && (m.cmd === 'now' || m.cmd === 'scout' || m.cmd === 'settleNow'));
