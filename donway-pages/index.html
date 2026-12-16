@@ -27423,7 +27423,7 @@ function _bkRender(){
   var pIn=(B.pend||[]).filter(function(x){return x.kind==='in';});
   h+='<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="font-size:16px;font-weight:800">들어올 돈</div>'
     +'<label style="min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:12px;font-weight:700;cursor:pointer">주 정산 파일 올리기<input type="file" accept=".xlsx,.xls,.zip" multiple style="display:none" onchange="_bkTaxFiles(this.files);this.value=\'\'"></label></div>'
-    +(pIn.length?pIn.map(function(x){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);margin-top:6px"><div style="font-size:14px;min-width:0"><b>'+_bkDayLbl(x.date)+'</b> '+esc(x.name||'')+' <span style="font-size:12px;color:var(--text3)">'+esc(_bkWkLbl(x))+'</span></div><b style="color:#059669;font-variant-numeric:tabular-nums;white-space:nowrap">+'+W(x.amount)+'원</b></div>';}).join('')
+    +(pIn.length?pIn.map(function(x){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);margin-top:6px"><div style="font-size:14px;min-width:0"><b>'+_bkDayLbl(x.date)+'</b> '+esc(x.name||'')+(x.wf?'<div><span style="display:inline-block;margin-top:2px;padding:0 6px;border-radius:6px;background:#05966915;color:#059669;font-size:12px;font-weight:800">'+esc(_bkWkLbl(x))+'</span> <span style="font-size:12px;color:var(--text3)">'+esc(String(x.memo||'').replace(' · 총 실지급액',''))+'</span></div>':'')+'</div><b style="color:#059669;font-variant-numeric:tabular-nums;white-space:nowrap">+'+W(x.amount)+'원</b></div>';}).join('')
       +'<div style="font-size:12px;color:var(--text3);margin-top:6px">입금일(금요일)이 되면 자동으로 입금에 들어가고 잔고에 더해져요.</div>'
       :'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">수요일에 나오는 쿠팡이츠 주 정산 파일(세금계산서 요청서)의 <b>총 실지급액</b>이 그 주 금요일 입금으로 잡혀요. 폰이 받아 온 파일은 자동으로, 아니면 위 버튼으로 올려 주세요.</div>')
     +'</div>';
@@ -27489,15 +27489,18 @@ function _bkTaxParse(u8){
     var w=t.match(/(\d{4})년\s*(\d{1,2})월\s*(\d)\s*주차/);if(w&&!lbl)lbl=w[1]+'년 '+(+w[2])+'월 '+w[3]+'주차';});});
   if(amt==null||!wt)return null;
   var f=new Date(wt+'T00:00:00Z');f.setUTCDate(f.getUTCDate()+3);
-  return {amt:amt,wf:wf,wt:wt,lbl:lbl,pay:f.toISOString().slice(0,10)};
+  var pay=f.toISOString().slice(0,10);
+  // 이번만: 12월 2주차(12.02~12.08)는 이월돼 12.18(금)에 3주차와 같이 들어옴. 다음 주부터는 그 주 금요일 (사용자 2026-12-16 "이번만 저번주 이월이고 담주부터는 그주만")
+  var carry=false;if(wf==='2026-12-02'){pay='2026-12-18';carry=true;}
+  return {amt:amt,wf:wf,wt:wt,lbl:lbl,pay:pay,carry:carry};
 }
 function _bkTaxImport(did,P,src){
   if(!P||!(P.amt>0))return Promise.resolve(0);
   var key='cpeTax|'+P.wf;
   return _bkReadAll(did).then(function(ex){
     var cur=ex.filter(function(x){return x.akey===key;})[0];
-    if(cur){if(cur.amount===P.amt&&cur.date===P.pay)return 0;return _bkMod(did,cur.date.slice(0,7),cur.id,function(e){return cur.date===P.pay?Object.assign({},e,{amount:P.amt}):null;}).then(function(){return cur.date===P.pay?1:_bkAdd(did,[{kind:'in',date:P.pay,name:'쿠팡이츠 본사',amount:P.amt,cat:'쿠팡 정산금',memo:(P.lbl||'주')+' 정산 · 총 실지급액',akey:key,wf:P.wf,wt:P.wt,src:src||''}]).then(function(){return 1;});});}
-    return _bkAdd(did,[{kind:'in',date:P.pay,name:'쿠팡이츠 본사',amount:P.amt,cat:'쿠팡 정산금',memo:(P.lbl||'주')+' 정산 · 총 실지급액',akey:key,wf:P.wf,wt:P.wt,src:src||''}]).then(function(){return 1;});
+    if(cur){if(cur.amount===P.amt&&cur.date===P.pay)return 0;return _bkMod(did,cur.date.slice(0,7),cur.id,function(e){return cur.date===P.pay?Object.assign({},e,{amount:P.amt}):null;}).then(function(){return cur.date===P.pay?1:_bkAdd(did,[{kind:'in',date:P.pay,name:'쿠팡이츠 본사',amount:P.amt,cat:'쿠팡 정산금',memo:(P.lbl||'주')+' 정산'+(P.carry?' (지난주 이월)':'')+' · 총 실지급액',akey:key,wf:P.wf,wt:P.wt,src:src||''}]).then(function(){return 1;});});}
+    return _bkAdd(did,[{kind:'in',date:P.pay,name:'쿠팡이츠 본사',amount:P.amt,cat:'쿠팡 정산금',memo:(P.lbl||'주')+' 정산'+(P.carry?' (지난주 이월)':'')+' · 총 실지급액',akey:key,wf:P.wf,wt:P.wt,src:src||''}]).then(function(){return 1;});
   });
 }
 // 이미 풀린(또는 잠긴) 엑셀 바이트 하나 → 장부에 넣기. quiet=true 면 비밀번호를 묻지 않음
@@ -27522,7 +27525,7 @@ function _bkTaxAuto(did){
   if(!_bkOn()||typeof XLSX==='undefined')return Promise.resolve(0);
   var seen=(window._bkAll||[]).map(function(x){return x.src;}).filter(Boolean);
   return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','cp_file').get().then(function(qs){
-    var L=[];qs.forEach(function(x){var d=x.data()||{};if(/tax\s*invoice|세금\s*계산서/i.test(String(d.name||''))&&d.data&&seen.indexOf(x.id)<0)L.push({id:x.id,name:d.name,data:d.data});});
+    var L=[];qs.forEach(function(x){var d=x.data()||{};if(/tax\s*invoice|세금\s*계산서/i.test(String(d.name||''))&&d.data)L.push({id:x.id,name:d.name,data:d.data});});
     return L.reduce(function(pr,f){return pr.then(function(n){var u8=typeof _cpFileU8==='function'?_cpFileU8(f.data):null;return u8?_bkTaxFromU8(u8,f.name,true,f.id).then(function(k){return n+k;}):n;});},Promise.resolve(0));
   }).catch(function(){return 0;});
 }
