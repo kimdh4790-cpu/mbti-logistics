@@ -27257,11 +27257,14 @@ function _bkMeta(did){return _db.collection('delivery_sessions').doc(did+'_bank'
 function _bkMon(did,ym){return _db.collection('delivery_sessions').doc(did+'_bank_'+ym);}
 // 문서 get()은 문서가 없을 때 배포된 Firestore 규칙이 막음 → dealerId·type 조건 query로 읽음 (_dwCpGet과 같은 방식, 2026-12-16)
 function _bkDocs(did){return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==','bank').get().then(function(qs){var m={};qs.forEach(function(x){m[x.id]=x.data()||{};});return m;});}
-function _bkGet(r){var did=String(r.id).split('_')[0];return _bkDocs(did).then(function(m){return m[r.id]||{};});}
+function _bkGet(r){var did=String(r.id).split('_')[0];return _bkDocs(did).then(function(m){return m[r.id]||r.get().then(function(x){return x.exists?(x.data()||{}):{};}).catch(function(){return {};});});}
 function _bkReadAll(did){
-  return _bkDocs(did).then(function(D){var m=D[did+'_bank']||{},ms=(m.months||[]).slice().sort();
-    return Promise.resolve(ms.map(function(ym){return (D[did+'_bank_'+ym]||{}).entries||[];}))
-      .then(function(r){var a=[].concat.apply([],r);if(m.start&&m.start.date)a.push({id:'start',kind:'start',date:m.start.date,amount:Math.round(+m.start.amount||0),name:'시작 잔액',ts:m.start.ts||0});return a;});});
+  // type 없이 저장된 예전 문서(PR 456 전)는 query에 안 잡힘 → 있는 문서라 get은 허용, 없거나 막히면 빈 값
+  var g1=function(ref){return ref.get().then(function(x){return x.exists?(x.data()||{}):{};}).catch(function(){return {};});};
+  return _bkDocs(did).then(function(D){
+    return (D[did+'_bank']?Promise.resolve(D[did+'_bank']):g1(_bkMeta(did))).then(function(m){var ms=(m.months||[]).slice().sort();
+    return Promise.all(ms.map(function(ym){var k=did+'_bank_'+ym;return D[k]?Promise.resolve(D[k].entries||[]):g1(_bkMon(did,ym)).then(function(d){return d.entries||[];});}))
+      .then(function(r){var a=[].concat.apply([],r);if(m.start&&m.start.date)a.push({id:'start',kind:'start',date:m.start.date,amount:Math.round(+m.start.amount||0),name:'시작 잔액',ts:m.start.ts||0});return a;});});});
 }
 function _bkAdd(did,rows){
   var by={};rows.forEach(function(r){r.id=r.id||(Date.now().toString(36)+Math.random().toString(36).slice(2,7));r.ts=r.ts||Date.now();(by[r.date.slice(0,7)]=by[r.date.slice(0,7)]||[]).push(r);});
@@ -27382,9 +27385,10 @@ window._bkStartOpen=function(){
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">날짜<input id="bk-st-date" type="date" value="'+esc(B.start?B.start.date:_bkKst())+'" style="'+inp+'"></label>'
     +'<label style="display:grid;gap:4px;font-size:12px;color:var(--text3)">잔고 (원)<input id="bk-st-amt" type="text" inputmode="numeric" autocomplete="off" oninput="_bkNumIn(this)" value="'+(B.start?_bkW(B.start.amount):'')+'" placeholder="예: 546,699" style="'+inp+'"></label></div>'
     +'<button type="button" onclick="_bkStartSave()" style="width:100%;min-height:44px;margin-top:10px;border:none;border-radius:8px;background:#08101f;color:#e9cf8c;font-weight:800;cursor:pointer">시작 잔액 저장</button></div>';
-  if(box){box.innerHTML=html;return;}
+  var go=function(){var b=document.getElementById('bk-start-box'),a=document.getElementById('bk-st-amt');if(b&&b.scrollIntoView)b.scrollIntoView({behavior:'smooth',block:'center'});if(a)setTimeout(function(){a.focus();},300);};
+  if(box){box.innerHTML=html;go();return;}
   var w=document.getElementById('bk-wrap');if(!w)return;var d=document.createElement('div');d.id='bk-start-box';d.innerHTML=html;w.insertBefore(d,w.children[2]||null);
-  var a=document.getElementById('bk-st-amt');if(a)a.focus();
+  go();
 };
 window._bkStartSave=function(){
   var did=_CU&&(_CU.dealerId||_CU.uid),dt=String((document.getElementById('bk-st-date')||{}).value||''),v=(document.getElementById('bk-st-amt')||{}).value;
