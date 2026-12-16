@@ -479,7 +479,7 @@
       try {
         if (document.hidden) return;
         const s = await chrome.storage.local.get(['tryAt', 'key']);
-        if (s.key && (!s.tryAt || Date.now() - s.tryAt > 62 * 60e3)) send({ cmd: 'tick' });
+        if (s.key && (!s.tryAt || Date.now() - s.tryAt > 50 * 60e3)) send({ cmd: 'tick' });
       } catch (e) {}
     };
     setInterval(tick, 5 * 60e3);

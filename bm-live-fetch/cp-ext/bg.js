@@ -174,7 +174,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // 1.1.2 폰(19:01): 하단 탭 읽기·정산서·1시간 차례가 겹쳐 서로 화면을 옮김 → 다른 일을 시키면 하단 탭 읽기는 끝냄
     if (m && m.cmd === 'now') { await st.set({ scout: null, settleWant: null }); await collect(true); reply({ ok: true }); return; }
     // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
-    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 60 * 60e3) { if (tryAt && Date.now() - tryAt > 90 * 60e3) await hist('쉬었다 깨어남 (' + Math.round((Date.now() - tryAt) / 36e5 * 10) / 10 + '시간 동안 시도 없음)'); setup(); await collect(false); } return; }
+    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 50 * 60e3) { if (tryAt && Date.now() - tryAt > 90 * 60e3) await hist('쉬었다 깨어남 (' + Math.round((Date.now() - tryAt) / 36e5 * 10) / 10 + '시간 동안 시도 없음)'); setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
     // 정산서만 지금 받기 (팝업 버튼, 2026-12-15 18:22 폰: 정산서 줄이 안 떠서 바로 시험할 길) — 정산서 화면을 열어 파일 주소만 읽음
     if (m && m.cmd === 'settleNow') {
