@@ -105,3 +105,12 @@ test('초대 등록: 손으로 넣은 새 기사 이름(숫자 없음)은 엑셀
   c.events.find(e => e.id === 'evinv200').pairs = [{ by: '신우철4978', to: '정교현9999', d: '2026-12-05' }];
   assert.strictEqual(g('신우철4978', [40, 40, 40, 40, 40, 0, 0], W(200, 210)), 0);
 });
+test('설정 저장 때 친구 초대 등록은 서버 최신 값 유지 (2026-12-16)', () => {
+  const g = new Function(src.slice(a, b) + '\nreturn _dwRefKeep;')();
+  const stale = { events: [{ id: 'evinv200', type: 'ref', min: 200, amt: 100000 }], evSets: [{ from: '2026-12-16', events: [{ id: 'evinv200', type: 'ref', min: 200, amt: 100000 }] }] };
+  const fresh = { events: [{ id: 'evinv200', type: 'ref', pairs: [{ by: '신우철4978', to: '정교현', d: '2026-12-16' }] }] };
+  const o = g(stale, fresh);
+  assert.strictEqual(o.events[0].pairs.length, 1);
+  assert.strictEqual(o.evSets[0].events[0].pairs[0].to, '정교현');
+  assert.strictEqual(o.events[0].amt, 100000);
+});
