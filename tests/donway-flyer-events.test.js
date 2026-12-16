@@ -122,3 +122,14 @@ test('기사 앱 친구 초대 칸 자료: 주마다 나·친구 건수, 둘 다
   assert.strictEqual(g._dwRefSt(by[0].weeks[3], '2026-12-16'), 'wait');
   assert.strictEqual(g._dwRefStmt({ name: '무관', evItems: [] }, c, wk, []).length, 0);
 });
+test('친구 초대 4주가 두 달에 걸치면 지난 정산서 값을 이어 씀 (2026-12-16)', () => {
+  const g = new Function(src.slice(a, b) + '\nreturn {_dwRefStmt,_dwRefSt,_dwRefMerge};')();
+  const c = cfg({ evAvg: 0 });
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '신우철4978', to: '정교현', d: '2026-12-16' }];
+  const dec = g._dwRefStmt({ name: '신우철4978', evItems: [] }, c, { '신우철4978': { '2026-12-16': 210, '2026-12-23': 205 }, '정교현1234': { '2026-12-16': 220, '2026-12-23': 100 } }, []);
+  assert.deepStrictEqual(dec[0].weeks.map(x => !!x.nd), [false, false, true, true]);
+  assert.strictEqual(g._dwRefSt(dec[0].weeks[2], '2027-01-20'), 'nd');
+  const jan = g._dwRefStmt({ name: '신우철4978', evItems: [] }, c, { '신우철4978': { '2026-12-30': 201, '2027-01-06': 230 }, '정교현1234': { '2026-12-30': 202, '2027-01-06': 240 } }, []);
+  const m = g._dwRefMerge(jan, dec);
+  assert.deepStrictEqual(m[0].weeks.map(x => [x.me, x.fr, x.amt]), [[210, 220, 100000], [205, 100, 0], [201, 202, 100000], [230, 240, 100000]]);
+});

@@ -15088,7 +15088,13 @@ function _dwRefKey(nm,keys,drvs){
 }
 // 기사 앱 '친구 초대' 칸 자료 (사용자 2026-12-16 "기사에게도 보이게", 카드에서 '친구 건수도 보이기' 선택)
 //  r = 정산 결과(이름·evItems), 기사 정산서(cpeStmt.ref)에 실려 감. 주마다 나·친구 건수, 달성(ok)·미달(miss)·진행 중(now)·시작 전(wait)
-function _dwRefSt(x,today){today=today||new Date(Date.now()+9*3600e3).toISOString().slice(0,10);return x.w>today?'wait':x.we>=today?'now':(x.amt>0?'ok':'miss');}
+function _dwRefSt(x,today){today=today||new Date(Date.now()+9*3600e3).toISOString().slice(0,10);return x.w>today?'wait':x.we>=today?'now':x.nd?'nd':(x.amt>0?'ok':'miss');}
+// 달이 바뀌어도 4주를 이어 보이게: 새 정산서에 자료 없는 주(nd)는 지난 정산서(old.ref)의 같은 초대·같은 주 값으로
+function _dwRefMerge(nw,old){
+  if(!Array.isArray(nw))return nw;var O=Array.isArray(old)?old:[];
+  return nw.map(function(p){var o=O.filter(function(x){return x&&x.fr===p.fr&&x.d===p.d&&x.role===p.role;})[0];if(!o)return p;
+    return Object.assign({},p,{weeks:p.weeks.map(function(x){if(!x.nd)return x;var y=(o.weeks||[]).filter(function(z){return z.w===x.w&&!z.nd;})[0];return y||x;})});});
+}
 function _dwRefStmt(r,cfg,wkCnt,drvs){
   var e=_dwEvAll(cfg||{}).filter(function(x){return x.type==='ref';})[0];if(!e||!r||!r.name)return [];
   var keys=Object.keys(wkCnt||{}).concat([r.name]),RK=function(x){return _dwRefKey(x,keys,drvs);},T=_dwEvTiers(e),nW=Math.max(1,Math.round(+e.weeks||4));
@@ -15099,7 +15105,8 @@ function _dwRefStmt(r,cfg,wkCnt,drvs){
     var weeks=[];for(var i=0;i<nW;i++){var w=add(s0,7*i),we=add(w,6),me=+(((wkCnt||{})[r.name]||{})[w])||0,fn=+(((wkCnt||{})[fr]||{})[w])||0,t=null;
       T.forEach(function(x){if(me>=x.min&&fn>=x.min)t=x;});
       var it=(r.evItems||[]).filter(function(x){return x.id===e.id&&x.week===w;})[0],ok=!!(t&&(!it||it.ok));
-      weeks.push({w:w,we:we,me:me,fr:fn,amt:ok?t.amt:0});} // 달성·진행 중 표시는 기사 앱에서 날짜로 (_dwRefSt)
+      var has=w in (((wkCnt||{})[r.name])||{})||w in (((wkCnt||{})[fr])||{}); // 이 달 정산 자료에 없는 주(다른 달) = nd → 지난 정산서 값 이어 씀
+      weeks.push(Object.assign({w:w,we:we,me:me,fr:fn,amt:ok?t.amt:0},has?{}:{nd:1}));} // 달성·진행 중 표시는 기사 앱에서 날짜로 (_dwRefSt)
     return {fr:_dwRefBase(fr)||fr,role:role,d:p.d,min:T[0].min,amt:T[T.length-1].amt,weeks:weeks};
   }).filter(Boolean);
 }
@@ -15734,6 +15741,7 @@ window._cpDayNotify=function(name,kind,ds){
     var sent=(window._dwCpeSent||{}).at||'';if(!sent)st.dailyOnly=true;
     st=Object.assign({},st,{sentAt:sent||new Date().toISOString(),updatedAt:new Date().toISOString()});
     return _dwStatsGet(t.au,did).then(function(res){var cur=_dwStatsCur(res);
+      if(st.ref){var o0=null;try{o0=cur.cpeStmt?JSON.parse(cur.cpeStmt):null;}catch(e){}st.ref=_dwRefMerge(st.ref,o0&&o0.ref);} // 친구 초대 지난달 주 이어 씀 (2026-12-16)
       return _dwStatsPost({cpeOnly:true,dealerId:did,driverUid:t.au,driverName:cur.driverName||t.name,period:_dwPeriodStr(),cpeStmt:JSON.stringify(st),cpeReadAt:''});
     }).then(function(x){if(!x||!x.ok)throw new Error('정산서 저장 실패');return _auth.currentUser.getIdToken();}).then(function(tok){
       return fetch('/api/bm-notify',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
@@ -16380,6 +16388,7 @@ window._dwCpePublish=function(send){
         var cur=_dwStatsCur(res),old=null;try{old=cur.cpeStmt?JSON.parse(cur.cpeStmt):null;}catch(e){old=null;}
         if(!send&&old&&old.ym&&old.ym>ym)return; // 더 최근 달 정산서를 이미 받은 기사는 덮어쓰지 않음
         var st=Object.assign({},t.stmt,{sentAt:at,updatedAt:new Date().toISOString()});
+        if(st.ref)st.ref=_dwRefMerge(st.ref,old&&old.ref); // 친구 초대 4주가 두 달에 걸칠 때 (2026-12-16)
         var rd=send?'':(old&&old.sentAt===at?(cur.cpeReadAt||''):'');
         return _dwStatsPost({cpeOnly:true,dealerId:did,driverUid:t.au,driverName:cur.driverName||t.name,period:per,cpeStmt:JSON.stringify(st),cpeReadAt:rd})
           .then(function(x){if(x&&x.ok){done++;reads[t.au]=rd;}});
@@ -17625,14 +17634,14 @@ function _cpRefCard(s){
   if(!c||!Array.isArray(c.ref)||!c.ref.length)return '';
   if(_CU&&_CU.role==='driver'&&c.forAu&&c.forAu!==_CU.uid)return '';
   var md=function(d){return (+String(d).slice(5,7))+'.'+(+String(d).slice(8,10));},W=function(n){return Math.round(+n||0).toLocaleString();};
-  var L={ok:['달성','#15803d','#dcfce7'],miss:['미달','#dc2626','#fee2e2'],now:['진행 중','#1d4ed8','#dbeafe'],wait:['시작 전','var(--text3)','var(--bg3)']};
+  var L={ok:['달성','#15803d','#dcfce7'],miss:['미달','#dc2626','#fee2e2'],now:['진행 중','#1d4ed8','#dbeafe'],wait:['시작 전','var(--text3)','var(--bg3)'],nd:['정산 대기','var(--text3)','var(--bg3)']};
   var body=c.ref.map(function(p){
     var sum=p.weeks.reduce(function(a,x){return a+(_dwRefSt(x)==='ok'?x.amt:0);},0);
     return '<div style="border-top:1px solid var(--border);padding:12px 0;display:grid;gap:8px">'
       +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:15px">'+(p.role==='by'?esc(p.fr)+' 초대':esc(p.fr)+'의 초대')+'</b><span style="font-size:12px;color:var(--text3)">'+md(p.d)+'부터 '+p.weeks.length+'주</span></div>'
       +p.weeks.map(function(x){var st=_dwRefSt(x),l=L[st];
         return '<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:13px;min-height:36px"><span style="color:var(--text3)">'+md(x.w)+'~'+md(x.we)+'</span>'
-          +'<span>'+(st==='wait'?'':'나 '+W(x.me)+'건 · '+esc(p.fr)+' '+W(x.fr)+'건')+'</span>'
+          +'<span>'+(st==='wait'||st==='nd'?'':'나 '+W(x.me)+'건 · '+esc(p.fr)+' '+W(x.fr)+'건')+'</span>'
           +'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;color:'+l[1]+';background:'+l[2]+'">'+l[0]+(st==='ok'?' +'+W(x.amt)+'원':'')+'</span></div>';}).join('')
       +(sum?'<div style="font-size:13px;font-weight:800;color:#15803d;text-align:right">확정 +'+W(sum)+'원</div>':'');
   }).join('');
