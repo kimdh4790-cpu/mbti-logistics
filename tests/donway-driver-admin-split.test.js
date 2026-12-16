@@ -112,7 +112,7 @@ test('배달 기사 관리: 대리점 주민번호 고치기 — 13자리 확인
 });
 
 test('쿠팡이츠 기사 정산서: 기사용 값에 쿠팡 지급액·회사 마진·날짜별 내역 없음, 계정 연결·중복 막기', () => {
-  const code = cut('function _dwTaxMatch(', 'window._dwTaxXlsx=') + cut('function _dwCpeStmt(', 'window._dwCpePublish=');
+  const code = cut('function _dwTaxMatch(', 'window._dwTaxXlsx=') + cut('function _cpOverItems(', 'window._dwCpePublish=');
   const f = new Function('_dwBkLabel', '_dwEatsCfg', '_dwEatsSortedTiers', code + '\nreturn {_dwCpeStmt,_dwCpeTargets};')(() => '건당 200원', () => ({ tiers: [] }), t => t);
   global.window = { _dwDeliveryCfg: { taxRate: 0.033, empRate: 0.008, indRate: 0.0088, bkType: 'won', bkVal: 200 } };
   const r = { name: '홍길동', orders: 250, preTax: 700000, tax33: 23100, taxEmp: 5600, taxWork: 6160, bk: 50000, net: 615140, coupang: 900000, company: 200000,
@@ -174,8 +174,8 @@ test('배민 기사용 정산서: 미만 건 부족액·마이너스 추가지�
 });
 
 test('쿠팡이츠 기사 정산서 (마진 방식): 기본 지급·추가지급만, 쿠팡 지급액·마진은 기사 데이터에 없음', () => {
-  const code = cut('function _dwTaxMatch(', 'window._dwTaxXlsx=') + cut('function _dwCpeStmt(', 'window._dwCpePublish=');
-  const f = new Function('_dwBkLabel', '_dwEatsCfg', code + '\nreturn {_dwCpeStmt};')(() => '건당 200원', () => ({}));
+  const code = cut('function _dwTaxMatch(', 'window._dwTaxXlsx=') + cut('function _cpOverItems(', 'window._dwCpePublish=');
+  const f = new Function('_dwBkLabel', '_dwEatsCfg', '_cpWkOver', code + '\nreturn {_dwCpeStmt};')(() => '건당 200원', () => ({}), () => false);
   const DC = { taxRate: 0.033, empRate: 0.008, indRate: 0.0088, bkType: 'won', bkVal: 200, marginType: 'pct', marginVal: 9, overMin: 150, overAmt: 1700 };
   const r = { name: '홍길동', orders: 320, preTax: 1450000, base: 1365000, over: 85000, margin: 135000, tax33: 47850, taxEmp: 11600, taxWork: 12760, bk: 64000, net: 1313790,
     coupang: 1500000, company: 50000, totalRej: 0, totalCan: 0, topRate: 0,
@@ -187,4 +187,6 @@ test('쿠팡이츠 기사 정산서 (마진 방식): 기본 지급·추가지급
   assert.strictEqual(s.mode, 'margin'); assert.strictEqual(s.over, 85000); assert.strictEqual(s.overMin, 150);
   assert.deepStrictEqual(s.weeks[0], { week: '2026-11-15', weekEnd: '2026-11-21', count: 200, gross: 995000, basePay: 910000, over: 50, overPay: 85000 });
   assert.deepStrictEqual(s.next, { min: 151, rate: 1700, left: 31 }); // 마지막 주 120건 → 31건 더
+  // 이벤트1(151건부터 건당 1,700원)도 이벤트 줄로 — 주마다 적용/미달 (2026-12-16)
+  assert.deepStrictEqual(s.evs.map(x => [x.name, x.ok, x.amt, !!x.ov]), [['151건부터 건당 1,700원', true, 85000, true], ['151건부터 건당 1,700원', false, 0, true]]);
 });

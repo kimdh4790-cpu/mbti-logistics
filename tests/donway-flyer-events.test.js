@@ -9,8 +9,11 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.ht
 const a = src.indexOf('var _DW_EATS_DEFAULT=');
 const b = src.indexOf('// ── 정산 방식 설정 모달 ──');
 const api = new Function(src.slice(a, b) + '\nreturn {_DW_EATS_DEFAULT,_dwEatsCalcDriver,_dwEatsEvents};')();
-const i0 = src.indexOf('var _DW_FLYER_EVENTS='), i1 = src.indexOf('window._dwFlyerFill=');
-const FLY = new Function(src.slice(i0, i1) + '\nreturn _DW_FLYER_EVENTS;')();
+const i0 = src.indexOf('var _DW_FLYER_OLD='), i1 = src.indexOf('window._dwFlyerFill=');
+const RM = src.slice(src.indexOf('var _DW_REF_MONTH='), src.indexOf('function _dwEvPeriods('));
+const FLY_ALL = new Function(RM + src.slice(i0, i1) + '\nreturn {n:_DW_FLYER_EVENTS,o:_DW_FLYER_OLD};')();
+// 주마다 판정하는 친구 초대(예전 규칙)로 계산 규칙을 시험 — 새 전단의 4주 합계는 아래 따로 (2026-12-16)
+const FLY = FLY_ALL.n.map(e => e.type === 'ref' ? FLY_ALL.o.find(x => x.type === 'ref') : e);
 
 // 수~화 한 주: 2026-12-02(수) ~ 12-08(화)
 const D = ['2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-06','2026-12-07','2026-12-08'];
@@ -19,14 +22,14 @@ const cfg = (x) => Object.assign({}, api._DW_EATS_DEFAULT, { weekStart: 3, event
 const run = (days, c, opts) => api._dwEatsCalcDriver(days, 0, days.reduce((s, d) => s + d.orders, 0), c, 1000000, Object.assign({ manual: {}, rider: '테스트' }, opts || {}));
 const got = (r, id) => r.evItems.filter(x => x.id === id && x.ok).reduce((s, x) => s + x.amt, 0);
 
-test('출근 6일·금토일 각 30건 이상·일평균 40: 출근 10만(최고 단계만) + 요일 3만(큰 것만) + 151건부터 1,700', () => {
+test('출근 6일·금토일 각 35건 이상·일평균 40: 출근 5만(최고 단계만) + 요일 3만(큰 것만) + 151건부터 1,700', () => {
   // 수 40, 목 40, 금 40, 토 40, 일 40, 월 40, 화 0 → 6일 240건
   const r = run(mk([40, 40, 40, 40, 40, 40, 0]), cfg());
-  assert.strictEqual(got(r, 'fl-att'), 100000);
+  assert.strictEqual(got(r, 'fl-att'), 50000); // 새 전단 주 6일 5만 (2026-12-16)
   assert.strictEqual(got(r, 'fl-dow3'), 30000);
   assert.strictEqual(got(r, 'fl-dow2'), 0); // 토·일 2만은 금·토·일 3만에 밀림
   assert.strictEqual(r.over, (240 - 150) * 1700);
-  assert.strictEqual(r.ev, 130000);
+  assert.strictEqual(r.ev, 80000);
 });
 test('출근 5일·금요일 20건: 출근 3만 + 토·일 2만', () => {
   const r = run(mk([40, 40, 20, 40, 40, 0, 0]), cfg({ evAvg: 0 }));
@@ -154,4 +157,16 @@ test('친구 초대 카드: 배달 기사 관리 기사도 줄로 (정산 자료
     assert.deepStrictEqual(rows, ['<b>신우철4978</b>', '<b>김정수</b>', '<b>정교현</b>']);
     assert.ok(h.includes('신우철4978의 초대로 들어옴'));
   } finally { delete global.window; delete global.esc; delete global._bsW; }
+});
+test('기사 앱 친구 초대: 새 전단 초대는 4주 합계·4주째 금요일 지급 (2026-12-16)', () => {
+  const g = new Function(src.slice(a, b) + '\nreturn {_dwRefStmt};')();
+  const RM = new Function(src.slice(src.indexOf('var _DW_REF_MONTH='), src.indexOf('function _dwEvPeriods(')) + '\nreturn _DW_REF_MONTH;')();
+  const c = cfg({ events: [{ id: 'evinv200', type: 'ref', weeks: 4, min: 200, amt: 100000, pairs: [{ by: '신우철4978', to: '정교현', d: '2026-12-17' }] }],
+    evSets: [{ from: '2026-12-16', events: [Object.assign({ id: 'evinv200', type: 'ref' }, RM)] }] });
+  const wk = { '신우철4978': { '2026-12-16': 300, '2026-12-23': 300, '2026-12-30': 300, '2027-01-06': 120 }, '정교현1234': { '2026-12-16': 250, '2026-12-23': 250, '2026-12-30': 250, '2027-01-06': 260 } };
+  const s = g._dwRefStmt({ name: '신우철4978', evItems: [] }, c, wk, [])[0];
+  assert.deepStrictEqual([s.sum, s.min, s.amt, s.pay, s.weeks.length], [1, 1000, 400000, '2027-01-15', 4]);
+  assert.strictEqual(s.weeks[3].amt, 400000); // 1,020 / 1,010
+  wk['정교현1234']['2027-01-06'] = 200;
+  assert.strictEqual(g._dwRefStmt({ name: '신우철4978', evItems: [] }, c, wk, [])[0].weeks[3].amt, 0);
 });
