@@ -20040,13 +20040,31 @@ function _clTodayHtml(v,at){
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+stat('배정',cu(T.asg))+stat('처리',cu(T.proc))+stat('잔여',cu(T.left),T.left?'color:#fbbf77':'')+'</div></div>'
     +'<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:rgba(255,255,255,.65)">'+sm('거절',_clF(T.rejN)+(T.rejP!=null?' ('+_clF(T.rejP)+'%)':''))+sm('수락 전 취소',_clF(T.canB))+sm('수락 후 취소',_clF(T.canA))+'</div></div>';
 }
+// 내 현황 · 오늘: 시간대 5칸에 '내가 탄 건수' (사용자 2026-12-16 "내 현황이면 5개 시간대에서 내가 탄 건수가 나와야, 거점은 총이고")
+// 기사별 시간대 건수 = 쿠팡 '피크별 상세 완료 건수' 탭(확장 1.1.11, r.pk). 없으면 기사 표의 점심피크·저녁피크·논피크 3칸만 (논피크는 점심·저녁 논피크 합)
+function _clMyPeaksHtml(mine,v){
+  var P=((v&&v.peaks)||[]).filter(function(p){return p&&p.n;});if(!P.length||!Array.isArray(mine)||!mine.length)return '';
+  var pk={},has=false;mine.forEach(function(r){if(r.pk&&typeof r.pk==='object'){has=true;Object.keys(r.pk).forEach(function(k){pk[k]=Math.round(((pk[k]||0)+(+r.pk[k]||0))*10)/10;});}});
+  var lp=0,dp=0,np=0;if(!has)mine.forEach(function(r){lp+=+r.lp||0;dp+=+r.dp||0;np+=+r.np||0;});
+  var K=function(x){return String(x||'').replace(/\s+/g,'');},val=function(n){
+    if(has){var k=Object.keys(pk).filter(function(x){return K(x)===K(n);})[0];return k!=null?pk[k]:0;}
+    if(/점심\s*피크/.test(n))return Math.round(lp*10)/10;if(/저녁\s*피크/.test(n))return Math.round(dp*10)/10;return null;};
+  var npShown=false;
+  var cards=P.map(function(p){var on=/진행/.test(p.st||''),x=val(p.n),sub='';
+    if(x==null&&/논피크/.test(p.n)&&!npShown){npShown=true;x=Math.round(np*10)/10;sub='점심·저녁 논피크 합';}else if(x==null&&/논피크/.test(p.n))sub='위 논피크에 포함';
+    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+(p.tm?'<br><i style="font-style:normal;font-weight:500;font-size:11px;color:var(--text3)">'+esc(p.tm)+'</i>':'')+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
+      +'<div class="p">'+(x==null?'-':_clF(x)+'<i style="font-style:normal;font-size:13px">건</i>')+'</div>'
+      +'<div class="r"><span>'+(sub||'내가 완료')+'</span><b></b></div>'
+      +'<div class="r"><span>거점 목표 / 완료</span><b>'+_clF(p.tg)+' / '+_clF(p.done)+'</b></div></div>';}).join('');
+  return '<div class="cl-h">시간대별 내 완료 건수</div><div class="cl-pk">'+cards+'</div>'+(has?'':'<div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.5">아침·점심 논피크·저녁 논피크를 따로 보려면 수집 폰 확장을 1.1.11로 올려야 해요. 지금은 쿠팡 기사 표의 점심피크·저녁피크·논피크 3칸 기준이에요.</div>');
+}
 // 피크타임 5칸: 목표/완료·남은 건수·달성률 막대. 진행중 칸 강조, 끝났는데 남은 건 빨강
 function _clPeaksHtml(v){
   var P=(v&&v.peaks)||[];if(!P.length)return '';
   return '<div class="cl-h">피크타임별 현황</div><div class="cl-pk">'+P.map(function(p){
     var on=/진행/.test(p.st||''),left=p.left!=null?p.left:(p.tg!=null&&p.done!=null?Math.max(0,p.tg-p.done):null),bad=/종료|미달/.test(p.st||'')&&left>0;
     var pct=p.pct!=null?+p.pct:(p.tg?Math.round((p.done||0)/p.tg*1000)/10:null),w=Math.max(0,Math.min(100,pct||0));
-    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
+    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+(p.tm?'<br><i style="font-style:normal;font-weight:500;font-size:11px;color:var(--text3)">'+esc(p.tm)+'</i>':'')+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
       +'<div class="p" style="color:'+(pct>=100?'#a07d22':bad?'var(--red,#dc2626)':'var(--text)')+'">'+(pct==null?'-':_clF(pct)+'%')+'</div><div class="cl-bar"><i style="width:'+w+'%"></i></div>'
       +'<div class="r"><span>목표 / 완료</span><b>'+_clF(p.tg)+' / '+_clF(p.done)+'</b></div><div class="r"><span>남은 건수</span><b style="'+(bad?'color:var(--red,#dc2626)':'')+'">'+_clF(left)+'</b></div></div>';}).join('')+'</div>';
 }
@@ -20343,7 +20361,7 @@ function _clDrvInner(){
         stats:[['총 건수',dn,'건'],['실적',S.hasCpd?R1(S.perf):null,'건'],['묶음배달',S.hasMulti?S.multi:null,'건'],['거절',R1(S.rej),'건',S.rej?'color:#ff6b6b':''],['취소',S.can,'건'],['총 거리',S.km?R1(S.km):null,'km']]})
         +bars(WK.W.slice().sort(function(a,b){return a.date<b.date?-1:1;}).map(function(x){return [x.date,+x.r.done||0];}))+'</div>':empty('이 주에 내 기록이 없어요.');}
     else if(sel===td&&_live)body=(mine.length?_clMineHtml(mine,D.at):empty('오늘 아직 내 배달 기록이 없어요.<br>쿠팡 기사 표 기준으로 1시간마다 바뀌어요.'))
-      +(_clPeaksHtml(sv)?'<div style="height:12px"></div>'+(hubName?'<div style="font-size:12px;color:var(--text3);margin-bottom:-4px">'+esc(hubName)+' 거점 시간대별 목표 · 완료 물량</div>':'')+_clPeaksHtml(sv):'');
+      +(_clMyPeaksHtml(mine,sv)?'<div style="height:12px"></div>'+_clMyPeaksHtml(mine,sv):'');
     else{var rec=H.filter(function(x){return x.date===sel;})[0];
       body=rec?_clPvMineHtml(rec.r,{date:rec.date,src:rec.src==='live'?'paste':rec.src,live:rec.live||rec.r.live,tag:'하루 기록'}):empty(sel===td?'오늘 수집이 멈춰 있어요. 대리점 수집 폰을 확인해 주세요.':'이날은 내 배달 기록이 없어요.');}
   }else{
