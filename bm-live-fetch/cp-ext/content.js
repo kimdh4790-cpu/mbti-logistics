@@ -339,6 +339,12 @@
     let fin = false;
     const finish = async why => {
       if (fin) return; fin = true; window.__dwSettling = 0;
+      try {
+        const g = (await chrome.storage.local.get('settleGot')).settleGot || {};
+        out.forEach(o => { if (o.label) g[o.kind + '|' + o.label] = Date.now(); });
+        Object.keys(g).sort((x, y) => g[y] - g[x]).slice(60).forEach(k => delete g[k]);
+        await chrome.storage.local.set({ settleGot: g });
+      } catch (e) {}
       try { await chrome.storage.local.set({ settleAt: Date.now(), settleLinks: { at: Date.now(), list: out } }); await chrome.storage.local.remove('settleWant'); } catch (e) {}
       if (out.length) send({ kind: 'settleLinks', list: out });
       else { await note('파일 못 찾음' + (why ? ' (' + why + ')' : '')); await keepText('정산서 파일 못 찾음' + (why ? ' · ' + why : '')); }
@@ -346,14 +352,45 @@
       await sleep(1500);
       goHome();
     };
-    const guard = setTimeout(() => { finish('100초 넘어 멈춤').catch(() => {}); }, 100000);
+    const guard = setTimeout(() => { finish('150초 넘어 멈춤').catch(() => {}); }, 150000);
     try {
       await note('파일 줄 기다리는 중');
       await waitFor(() => links().length > 0, 25000);
       await sleep(1500);
       // 처음 화면이 일 정산이라 바로 읽음 (누르지 않음)
       take('day');
-      await note('일 정산 ' + out.length + '개 읽음, 주 정산 여는 중');
+      // 끊겼다 다시 로그인했을 때 못 받은 날도 이어서 (사용자 2026-12-16 "그것도 끊기면 로그인 시 이어서")
+      // 이미 받은 날(settleGot)이 나올 때까지 '이전 날' 버튼(‹ · < · 이전)을 눌러 최대 7일 거슬러 읽음. 날짜 이동만 누름(값 안 바꿈)
+      // 이전 버튼을 못 찾으면 그대로(지금처럼 최근 하루만) — 팝업 '정산서:' 줄에 '이전 날 버튼 못 찾음'
+      let got = {};
+      try { got = (await chrome.storage.local.get('settleGot')).settleGot || {}; } catch (e) {}
+      const prevBtn = () => {
+        const lb = [...document.querySelectorAll('div,span,p,h1,h2,h3,h4,strong,b')].find(e => vis(e) && /\d{1,2}월\s*\d{1,2}일.*~/.test(tx(e)) && ![...e.children].some(k => /\d{1,2}월\s*\d{1,2}일.*~/.test(tx(k))));
+        const cand = [...document.querySelectorAll('button,a,[role=button],svg,i,span')].filter(e => vis(e) && !/3pl-settlement/.test(e.href || '') && (/^(‹|<|〈|◀|이전|이전\s*날|전날)$/.test(tx(e)) || /이전|prev|left|back/i.test((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('class') || '') + ' ' + (e.getAttribute('data-icon') || ''))));
+        if (!cand.length) return null;
+        if (!lb) return cand[0];
+        const r = lb.getBoundingClientRect(), cy = r.top + r.height / 2;
+        cand.sort((x, y) => { const a = x.getBoundingClientRect(), b = y.getBoundingClientRect(); return Math.abs(a.top + a.height / 2 - cy) - Math.abs(b.top + b.height / 2 - cy); });
+        const c0 = cand[0], q = c0.getBoundingClientRect();
+        return Math.abs(q.top + q.height / 2 - cy) < 60 ? (c0.closest('button,a,[role=button]') || c0) : null;
+      };
+      let back = 0, noPrev = false;
+      const day0 = label();
+      if (Object.keys(got).length) {
+        while (back < 7 && !fin) {
+          const pb = prevBtn(); if (!pb) { noPrev = true; break; }
+          const before = label();
+          try { pb.click(); } catch (e) { break; }
+          await waitFor(() => label() && label() !== before && links().length > 0, 10000);
+          await sleep(800);
+          const L = label(); if (!L || L === before) break;
+          if (got['day|' + L]) break;
+          take('day'); back++;
+          await note('지난 날 ' + back + '개 더 읽음 (' + L + ')');
+        }
+        // 처음 날로 돌려 놓기는 하지 않음 — 주 정산 탭으로 넘어가면 다시 그려짐
+      }
+      await note('일 정산 ' + out.length + '개 읽음' + (back ? ' · 지난 날 ' + back + '일' : '') + (noPrev ? ' · 이전 날 버튼 못 찾음' : '') + ', 주 정산 여는 중');
       const w = btn('주 정산');
       if (w && !fin) {
         const before = label();
