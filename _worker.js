@@ -7869,7 +7869,7 @@ service cloud.firestore {
         // 전날 현황 (하루치 파일 기준, 2026-12-09): 기사에게는 본인 줄과 본인 거점(기사 거점 → 본인 줄의 거점)만
         // (위에서 이미 _clPd를 선언함 — 같은 줄이 두 번 들어가 Worker 빌드가 깨졌던 것 제거, 2026-12-12)
         // 날짜별 본인 기록 (사용자 2026-12-10 "내현황은 항상 전날, 배달정보는 이 기반으로 쌓이는 거") — 기사에게만, 본인 줄만
-        let _clMyHist = [], _clHd = 0;
+        let _clMyHist = [], _clHd = 0, _clHubHist = [];
         if (!_clDealer) {
           let _clH = {}; try { _clH = JSON.parse(_clF.pdHist?.stringValue||'{}') || {}; } catch(e) { _clH = {}; }
           if (_clPd && _clPd.date && !_clH[_clPd.date]) _clH[_clPd.date] = _clPd;
@@ -7877,13 +7877,26 @@ service cloud.firestore {
           Object.keys(_clH).sort().reverse().slice(31).forEach(k => delete _clH[k]);
           _clHd = Object.keys(_clH).length;
           Object.keys(_clH).sort().reverse().forEach(D => { const pd = _clH[D]; if (!pd || !pd.date) return; const me = _clFindMe(pd.riders)[0]; if (me) _clMyHist.push({date:pd.date, src:pd.src||'', r:me}); });
+          // 날짜별 본인 거점 합계 (사용자 2026-12-16 "이번주도 저번주잖아", "날짜 또는 주 탭하면 관련 내용 볼 수 있게") — 오늘(실시간으로 쌓는 중)도 포함
+          try {
+            const _clTd = new Date(Date.now() + 3*3600e3).toISOString().slice(0,10);
+            const _clHH = Object.assign({}, _clH);
+            try { const o = JSON.parse(_clF.lvDays?.mapValue?.fields?.[_clTd]?.stringValue || 'null'); if (o && o.date && !_clHH[_clTd]) _clHH[_clTd] = o; } catch(e) {}
+            const _clMyHub = [_clCamp].concat(..._clMine.map(o => o.hs||[])).map(_clKey).filter(Boolean);
+            Object.keys(_clHH).sort().reverse().slice(0,31).forEach(D => {
+              const pd = _clHH[D]; if (!pd || !pd.date) return;
+              const myH = _clMyHub.concat(..._clFindMe(pd.riders).map(r => r.hs||[]).map(a => a.map(_clKey))).filter(_clInReg);
+              const hubs = (Array.isArray(pd.hubs)?pd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)));
+              if (hubs.length) _clHubHist.push({date:pd.date, src:pd.src||'', live:pd.live||0, upd:pd.upd||'', at:pd.at||'', hubs});
+            });
+          } catch(e) {}
         }
         if (_clPd && !_clDealer) {
           const meR = _clFindMe(_clPd.riders);
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', live:_clPd.live||0, upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hd:_clHd}),{headers:_clH});
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 
