@@ -98,8 +98,33 @@ async function loginLost() {
 // 쿠팡 로그인 화면(xauth.coupang.com 2단계 인증 등)으로 넘어가면 우리 화면 읽기가 안 돌아서 풀린 줄 몰랐음 (2026-12-16 19:53 폰)
 // → 탭 주소만 보고 알림. 로그인 화면에서는 아무것도 누르거나 넣지 않음
 const isLoginUrl = u => /^https:\/\/(xauth|login|accounts?)\.coupang\.com\//.test(u || '') || /^https:\/\/partner\.coupangeats\.com\/.*(login|signin)/i.test(u || '');
-chrome.tabs.onUpdated.addListener((id, ch, tab) => { const u = ch.url || (ch.status === 'complete' && tab && tab.url); if (u && isLoginUrl(u)) loginLost(); });
+chrome.tabs.onUpdated.addListener((id, ch, tab) => { const u = ch.url || (ch.status === 'complete' && tab && tab.url); if (u && isLoginUrl(u)) { loginLost(); if (ch.status === 'complete') setTimeout(() => autoLogin(id), 4000); } });
 async function loginTabOpen() { try { const t = await chrome.tabs.query({}); return t.some(x => isLoginUrl(x.url)); } catch (e) { return false; } }
+// 다시 로그인 (사용자 2026-12-17 00:53 카드 선택 "자동으로 누르기 (1시간 1번)"): 파이어폭스가 꺼졌다 켜지면 '브라우저 닫으면 끝' 쿠키가 사라져 로그인 화면이 뜸(12/17 00:5x 폰).
+// 파이어폭스가 이미 아이디·비밀번호를 채워 둔 경우에만 [로그인] 버튼을 한 번 누름. 우리는 아이디·비번을 읽거나 넣지 않음.
+// 1시간에 1번만(계정 잠김 방지), 인증번호(2단계) 화면이면 아무것도 안 하고 알림만.
+async function autoLogin(id) {
+  try {
+    const { autoLoginAt, autoLoginOff } = await st.get(['autoLoginAt', 'autoLoginOff']);
+    if (autoLoginOff || (autoLoginAt && Date.now() - autoLoginAt < 60 * 60e3)) return;
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const t = (document.body && document.body.innerText) || '';
+      if (/인증\s*번호|인증\s*코드|2단계|OTP/i.test(t)) return 'otp';
+      const pw = [...document.querySelectorAll('input[type=password]')].filter(vis);
+      if (pw.length !== 1) return 'nopw';
+      const id = [...document.querySelectorAll('input[type=text],input[type=email],input:not([type])')].filter(vis)[0];
+      if (!id || !id.value || !pw[0].value) return 'empty';
+      const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^로그인$/.test((e.innerText || e.value || '').trim()));
+      if (!b) return 'nobtn';
+      b.click(); return 'clicked';
+    } });
+    const res = r && r.result;
+    if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); }
+    else if (res === 'otp') await hist('인증번호 화면 · 사람 필요');
+    else if (res === 'empty') await hist('자동 로그인 못 함 (아이디·비번 비어 있음)');
+  } catch (e) {}
+}
 async function collect(force) {
   const { key, riderUrl, scout, settleWant } = await st.get(['key', 'riderUrl', 'scout', 'settleWant']);
   if (!key) { badge('키', '#c9a84c'); return; }
@@ -110,7 +135,7 @@ async function collect(force) {
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
   await hist(force ? '시도(지금 보내기)' : '시도');
   // 로그인 화면 탭만 남아 있으면 새 탭을 또 열지 않음 (열어도 로그인 화면으로 넘어감)
-  if (!force && await loginTabOpen()) { let p = []; try { p = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {} if (!p.length) { await loginLost(); return; } }
+  if (!force && await loginTabOpen()) { let p = []; try { p = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {} if (!p.length) { await loginLost(); try { const L = (await chrome.tabs.query({})).filter(x => isLoginUrl(x.url)); if (L[0]) { await chrome.tabs.reload(L[0].id); } } catch (e) {} return; } }
   // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
   const how = await openDash(force);
   await st.set({ tryHow: how, injected: 0 });
