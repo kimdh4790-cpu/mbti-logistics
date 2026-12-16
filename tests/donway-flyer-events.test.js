@@ -133,3 +133,12 @@ test('친구 초대 4주가 두 달에 걸치면 지난 정산서 값을 이어 
   const m = g._dwRefMerge(jan, dec);
   assert.deepStrictEqual(m[0].weeks.map(x => [x.me, x.fr, x.amt]), [[210, 220, 100000], [205, 100, 0], [201, 202, 100000], [230, 240, 100000]]);
 });
+test('설정 저장 때 친구 초대 등록은 서버 최신 값 유지 (2026-12-16)', () => {
+  const g = new Function(src.slice(a, b) + '\nreturn _dwRefKeep;')();
+  const stale = { events: [{ id: 'evinv200', type: 'ref', min: 200, amt: 100000 }], evSets: [{ from: '2026-12-16', events: [{ id: 'evinv200', type: 'ref', min: 200, amt: 100000 }] }] };
+  const fresh = { events: [{ id: 'evinv200', type: 'ref', pairs: [{ by: '신우철4978', to: '정교현', d: '2026-12-16' }] }] };
+  const o = g(stale, fresh);
+  assert.strictEqual(o.events[0].pairs.length, 1);
+  assert.strictEqual(o.evSets[0].events[0].pairs[0].to, '정교현');
+  assert.strictEqual(o.events[0].amt, 100000);
+});

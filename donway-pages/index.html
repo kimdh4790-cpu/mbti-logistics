@@ -14953,6 +14953,12 @@ function _dwRefUnion(cfg){
     Object.keys(e.refs||{}).forEach(function(k){u.refs[k]=u.refs[k]?u.refs[k]+','+e.refs[k]:e.refs[k];});});});
   return U;
 }
+// 설정 저장 때 친구 초대 등록(pairs·refs)은 서버의 최신 값으로 (사용자 2026-12-16 '신우철4978 → 정교현' 등록이 사라짐):
+//  설정 화면은 열 때 이벤트를 복사해 두므로, 그 뒤 다른 화면·기기에서 등록한 초대가 설정 저장으로 지워질 수 있었음. 초대 등록은 '친구 초대 등록' 카드에서만 바뀜
+function _dwRefKeep(po,fresh){
+  var U=_dwRefUnion(fresh||{}),fix=function(evs){return (evs||[]).map(function(e){if(!e||e.type!=='ref'||!e.id)return e;var u=U[e.id]||{pairs:[],refs:{}};return Object.assign({},e,{pairs:u.pairs,refs:u.refs});});};
+  return Object.assign({},po,{events:fix(po.events),evSets:(po.evSets||[]).map(function(x){return Object.assign({},x,{events:fix(x.events)});})});
+}
 // 모든 기간의 이벤트(아이디 기준 한 번씩) — 표 칸 만들기용
 function _dwEvAll(cfg){var seen={},o=[],U=_dwRefUnion(cfg);_dwEvPeriods(cfg).forEach(function(p){p.events.forEach(function(e,i){var id=e.id||('ev'+i);if(!seen[id]){seen[id]=1;o.push(e.type==='ref'&&U[id]?Object.assign({},e,U[id]):e);}});});return o;}
 function _dwEatsEvents(weeks,cfg,manual,rider,wkCnt){
@@ -15428,6 +15434,7 @@ window._dwEatsInlineSave=function(){
   var po=_dwPerOut('dw');if(po.err){toast(po.err);return;}
   var did=_CU.dealerId||_CU.uid||'',nc;
   _dwEatsCfgSync(did).then(function(){
+  po=_dwRefKeep(po,_dwEatsCfg()); // 친구 초대 등록은 방금 받은 서버 값 유지 (2026-12-16)
   nc=Object.assign({},_dwEatsCfg(),{marginType:mg.marginType,marginVal:mg.marginVal,overMin:mg.overMin,overAmt:mg.overAmt,events:po.events,
     evAcc:po.evAcc,evAvg:po.evAvg,overGate:po.overGate,evSets:po.evSets,dedV:2});
   var nfe=document.getElementById('dw-in-nf');if(nfe)nc.noFeeFrom=nfe.value||'';nc.perfFrom=''; // 프로모션은 총 건수로 (2026-12-14, 실적 판정 끔)
@@ -15516,6 +15523,11 @@ function _dwRefCard(k,c,wl,list){
       +'<div id="'+u+'" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px"><input type="text" list="dw-ref-names-'+k+'" class="dw-ref-to" placeholder="초대받은 기사 이름" aria-label="'+esc(nm)+'이 초대한 기사 이름" style="min-height:44px;min-width:0">'
       +'<input type="date" class="dw-ref-d" aria-label="초대일" style="min-height:44px;min-width:0"><button type="button" class="bs-btn" style="min-height:44px;font-size:12px;white-space:nowrap" data-by="'+esc(nm)+'" onclick="_dwRefAdd(\''+k+'\',\''+esc(id)+'\',this.getAttribute(\'data-by\'),\''+u+'\')">초대 등록</button></div></div>';
   }).join('');
+  // 초대받았지만 아직 정산 자료가 없는 기사(새 기사)도 한 줄로 보여 줌 (2026-12-16 '명단에 정교현이 없네')
+  var names=list.map(function(r){return r.name;}),nw={};
+  P.forEach(function(p){if(!p||!p.to)return;var t=RK(p.to);if(names.indexOf(t)>=0)return;(nw[t]=nw[t]||[]).push(p);});
+  rows+=Object.keys(nw).map(function(t){return '<div style="border-top:1px solid var(--border);padding:10px 0;display:grid;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>'+esc(t)+'</b><span class="bs-sub">정산 자료 아직 없음</span></div>'
+    +nw[t].map(function(p){return '<div class="bs-sub">'+esc(RK(p.by))+'의 초대로 들어옴 · '+md(p.d)+'</div>';}).join('')+'</div>';}).join('');
   return '<div class="bs-card" data-s="settle"><div class="bs-h">친구 초대 등록</div>'
     +'<div class="bs-sub">초대한 기사 줄에 초대받은 기사 이름과 초대일을 넣고 \'초대 등록\'을 누르세요. 초대일이 든 주(한 주 = '+esc(wl)+')부터 '+(e.weeks||4)+'주 동안, 그 주에 <b>두 기사 모두</b> '+_bsW(e.min||0)+'건 이상이면 두 사람 각각 '+_bsW(e.amt)+'원이 그 주 정산(지급)분에 자동으로 확정돼요. 한 명이라도 못 채우면 그 주는 둘 다 미적용이에요. 주가 끝난 뒤(정산표 받기 전)에 등록해도 그 주로 들어가요.</div>'
     +'<datalist id="dw-ref-names-'+k+'">'+_dwRefNames(list,DV).map(function(n){return '<option value="'+esc(n)+'">';}).join('')+'</datalist>'+rows+'</div>';
@@ -18965,6 +18977,7 @@ window._bsSaveCfg=function(){
   var v=function(id){return parseFloat(document.getElementById(id).value);};
   var pc=function(id){return Math.max(0,Math.min(100,v(id)||0));};
   var po=_dwPerOut('bs');if(po.err){toast(po.err);return;}
+  po=_dwRefKeep(po,c); // 친구 초대 등록은 설정 화면 복사본 말고 현재 값 유지 (2026-12-16)
   var md=(document.querySelector('[data-mode].on')||{}).getAttribute?document.querySelector('[data-mode].on').getAttribute('data-mode'):c.mode;
   if(md==='over'&&!(v('bs-ovamt')>0)){toast('초과 건당 추가 금액을 넣어 주세요');return;}
   var P={mode:md==='over'?'over':'tier',ovMin:Math.max(0,Math.round(v('bs-ovmin')||0)),ovAmt:Math.max(0,Math.round(v('bs-ovamt')||0)),events:po.events,evAcc:po.evAcc,evAvg:po.evAvg,evSets:po.evSets,tiers:t,acc:v('bs-acc'),wh:pc('bs-wh'),emp:pc('bs-emp'),ind:pc('bs-ind'),bkT:document.getElementById('bs-bkt').value==='pct'?'pct':'won',bkV:Math.max(0,v('bs-bkv')||0),dfT:document.getElementById('bs-dft').value==='pct'?'pct':'won',dfV:Math.max(0,v('bs-dfv')||0)};
