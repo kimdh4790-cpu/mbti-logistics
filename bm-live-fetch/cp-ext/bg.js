@@ -99,6 +99,39 @@ async function loginLost() {
 // → 탭 주소만 보고 알림. 로그인 화면에서는 아무것도 누르거나 넣지 않음
 const isLoginUrl = u => /^https:\/\/(xauth|login|accounts?)\.coupang\.com\//.test(u || '') || /^https:\/\/partner\.coupangeats\.com\/.*(login|signin)/i.test(u || '');
 chrome.tabs.onUpdated.addListener((id, ch, tab) => { const u = ch.url || (ch.status === 'complete' && tab && tab.url); if (u && isLoginUrl(u)) { loginLost(); if (ch.status === 'complete') setTimeout(() => autoLogin(id), 4000); } });
+// 인증번호 원격 입력 (사용자 2026-12-17 "폰은 집에 두는데"): 사람이 자기 폰 DONWAY 화면에 넣은 번호를 서버에서 받아 쿠팡 인증 칸에 채움.
+// 메일은 읽지 않음. 10초마다 최대 8분 기다림. 번호는 저장하지 않음
+let otpBusy = false;
+async function otpWait(id) {
+  if (otpBusy) return; otpBusy = true;
+  try {
+    const { key } = await st.get('key'); if (!key) return;
+    const end = Date.now() + 8 * 60e3;
+    while (Date.now() < end) {
+      await new Promise(r => setTimeout(r, 10e3));
+      let t; try { t = await chrome.tabs.get(id); } catch (e) { return; }
+      if (!t || !isLoginUrl(t.url)) return; // 이미 넘어감
+      let code = '';
+      try { const r = await fetch(API.replace('/api/cp-live-push', '/api/cp-otp-pull'), { method: 'POST', headers: { 'X-Bm-Key': key } }); const j = await r.json(); code = (j && j.code) || ''; } catch (e) {}
+      if (!/^\d{4,8}$/.test(code)) continue;
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [code], func: code => {
+        const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const ins = [...document.querySelectorAll('input')].filter(e => vis(e) && !/hidden|password|checkbox|radio|submit|button/.test(e.type || ''));
+        const inp = ins.find(e => /one-time-code/.test(e.autocomplete || '') || /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || ''))) || (ins.length === 1 ? ins[0] : null);
+        if (!inp) return 'noinput';
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(inp, code);
+        inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+        const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^(확인|인증|인증하기|다음|로그인|제출)$/.test((e.innerText || e.value || '').trim()));
+        if (!b) return 'nobtn';
+        setTimeout(() => b.click(), 300); return 'ok';
+      } });
+      const res = r && r.result;
+      await hist(res === 'ok' ? '인증번호 받아 넣음 (원격 입력)' : '인증번호 받았는데 못 넣음 (' + res + ')');
+      return;
+    }
+    await hist('인증번호 8분 기다렸는데 안 옴');
+  } catch (e) {} finally { otpBusy = false; }
+}
 async function loginTabOpen() { try { const t = await chrome.tabs.query({}); return t.some(x => isLoginUrl(x.url)); } catch (e) { return false; } }
 // 다시 로그인 (사용자 2026-12-17 00:53 카드 선택 "자동으로 누르기 (1시간 1번)"): 파이어폭스가 꺼졌다 켜지면 '브라우저 닫으면 끝' 쿠키가 사라져 로그인 화면이 뜸(12/17 00:5x 폰).
 // 파이어폭스가 이미 아이디·비밀번호를 채워 둔 경우에만 [로그인] 버튼을 한 번 누름. 우리는 아이디·비번을 읽거나 넣지 않음.
@@ -121,10 +154,11 @@ async function autoLogin(id) {
       b.click(); return 'clicked';
     } });
     const res = r && r.result;
-    if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); }
+    if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); setTimeout(() => autoLogin(id), 8000); }
     else if (res === 'otp') {
       // 인증번호는 사람이 넣음 → DONWAY 앱 알림으로 대리점 폰에 바로 알림 (1시간에 1번)
       if (!otpSentAt || Date.now() - otpSentAt > 60 * 60e3) { await hist('인증번호 화면 · 사람 필요 (앱 알림 보냄)'); await post({ needLogin: true, reason: 'otp' }); await st.set({ otpSentAt: Date.now(), loginSentAt: Date.now() }); }
+      otpWait(id);
     }
     else if (res === 'empty') await hist('자동 로그인 못 함 (아이디·비번 비어 있음)');
   } catch (e) {}
