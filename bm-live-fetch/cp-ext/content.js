@@ -200,13 +200,14 @@
       await scrollAll();
       const sv = P.parseDash(body());
       if (P.looksValid(sv)) sites[nm] = sv; else { errs.push(nm + ' 숫자 없음'); await keepText(nm + ' 숫자 없음'); }
-      const cur = P.looksValid(allV) ? allV : sumSites(sites);
+      const cur = sumSites(sites) || (P.looksValid(allV) ? allV : null);
       if (cur) { cur.hubs = hubs.length ? hubs : names.map(n => ({ n })); await save(cur, sites, riders.length ? riders : null, false); }
       // 거점 '라이더 현황' 버튼 화면은 오프라인 라이더 이름 목록뿐(2026-12-15 폰) → 기사별은 아래 시계 메뉴 표에서 읽음
     }
     // 전체 탭으로 돌려 둠
     const a2 = btn('전체', true); if (a2 && names.length) await tryStep('전체 복귀', () => press(a2));
-    const vals = P.looksValid(allV) ? allV : sumSites(sites);
+    // 전체 숫자는 거점 숫자를 더한 값을 먼저 씀. '전체' 탭 글자는 저녁에 다른 칸(현재 시간대 등)을 집어 6.9%·배정 35처럼 틀린 적 있음 (2026-12-16 19:05 폰, 거점 합은 43.5%)
+    const vals = sumSites(sites) || (P.looksValid(allV) ? allV : null);
     if (!vals) await keepText('숫자 없음');
     if (!vals) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip(), err: errs.join(' / ').slice(0, 120) }) });
     vals.hubs = hubs.length ? hubs : names.map(n => ({ n }));
