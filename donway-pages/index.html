@@ -14953,7 +14953,7 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
       if(gv&&gavg<gv)gm.push('일평균 '+gavg+'건 (기준 '+gv+'건)');
       if(gm.length){w.overOff=gm.join(' · ');w.overPay=0;}}
     w.gross=w.basePay+w.overPay;
-    w.breakdown=[{kind:'base',label:_cpNoFee(cfg,w.week)?(w.rp!=null?'쿠팡 정산 예정금액(부가세 제외) − 단가 수수료 (마진 '+_cpSeFee(cfg)+'% · 쿠팡 지급 '+W(w.cp)+'원 − '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(+cfg.nfPct||0)+'%'):w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
+    w.breakdown=[{kind:'base',label:_cpNoFee(cfg,w.week)?(w.rp!=null?'쿠팡 정산 예정금액(부가세 제외)'+(_cpSeFee(cfg)?' − 단가 수수료 '+_cpSeFee(cfg)+(cfg.marginType==='won'?'원':'%'):' (단가 수수료 0%)')+' · 쿠팡 총 지급 '+W(w.cp)+'원 중 쿠팡 쪽 공제 '+W(w.margin)+'원은 정산 예정금액에 이미 빠져 있음':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(+cfg.nfPct||0)+'%'):w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
     if(w.over>0)w.breakdown.push({kind:'over',label:(oMin+1)+'건째부터 '+w.over+'건 × '+W(oAmt)+'원'+(w.pcOn?' (쿠팡 실적 기준)':'')+(w.overOff?' · '+w.overOff+' 미달로 미적용':''),count:w.over,rate:oAmt,pay:w.overPay});
     w.topRate=0;
   });
@@ -15230,7 +15230,7 @@ function _dwEatsDetailHtml(r, cfg){
       +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:6px"><span>'+(w.week?esc(w.week.slice(5))+' ~ '+esc(w.weekEnd.slice(5)):'날짜 미상')+'</span><span style="color:#6d28d9">'+(w.count>topMin?'추가지급 '+(w.count-topMin)+'건':'추가지급까지 '+(topMin-w.count+1)+'건')+'</span></div>'
       +'<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3)"><span>추가지급 '+(topMin+1)+'건째부터 · 건당 '+oAmt.toLocaleString()+'원</span><span style="color:#6d28d9;font-weight:700">'+w.count+'건 / '+(topMin+1)+'건</span></div>'
       +'<div style="height:8px;background:var(--bg3);border-radius:99px;margin:6px 0 8px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,pct)+'%;background:#6d28d9;border-radius:99px"></div></div>'
-      +(w.margin!=null&&!_cpMarginOff(cfg)?row('회사 마진 ('+_dwMarginLabel(cfg)+')','<span style="color:#b45309">'+W(w.margin)+'</span>','font-size:12px;color:var(--text3)'):'')
+      +(w.margin!=null&&!_cpMarginOff(cfg)&&!_cpNoFee(cfg,w.week)?row('회사 마진 ('+_dwMarginLabel(cfg)+')','<span style="color:#b45309">'+W(w.margin)+'</span>','font-size:12px;color:var(--text3)'):'')
       +w.breakdown.map(function(b){return row(_dwBdTxt(b)+(b.label?'':' ('+b.count+'건)'),W(b.pay),'font-size:12px');}).join('')
       +row('주 세전',W(w.gross),'font-size:12px;font-weight:800;border-top:1px dashed var(--border);margin-top:4px;padding-top:6px')
     +'</div>';
