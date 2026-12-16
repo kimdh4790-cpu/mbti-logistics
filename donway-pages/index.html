@@ -15025,8 +15025,9 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
         var ids=(Array.isArray(rider)?rider:[rider]).filter(function(x){return x!=null&&x!=='';}).map(String),act=0,sum=0,okN=0,miss=[];
         var lvl=function(a,b){var t=null;T.forEach(function(x){if(a>=x.min&&b>=x.min)t=x;});return t;};
         _dwEvRefDates({refs:e.refs},rider).forEach(function(d){if(inW(d)){act++;var t=lvl(w.count,1e9);if(t){okN++;sum+=t.amt;}}}); // 예전 방식(날짜만): 본인 건수만
-        (Array.isArray(e.pairs)?e.pairs:[]).forEach(function(p){if(!p)return;var me=ids.indexOf(String(p.by))>=0?'by':ids.indexOf(String(p.to))>=0?'to':'';if(!me||!inW(p.d))return;
-          var pt=me==='by'?p.to:p.by,pn=+(((wkCnt||{})[pt]||{})[w.week])||0,t=lvl(w.count,pn);act++;if(t){okN++;sum+=t.amt;}else if(w.count>=mn3)miss.push(pt+' '+pn+'건');});
+        var rk=Object.keys(wkCnt||{}).concat(ids),RK=function(x){return _dwRefKey(x,rk,typeof window!=='undefined'?window._dwRefDrvs:null);}; // 손으로 넣은 새 기사 이름 → 정산 키 (2026-12-16)
+        (Array.isArray(e.pairs)?e.pairs:[]).forEach(function(p){if(!p)return;var pb=RK(p.by),pto=RK(p.to),me=ids.indexOf(String(pb))>=0?'by':ids.indexOf(String(pto))>=0?'to':'';if(!me||!inW(p.d))return;
+          var pt=me==='by'?pto:pb,pn=+(((wkCnt||{})[pt]||{})[w.week])||0,t=lvl(w.count,pn);act++;if(t){okN++;sum+=t.amt;}else if(w.count>=mn3)miss.push(pt+' '+pn+'건');});
         if(!act)return; // 이 주에 적용 기간인 초대가 없으면 줄을 만들지 않음
         it.cnt=act;it.min=mn3;
         it.note='초대 '+act+'명 적용 주 · '+w.count+'건 (기준 둘 다 '+T.map(function(x){return x.min+'건 '+W(x.amt)+'원';}).join(' / ')+')';
@@ -15071,6 +15072,20 @@ function _dwEvTiers(e){var t=(Array.isArray(e&&e.tiers)?e.tiers:[]).map(function
 function _dwEvSteps(e){return (Array.isArray(e&&e.steps)?e.steps:[]).map(function(s){return {d:Math.max(0,Math.min(7,Math.round(+s.d||0))),a:Math.max(0,Math.round(+s.a||0))};}).filter(function(s){return s.d>0&&s.a>0;}).sort(function(x,y){return x.d-y.d;});}
 // 요일 목록 (0=일 … 6=토)
 function _dwEvDows(e){var o=[];(Array.isArray(e&&e.dows)?e.dows:[]).forEach(function(d){d=Math.round(+d);if(d>=0&&d<=6&&o.indexOf(d)<0)o.push(d);});return o.sort(function(a,b){return ((a+6)%7)-((b+6)%7);});}
+// 친구 초대 이름 맞추기 (사용자 2026-12-16 '명단에 안나와서 수기등록함, 배달기사관리에는 있는데'):
+//  정산 명단에 아직 없는 새 기사는 숫자 없이 '정교현'처럼 손으로 등록됨 → 나중에 엑셀에 '정교현1234'로 들어오면 같은 사람으로 이어 줌
+//  ① 키가 똑같으면 그대로 ② 숫자 없는 이름이면 '그 이름+숫자4자리' 키가 하나뿐일 때 그 키 ③ 여럿이면 배달 기사 관리 연락처 끝 4자리로 고름 ④ 못 고르면 그대로(미연결)
+function _dwRefBase(x){return String(x==null?'':x).replace(/\s/g,'').replace(/\d{4}$/,'');}
+function _dwRefKey(nm,keys,drvs){
+  nm=String(nm==null?'':nm).trim();if(!nm||!keys||!keys.length)return nm;
+  if(keys.indexOf(nm)>=0)return nm;
+  var b=_dwRefBase(nm);if(!b||b!==nm.replace(/\s/g,''))return nm; // 숫자 붙은 이름은 정확히 같을 때만
+  var c=[];keys.forEach(function(k){k=String(k);if(/\d{4}$/.test(k)&&_dwRefBase(k)===b&&c.indexOf(k)<0)c.push(k);});
+  if(c.length===1)return c[0];
+  if(c.length>1){var t4={};(drvs||[]).forEach(function(d){if(d&&!d.dlvDeleted&&_dwRefBase(d.name||d.driverName)===b){var x=String(d.phone||'').replace(/\D/g,'').slice(-4);if(x)t4[x]=1;}});
+    var c2=c.filter(function(k){return t4[String(k).slice(-4)];});if(c2.length===1)return c2[0];}
+  return nm;
+}
 // 친구 초대 시작일: 이벤트 설정 refs{기사키:'YYYY-MM-DD,…'}
 function _dwEvRefDates(e,rider){
   var ids=(Array.isArray(rider)?rider:[rider]).filter(function(x){return x!=null&&x!=='';}).map(String),v=[];
@@ -15458,26 +15473,34 @@ function _cpEvCard(results,c,did,ym){
 //  두 기사 모두 초대일이 든 주부터 N주 동안, 각자 그 주 건수가 기준 이상이면 1명당 금액 확정 (판정은 이벤트 계산 _dwEatsEvents)
 // 표 칸: 누구를 초대했는지/누구의 초대인지 (등록은 아래 '친구 초대 등록' 카드)
 function _dwRefWho(e,nm){
-  var md=function(d){return String(d||'').slice(5).replace('-','.');};
-  return (Array.isArray(e.pairs)?e.pairs:[]).map(function(p){return p.by===nm?'<div style="font-size:10px;color:var(--text3)">'+esc(p.to)+' 초대 · '+md(p.d)+'</div>':p.to===nm?'<div style="font-size:10px;color:var(--text3)">'+esc(p.by)+'의 초대 · '+md(p.d)+'</div>':'';}).join('');
+  var md=function(d){return String(d||'').slice(5).replace('-','.');},rk=(window._dwRefKeys||[]).concat([nm]),RK=function(x){return _dwRefKey(x,rk,window._dwRefDrvs);};
+  return (Array.isArray(e.pairs)?e.pairs:[]).map(function(p){var pb=RK(p.by),pt=RK(p.to);return pb===nm?'<div style="font-size:10px;color:var(--text3)">'+esc(pt)+' 초대 · '+md(p.d)+'</div>':pt===nm?'<div style="font-size:10px;color:var(--text3)">'+esc(pb)+'의 초대 · '+md(p.d)+'</div>':'';}).join('');
 }
 // '친구 초대 등록' 카드: 기사마다 한 줄 — 초대한 기사 옆에 초대받은 기사 이름·초대일 입력, 등록된 초대와 이번 정산 금액
 function _dwRefCard(k,c,wl,list){
   var e=_dwEvAll(c).filter(function(x){return x.type==='ref';})[0];if(!e)return '';
   var id=e.id,P=Array.isArray(e.pairs)?e.pairs:[],md=function(d){return String(d||'').slice(5).replace('-','.');};
   var amtOf=function(r){return (r.evItems||[]).filter(function(x){return x.id===id&&x.ok;}).reduce(function(a,x){return a+x.amt;},0);};
+  // 손으로 넣은 새 기사 이름(숫자 없음)은 정산 명단에 '이름+숫자'로 들어오면 그 사람으로 이어서 보여 줌 (2026-12-16)
+  var DV=(k==='bs'?window._bsDrivers:window._cpDrvs)||[],rk=list.map(function(r){return r.name;}).concat(window._dwRefKeys||[]),RK=function(x){return _dwRefKey(x,rk,DV);};
   var rows=list.map(function(r,ri){
-    var nm=r.name,mine=P.map(function(p,i){return {p:p,i:i};}).filter(function(o){return o.p.by===nm;}),got=P.filter(function(p){return p.to===nm;}),amt=amtOf(r),u='dwref-'+k+'-'+ri;
+    var nm=r.name,mine=P.map(function(p,i){return {p:Object.assign({},p,{to:RK(p.to)}),i:i,raw:p};}).filter(function(o){return RK(o.raw.by)===nm;}),got=P.filter(function(p){return RK(p.to)===nm;}),amt=amtOf(r),u='dwref-'+k+'-'+ri;
     return '<div style="border-top:1px solid var(--border);padding:10px 0;display:grid;gap:6px">'
       +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>'+esc(nm)+'</b>'+(amt?'<b style="color:#15803d">친구 초대 +'+_bsW(amt)+'원</b>':(mine.length||got.length?'<span class="bs-sub">이번 정산 미달</span>':''))+'</div>'
       +mine.map(function(o){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px"><span>'+esc(o.p.to)+' 초대 · '+md(o.p.d)+'</span><button type="button" onclick="_dwRefDel(\''+k+'\',\''+esc(id)+'\','+o.i+')" aria-label="'+esc(o.p.to)+' 초대 삭제" style="min-height:40px;min-width:44px;border:none;background:#fee2e2;color:#dc2626;border-radius:8px;cursor:pointer">삭제</button></div>';}).join('')
-      +got.map(function(p){return '<div class="bs-sub">'+esc(p.by)+'의 초대로 들어옴 · '+md(p.d)+'</div>';}).join('')
+      +got.map(function(p){return '<div class="bs-sub">'+esc(RK(p.by))+'의 초대로 들어옴 · '+md(p.d)+'</div>';}).join('')
       +'<div id="'+u+'" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px"><input type="text" list="dw-ref-names-'+k+'" class="dw-ref-to" placeholder="초대받은 기사 이름" aria-label="'+esc(nm)+'이 초대한 기사 이름" style="min-height:44px;min-width:0">'
       +'<input type="date" class="dw-ref-d" aria-label="초대일" style="min-height:44px;min-width:0"><button type="button" class="bs-btn" style="min-height:44px;font-size:12px;white-space:nowrap" data-by="'+esc(nm)+'" onclick="_dwRefAdd(\''+k+'\',\''+esc(id)+'\',this.getAttribute(\'data-by\'),\''+u+'\')">초대 등록</button></div></div>';
   }).join('');
   return '<div class="bs-card" data-s="settle"><div class="bs-h">친구 초대 등록</div>'
     +'<div class="bs-sub">초대한 기사 줄에 초대받은 기사 이름과 초대일을 넣고 \'초대 등록\'을 누르세요. 초대일이 든 주(한 주 = '+esc(wl)+')부터 '+(e.weeks||4)+'주 동안, 그 주에 <b>두 기사 모두</b> '+_bsW(e.min||0)+'건 이상이면 두 사람 각각 '+_bsW(e.amt)+'원이 그 주 정산(지급)분에 자동으로 확정돼요. 한 명이라도 못 채우면 그 주는 둘 다 미적용이에요. 주가 끝난 뒤(정산표 받기 전)에 등록해도 그 주로 들어가요.</div>'
-    +'<datalist id="dw-ref-names-'+k+'">'+list.map(function(r){return '<option value="'+esc(r.name)+'">';}).join('')+'</datalist>'+rows+'</div>';
+    +'<datalist id="dw-ref-names-'+k+'">'+_dwRefNames(list,DV).map(function(n){return '<option value="'+esc(n)+'">';}).join('')+'</datalist>'+rows+'</div>';
+}
+// 초대받은 기사 고르기 목록: 정산 명단 + 배달 기사 관리에만 있는 기사(아직 엑셀에 없는 새 기사, 2026-12-16)
+function _dwRefNames(list,drvs){
+  var o=[],bs={};list.forEach(function(r){if(r&&r.name&&o.indexOf(r.name)<0){o.push(r.name);bs[_dwRefBase(r.name)]=1;}});
+  (drvs||[]).forEach(function(d){var n=String((d&&(d.name||d.driverName))||'').trim();if(!n||d.dlvDeleted||bs[_dwRefBase(n)])return;bs[_dwRefBase(n)]=1;o.push(n);});
+  return o;
 }
 function _dwRefSaveEvs(k,fn,msg){
   // 같은 친구 초대 이벤트가 여러 기간 세트에 있으면 모두 같은 등록 목록으로 (2026-12-08)
@@ -15816,6 +15839,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     _dwEatsMonthDays(dl,(window._dwAdjDaily||{})[d.name],ym,ECFG.weekStart).forEach(function(x){var wk=_dwEatsWeekKey(x.date,ECFG.weekStart);if(!wk)return;var m=WKCNT[d.name]||(WKCNT[d.name]={});
       var pf=_cpPerfOn(ECFG,wk)?_cpPerfGet(window._cpRejAll,x.date,d.name):null;m[wk]=(m[wk]||0)+(pf!=null?pf:(+x.orders||0));});}); // 실적 기준 주는 쿠팡 실적 건수 (2026-12-11)
   Object.keys(WKCNT).forEach(function(nm){Object.keys(WKCNT[nm]).forEach(function(wk){WKCNT[nm][wk]=Math.floor(Math.round(WKCNT[nm][wk]*10)/10+1e-9);});});
+  window._dwRefKeys=Object.keys(WKCNT);window._dwRefDrvs=window._cpDrvs||[]; // 친구 초대 이름 맞추기 (2026-12-16)
   // 기사별 집계
   var results=drivers.map(function(d){
     var preTax=Math.round(d.amount||0);
@@ -18493,6 +18517,7 @@ function _bsWeekCalc(){
   // 친구 초대 '둘 다 성공' 판정용: 라이더 이름·키별 이번 주 건수 (2026-12-08)
   var WKC={};Object.keys(grp).forEach(function(t){var n=0;grp[t].forEach(function(k){var dd=(doc.riders[k]||{}).days||{};Object.keys(dd).forEach(function(x){n+=+dd[x].done||0;});});
     var o={};o[doc.week]=n;WKC[t]=o;if(doc.riders[t]&&doc.riders[t].name)WKC[doc.riders[t].name]=o;});
+  window._dwRefKeys=Object.keys(WKC);window._dwRefDrvs=window._bsDrivers||[]; // 친구 초대 이름 맞추기 (2026-12-16)
   return Object.keys(grp).map(function(t){
     var ks=grp[t].sort(function(a,b){return a===t?-1:b===t?1:0;}),rd,sl;
     if(ks.length===1){rd=doc.riders[t];sl=sla[t];}
