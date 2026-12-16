@@ -20736,7 +20736,7 @@ function _cpDrvMainHtml(){
   var cw=_cpDrvSelWk(H),isNow=cw===_cpNowWk();
   var WK=_cpDrvWeekSum(H,cw),S=WK.S,W=WK.W,md=function(D){return (+D.slice(5,7))+'.'+(+D.slice(8,10))+'('+_bmDow(D)+')';};
   var dn=Math.round(S.done*10)/10,A=dn+S.rej>0?Math.round(dn/(dn+S.rej)*1000)/10:null;
-  var card=_clPvCard({title:isNow?'이번 주 내 배달':_cpWkName(cw)==='지난주'?'지난주 내 배달':(md(cw)+' 주 내 배달'),tag:W.length+'일 쌓임',sub:md(WK.ws)+' ~ '+md(WK.we)+' · 배달정보 누적',acc:A,done:dn,pk:S.pk,perfNote:1,
+  var card=!W.length?'<div style="background:var(--bg2);border-radius:16px;padding:22px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6;margin-bottom:14px">'+(isNow?'이번 주는 아직 쌓인 기록이 없어요.<br>하루가 지나면 전날 기록이 여기 쌓여요. ‹ 를 누르면 지난주를 볼 수 있어요.':'이 주는 기록이 없어요.')+'</div>':_clPvCard({title:isNow?'이번 주 내 배달':_cpWkName(cw)==='지난주'?'지난주 내 배달':(md(cw)+' 주 내 배달'),tag:W.length+'일 쌓임',sub:md(WK.ws)+' ~ '+md(WK.we)+' · 배달정보 누적',acc:A,done:dn,pk:S.pk,perfNote:1,
     stats:[['총 건수',dn,'건'],['실적',S.hasCpd?Math.round(S.perf*10)/10:null,'건'],['묶음배달',S.hasMulti?S.multi:null,'건'],['거절',Math.round(S.rej*10)/10,'건',S.rej?'color:#ff6b6b':''],['취소',S.can,'건'],['총 거리',S.km?Math.round(S.km*10)/10:null,'km']],
     foot:'쿠팡이츠 · 날마다 전날 기록이 쌓여요. 자세한 건 배달정보 탭에서 볼 수 있어요'});
   // 날짜별 막대 (이번 주)
@@ -20777,7 +20777,7 @@ function _cpDrvHistRows(){
 // 주(수~화) 시작일
 function _cpWkOf(L){var dw=new Date(Date.UTC(+L.slice(0,4),+L.slice(5,7)-1,+L.slice(8,10))).getUTCDay();return _bmAddDays(L,-((dw+4)%7));}
 // 기록이 있는 주들(최근 주 먼저) — 주마다 따로 남고 골라 볼 수 있게 (사용자 2026-12-11 "주마다 등록되면서 주마다 체크할 수 있게")
-function _cpDrvWeeks(H){var o=[];H.forEach(function(x){var w=_cpWkOf(x.date);if(o.indexOf(w)<0)o.push(w);});return o.sort().reverse();}
+function _cpDrvWeeks(H){var o=[_cpNowWk()];/* 오늘 주는 기록이 없어도 맨 앞 — 실시간 탭과 같은 주 (2026-12-16) */H.forEach(function(x){var w=_cpWkOf(x.date);if(o.indexOf(w)<0)o.push(w);});return o.sort().reverse();}
 // 오늘이 속한 주(수~화) 시작일 — 쿠팡 하루 = KST−6시간 (2026-12-16 '이번 주'가 지난주를 가리키던 것)
 function _cpNowWk(){return _cpWkOf(new Date(Date.now()+3*3600e3).toISOString().slice(0,10));}
 // 주 이름: 이번 주 / 지난주 / n주 전 (오늘 기준)
@@ -20787,7 +20787,7 @@ window._cpWkSel=function(w){window._cpWk=w;var dc=document.getElementById('dw-cl
 function _cpWkNav(H,cur){
   var ws=_cpDrvWeeks(H),i=ws.indexOf(cur),md=function(D){return (+D.slice(5,7))+'.'+(+D.slice(8,10))+'('+_bmDow(D)+')';};
   var b=function(w,l){var on=!!w;return '<button type="button"'+(on?' onclick="_cpWkSel(\''+w+'\')"':' disabled')+' style="min-width:44px;min-height:44px;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:'+(on?'var(--text)':'var(--text3)')+';opacity:'+(on?1:.4)+';font-weight:800;font-family:inherit;cursor:'+(on?'pointer':'default')+'">'+l+'</button>';};
-  return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">'+b(ws[i+1],'‹')+'<div style="flex:1;text-align:center"><div style="font-size:14px;font-weight:900">'+md(cur)+' ~ '+md(_bmAddDays(cur,6))+'</div><div style="font-size:11px;color:var(--text3)">'+_cpWkName(cur)+' · 기록 있는 주 '+ws.length+'개</div></div>'+b(i>0?ws[i-1]:'','›')+'</div>';
+  return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">'+b(ws[i+1],'‹')+'<div style="flex:1;text-align:center"><div style="font-size:14px;font-weight:900">'+md(cur)+' ~ '+md(_bmAddDays(cur,6))+'</div><div style="font-size:11px;color:var(--text3)">'+_cpWkName(cur)+' · 수~화</div></div>'+b(i>0?ws[i-1]:'','›')+'</div>';
 }
 function _cpDrvWeekSum(H,ws){
   // 고른 주(수~화), 안 고르면 가장 최근 날이 든 주
@@ -20805,6 +20805,7 @@ function _cpDrvHistHtml(){
   var head=function(l,v,c){return '<div style="display:flex;justify-content:space-between;margin:14px 0 6px"><span style="font-size:14px;font-weight:800">'+l+'</span><span style="font-size:14px;font-weight:800'+(c?';color:'+c:'')+'">'+v+'</span></div>';};
   var sub=function(l,v){return '<div style="display:flex;justify-content:space-between;padding:4px 0"><span style="font-size:13px;color:var(--text3)">'+l+'</span><span style="font-size:13px;font-weight:700">'+v+'</span></div>';};
   var sep='<div style="border-top:1px solid var(--border);margin-top:10px"></div>',md=function(D){return (+D.slice(5,7))+'.'+(+D.slice(8,10))+'('+_bmDow(D)+')';};
+  if(!W.length){var isNow=cw===_cpNowWk();return _cpWkNav(H,cw)+'<div style="background:var(--bg2);border-radius:16px;padding:22px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6;margin-bottom:14px">'+(isNow?'이번 주는 아직 쌓인 기록이 없어요.<br>하루가 지나면 전날 기록이 여기 쌓여요. ‹ 를 누르면 지난주를 볼 수 있어요.':'이 주는 기록이 없어요.')+'</div>';}
   var h=_cpWkNav(H,cw)+'<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:15px;font-weight:900">쿠팡이츠 배달정보</span><span style="font-size:11px;color:var(--text3)">'+md(ws)+' ~ '+md(we)+' · '+W.length+'일</span></div>';
   S.done=Math.round(S.done*10)/10;
   h+=head('총 건수 (프로모션 기준)',_clF(S.done)+'건')+(S.hasCpd?sub('실적 (쿠팡 인정)',_clF(Math.round(S.perf*10)/10)+'건'):'')+(S.hasMulti?sub('묶음배달',_clF(S.multi)+'건'):'')+(S.km?sub('총 거리',_clF(S.km,1)+'km'):'');
