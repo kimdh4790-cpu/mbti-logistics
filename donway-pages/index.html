@@ -15514,10 +15514,15 @@ function _dwRefCard(k,c,wl,list){
   var amtOf=function(r){return (r.evItems||[]).filter(function(x){return x.id===id&&x.ok;}).reduce(function(a,x){return a+x.amt;},0);};
   // 손으로 넣은 새 기사 이름(숫자 없음)은 정산 명단에 '이름+숫자'로 들어오면 그 사람으로 이어서 보여 줌 (2026-12-16)
   var DV=(k==='bs'?window._bsDrivers:window._cpDrvs)||[],rk=list.map(function(r){return r.name;}).concat(window._dwRefKeys||[]),RK=function(x){return _dwRefKey(x,rk,DV);};
+  // 배달 기사 관리에 있는데 이번 정산 자료가 없는 기사도 줄로 (사용자 2026-12-16 "배달기사 이름이 다 안 들어가 있네") — 숫자 없는 이름, 이 플랫폼·둘 다·미지정, 삭제 기사 제외
+  var inL={};list.forEach(function(r){inL[_dwRefBase(r.name)]=1;});
+  var ex=[];DV.forEach(function(d){if(!d||d.dlvDeleted)return;var n=String(d.name||d.driverName||'').trim(),pl=String(d.platform||d.deliveryPlatform||'').toLowerCase();if(!n||inL[_dwRefBase(n)])return;
+    if(pl&&pl!=='both'&&pl!==(k==='bs'?'bm':'cpe'))return;inL[_dwRefBase(n)]=1;ex.push({name:n,evItems:[],noData:1});});
+  ex.sort(function(a,b){return a.name.localeCompare(b.name,'ko');});list=list.concat(ex);
   var rows=list.map(function(r,ri){
     var nm=r.name,mine=P.map(function(p,i){return {p:Object.assign({},p,{to:RK(p.to)}),i:i,raw:p};}).filter(function(o){return RK(o.raw.by)===nm;}),got=P.filter(function(p){return RK(p.to)===nm;}),amt=amtOf(r),u='dwref-'+k+'-'+ri;
     return '<div style="border-top:1px solid var(--border);padding:10px 0;display:grid;gap:6px">'
-      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>'+esc(nm)+'</b>'+(amt?'<b style="color:#15803d">친구 초대 +'+_bsW(amt)+'원</b>':(mine.length||got.length?'<span class="bs-sub">이번 정산 미달</span>':''))+'</div>'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>'+esc(nm)+'</b>'+(amt?'<b style="color:#15803d">친구 초대 +'+_bsW(amt)+'원</b>':r.noData?'<span class="bs-sub">정산 자료 아직 없음</span>':(mine.length||got.length?'<span class="bs-sub">이번 정산 미달</span>':''))+'</div>'
       +mine.map(function(o){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px"><span>'+esc(o.p.to)+' 초대 · '+md(o.p.d)+'</span><button type="button" onclick="_dwRefDel(\''+k+'\',\''+esc(id)+'\','+o.i+')" aria-label="'+esc(o.p.to)+' 초대 삭제" style="min-height:40px;min-width:44px;border:none;background:#fee2e2;color:#dc2626;border-radius:8px;cursor:pointer">삭제</button></div>';}).join('')
       +got.map(function(p){return '<div class="bs-sub">'+esc(RK(p.by))+'의 초대로 들어옴 · '+md(p.d)+'</div>';}).join('')
       +'<div id="'+u+'" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px"><input type="text" list="dw-ref-names-'+k+'" class="dw-ref-to" placeholder="초대받은 기사 이름" aria-label="'+esc(nm)+'이 초대한 기사 이름" style="min-height:44px;min-width:0">'
