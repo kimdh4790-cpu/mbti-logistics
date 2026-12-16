@@ -105,3 +105,20 @@ test('초대 등록: 손으로 넣은 새 기사 이름(숫자 없음)은 엑셀
   c.events.find(e => e.id === 'evinv200').pairs = [{ by: '신우철4978', to: '정교현9999', d: '2026-12-05' }];
   assert.strictEqual(g('신우철4978', [40, 40, 40, 40, 40, 0, 0], W(200, 210)), 0);
 });
+test('기사 앱 친구 초대 칸 자료: 주마다 나·친구 건수, 둘 다 달성한 주만 금액 (2026-12-16)', () => {
+  const g = new Function(src.slice(a, b) + '\nreturn {_dwRefStmt,_dwRefSt};')();
+  const c = cfg({ evAvg: 0 });
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '신우철4978', to: '정교현', d: '2026-12-05' }];
+  const wk = { '신우철4978': { '2026-12-02': 210, '2026-12-09': 150 }, '정교현1234': { '2026-12-02': 205, '2026-12-09': 220 } };
+  const by = g._dwRefStmt({ name: '신우철4978', evItems: [] }, c, wk, []);
+  assert.strictEqual(by.length, 1);
+  assert.deepStrictEqual([by[0].role, by[0].fr, by[0].weeks.length], ['by', '정교현', 4]);
+  assert.deepStrictEqual(by[0].weeks.slice(0, 2).map(x => [x.w, x.me, x.fr, x.amt]), [['2026-12-02', 210, 205, 100000], ['2026-12-09', 150, 220, 0]]);
+  const to = g._dwRefStmt({ name: '정교현1234', evItems: [] }, c, wk, []);
+  assert.deepStrictEqual([to[0].role, to[0].fr, to[0].weeks[0].me, to[0].weeks[0].fr], ['to', '신우철', 205, 210]);
+  assert.strictEqual(g._dwRefSt(by[0].weeks[0], '2026-12-16'), 'ok');
+  assert.strictEqual(g._dwRefSt(by[0].weeks[1], '2026-12-16'), 'miss');
+  assert.strictEqual(g._dwRefSt(by[0].weeks[2], '2026-12-16'), 'now');
+  assert.strictEqual(g._dwRefSt(by[0].weeks[3], '2026-12-16'), 'wait');
+  assert.strictEqual(g._dwRefStmt({ name: '무관', evItems: [] }, c, wk, []).length, 0);
+});

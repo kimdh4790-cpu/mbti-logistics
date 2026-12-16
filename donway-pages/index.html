@@ -15086,6 +15086,23 @@ function _dwRefKey(nm,keys,drvs){
     var c2=c.filter(function(k){return t4[String(k).slice(-4)];});if(c2.length===1)return c2[0];}
   return nm;
 }
+// 기사 앱 '친구 초대' 칸 자료 (사용자 2026-12-16 "기사에게도 보이게", 카드에서 '친구 건수도 보이기' 선택)
+//  r = 정산 결과(이름·evItems), 기사 정산서(cpeStmt.ref)에 실려 감. 주마다 나·친구 건수, 달성(ok)·미달(miss)·진행 중(now)·시작 전(wait)
+function _dwRefSt(x,today){today=today||new Date(Date.now()+9*3600e3).toISOString().slice(0,10);return x.w>today?'wait':x.we>=today?'now':(x.amt>0?'ok':'miss');}
+function _dwRefStmt(r,cfg,wkCnt,drvs){
+  var e=_dwEvAll(cfg||{}).filter(function(x){return x.type==='ref';})[0];if(!e||!r||!r.name)return [];
+  var keys=Object.keys(wkCnt||{}).concat([r.name]),RK=function(x){return _dwRefKey(x,keys,drvs);},T=_dwEvTiers(e),nW=Math.max(1,Math.round(+e.weeks||4));
+  var ws=cfg&&cfg.weekStart,add=function(d,n){var x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
+  return (Array.isArray(e.pairs)?e.pairs:[]).map(function(p){
+    if(!p)return null;var pb=RK(p.by),pt=RK(p.to),role=pb===r.name?'by':pt===r.name?'to':'';if(!role)return null;
+    var fr=role==='by'?pt:pb,s0=_dwEatsWeekKey(p.d,ws);if(!s0)return null;
+    var weeks=[];for(var i=0;i<nW;i++){var w=add(s0,7*i),we=add(w,6),me=+(((wkCnt||{})[r.name]||{})[w])||0,fn=+(((wkCnt||{})[fr]||{})[w])||0,t=null;
+      T.forEach(function(x){if(me>=x.min&&fn>=x.min)t=x;});
+      var it=(r.evItems||[]).filter(function(x){return x.id===e.id&&x.week===w;})[0],ok=!!(t&&(!it||it.ok));
+      weeks.push({w:w,we:we,me:me,fr:fn,amt:ok?t.amt:0});} // 달성·진행 중 표시는 기사 앱에서 날짜로 (_dwRefSt)
+    return {fr:_dwRefBase(fr)||fr,role:role,d:p.d,min:T[0].min,amt:T[T.length-1].amt,weeks:weeks};
+  }).filter(Boolean);
+}
 // 친구 초대 시작일: 이벤트 설정 refs{기사키:'YYYY-MM-DD,…'}
 function _dwEvRefDates(e,rider){
   var ids=(Array.isArray(rider)?rider:[rider]).filter(function(x){return x!=null&&x!=='';}).map(String),v=[];
@@ -15852,7 +15869,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     _dwEatsMonthDays(dl,(window._dwAdjDaily||{})[d.name],ym,ECFG.weekStart).forEach(function(x){var wk=_dwEatsWeekKey(x.date,ECFG.weekStart);if(!wk)return;var m=WKCNT[d.name]||(WKCNT[d.name]={});
       var pf=_cpPerfOn(ECFG,wk)?_cpPerfGet(window._cpRejAll,x.date,d.name):null;m[wk]=(m[wk]||0)+(pf!=null?pf:(+x.orders||0));});}); // 실적 기준 주는 쿠팡 실적 건수 (2026-12-11)
   Object.keys(WKCNT).forEach(function(nm){Object.keys(WKCNT[nm]).forEach(function(wk){WKCNT[nm][wk]=Math.floor(Math.round(WKCNT[nm][wk]*10)/10+1e-9);});});
-  window._dwRefKeys=Object.keys(WKCNT);window._dwRefDrvs=window._cpDrvs||[]; // 친구 초대 이름 맞추기 (2026-12-16)
+  window._dwRefKeys=Object.keys(WKCNT);window._dwRefDrvs=window._cpDrvs||[];window._dwWkCnt=WKCNT; // 친구 초대 이름 맞추기 (2026-12-16)
   // 기사별 집계
   var results=drivers.map(function(d){
     var preTax=Math.round(d.amount||0);
@@ -16341,6 +16358,7 @@ function _dwCpeTargets(results,drvs,ym){
     var x0=by[au][0],st=_dwCpeStmt(x0.r,ym,DC,au,[]);
     // 일정산 기사: 그날그날 익일 정산서도 같이 (최근 날부터) (사용자 2026-12-09 "기사는 그날그날")
     if(x0.d&&x0.d.dlvPayCycle==='day')st.daily=(x0.r.days||[]).filter(function(d){return d.rp!=null&&(d.orders||d.rp);}).map(function(d){var y=_cpDayCalc(x0.r,d,DC);return {date:y.date,n:y.n,g:y.g,ci:y.ci,est:y.est,tax:y.tax,emp:y.emp,ind:y.ind,bk:y.bk,df:y.df,pay:y.pay,paid:y.paid,paidOn:y.paidOn};}).sort(function(a,b){return a.date<b.date?1:-1;});
+    try{var rf=_dwRefStmt(x0.r,_dwEatsCfg(),window._dwWkCnt||{},drvs);if(rf.length)st.ref=rf;}catch(e){} // 기사 앱 친구 초대 칸 (2026-12-16)
     list.push({au:au,name:x0.r.name,stmt:st});
   });
   return {list:list,miss:miss,dup:dup};
@@ -17435,7 +17453,7 @@ function _dwRenderDriverDash(s){
       if(showBm&&showCp)html+='<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+[['bm','배민'],['cp','쿠팡이츠']].map(function(x){var on=LP===x[0];return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._dwLiveP=\''+x[0]+'\';window._dwRenderTab(\'live\')" style="flex:1;min-height:44px;border-radius:10px;border:1px solid '+(on?'#5b4ff5':'var(--border)')+';background:'+(on?'#5b4ff5':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+x[1]+'</button>';}).join('')+'</div>';
       html+=LP==='cp'?'<div id="dw-cl">'+_clDrvInner()+'</div>':'<div id="dw-bl">'+_blDrvInner()+'</div>';
     } else if(tab==='main'&&!showBm){
-      html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays)||_dwPlatEmpty('쿠팡이츠'))+'</div>'; // 쿠팡이츠만 하는 기사 (2026-12-06), 배달정보 누적 카드 (2026-12-11)
+      html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays)||_dwPlatEmpty('쿠팡이츠'))+'</div>'+_cpRefCard(s); // 쿠팡이츠만 하는 기사 (2026-12-06), 배달정보 누적 카드 (2026-12-11)
     } else if(tab==='main'){
       // 2×2 피크 카드 — 배민 엑셀 기준이면 어느 날짜 숫자인지 표시 (배달정보 탭은 주간 합계)
       var _lt='';try{_lt=s.bmDays?(JSON.parse(s.bmDays).latest||''):'';}catch(e){_lt='';}
@@ -17455,7 +17473,7 @@ function _dwRenderDriverDash(s){
         +'<span style="font-size:15px;font-weight:800">'+pc.etc+'<span style="font-size:12px;font-weight:400">건</span></span>'
       +'</div>';
       html+=_bmDriverWeekCard(s.bmDays,s);
-      if(showCp)html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays))+'</div>'; // 배민·쿠팡이츠 둘 다 하는 기사
+      if(showCp)html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays))+'</div>'+_cpRefCard(s); // 배민·쿠팡이츠 둘 다 하는 기사
       // SLA 현황
       // 수락률: 배민 정산서(SLA 완료÷(완료+거절)) → 관리자 입력 수락률 → 없으면 '-' (2026-11-20)
       var accept=null,_bmS=null;try{_bmS=s.bmDays?(JSON.parse(s.bmDays).settle||null):null;}catch(e){_bmS=null;}
@@ -17599,6 +17617,30 @@ function _dwBmSettleTab(s){
   var b=null;try{b=s&&s.bmDays?JSON.parse(s.bmDays):null;}catch(e){b=null;}
   if(!b||!b.settle)return '';
   return b.settle.sentAt?(_bsMarkRead(b,s),_bsDriverStmt(b)):_bsDriverWait(b);
+}
+// 기사 앱 '친구 초대' 칸 (사용자 2026-12-16 "친구 초대 기사에게도 보이게", 친구 건수도 보이기): 대리점 정산서(cpeStmt.ref)에 실려 온 것
+//  주마다 나·친구 건수와 달성·미달·진행 중. 응원 문구("n건 더 타면")는 넣지 않음 (2026-12-11 응원 문구 끔)
+function _cpRefCard(s){
+  var c=null;try{c=s&&s.cpeStmt?JSON.parse(s.cpeStmt):null;}catch(e){c=null;}
+  if(!c||!Array.isArray(c.ref)||!c.ref.length)return '';
+  if(_CU&&_CU.role==='driver'&&c.forAu&&c.forAu!==_CU.uid)return '';
+  var md=function(d){return (+String(d).slice(5,7))+'.'+(+String(d).slice(8,10));},W=function(n){return Math.round(+n||0).toLocaleString();};
+  var L={ok:['달성','#15803d','#dcfce7'],miss:['미달','#dc2626','#fee2e2'],now:['진행 중','#1d4ed8','#dbeafe'],wait:['시작 전','var(--text3)','var(--bg3)']};
+  var body=c.ref.map(function(p){
+    var sum=p.weeks.reduce(function(a,x){return a+(_dwRefSt(x)==='ok'?x.amt:0);},0);
+    return '<div style="border-top:1px solid var(--border);padding:12px 0;display:grid;gap:8px">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:15px">'+(p.role==='by'?esc(p.fr)+' 초대':esc(p.fr)+'의 초대')+'</b><span style="font-size:12px;color:var(--text3)">'+md(p.d)+'부터 '+p.weeks.length+'주</span></div>'
+      +p.weeks.map(function(x){var st=_dwRefSt(x),l=L[st];
+        return '<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:13px;min-height:36px"><span style="color:var(--text3)">'+md(x.w)+'~'+md(x.we)+'</span>'
+          +'<span>'+(st==='wait'?'':'나 '+W(x.me)+'건 · '+esc(p.fr)+' '+W(x.fr)+'건')+'</span>'
+          +'<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;color:'+l[1]+';background:'+l[2]+'">'+l[0]+(st==='ok'?' +'+W(x.amt)+'원':'')+'</span></div>';}).join('')
+      +(sum?'<div style="font-size:13px;font-weight:800;color:#15803d;text-align:right">확정 +'+W(sum)+'원</div>':'');
+  }).join('');
+  var p0=c.ref[0];
+  return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:14px 16px;margin-top:12px">'
+    +'<div style="font-size:16px;font-weight:800">친구 초대</div>'
+    +'<div style="font-size:12px;color:var(--text3);line-height:1.5;margin-top:2px">그 주에 두 사람 모두 '+W(p0.min)+'건 이상이면 각자 '+W(p0.amt)+'원이 그 주 정산에 들어가요. 한 명이라도 못 채우면 그 주는 둘 다 미적용이에요. 건수는 대리점이 정산 자료를 올리면 바뀌어요.</div>'
+    +body+'</div>';
 }
 // 기사 정산내역 탭: 쿠팡이츠 정산서 (대리점이 보낸 기사용만 — 쿠팡 지급액·회사 마진·날짜별 내역 없음)
 function _dwCpeSettleTab(s){
