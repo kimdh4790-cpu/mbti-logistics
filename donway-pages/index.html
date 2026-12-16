@@ -20316,7 +20316,9 @@ function _clDrvInner(){
   var body='';
   // 수집이 멈췄으면(90분 넘음) '오늘' 자리에 전날 하루치 카드 (전날 카드에 내 줄·거점이 같이 있음)
   if(!_live&&P==='d')body=_pdH||empty('오늘 수집이 멈춰 있어요. 대리점 수집 폰을 확인해 주세요.');
-  else if(T==='me'&&P==='d')body=mine.length?_clMineHtml(mine,D.at):empty('오늘 아직 내 배달 기록이 없어요.<br>쿠팡 기사 표 기준으로 1시간마다 바뀌어요.');
+  // 내 현황 오늘에도 우리 거점 시간대 5개 목표·완료 물량 (사용자 2026-12-16 "5개 시간별 목표 물량과 완료 물량도 기사들이 알 수 있게")
+  else if(T==='me'&&P==='d')body=(mine.length?_clMineHtml(mine,D.at):empty('오늘 아직 내 배달 기록이 없어요.<br>쿠팡 기사 표 기준으로 1시간마다 바뀌어요.'))
+    +(v&&_clPeaksHtml(sv)?'<div style="height:12px"></div>'+(hubName?'<div style="font-size:12px;color:var(--text3);margin-bottom:-4px">'+esc(hubName)+' 거점 시간대별 목표 · 완료 물량</div>':'')+_clPeaksHtml(sv):'');
   else if(T==='me')body=_cpDrvMainHtml()||empty('이번 주 내 기록이 아직 없어요.');
   else if(P==='d')body=v?'<div style="display:grid;gap:12px">'+(hubName?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(hubName)+' 거점 · 오늘</div>':'')+_clTodayHtml(sv,D.at)+_clPeaksHtml(sv)+_clHubsHtml(v,my)+'</div>':empty('오늘 거점 현황이 아직 없어요.');
   else body=(v&&_clWeekHtml(sv))?'<div style="display:grid;gap:12px">'+(hubName?'<div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(hubName)+' 거점 · 이번 주 (수~화)</div>':'')+_clWeekHtml(sv)+'</div>':empty('이번 주 거점 실적이 아직 없어요.');
