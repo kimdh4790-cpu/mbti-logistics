@@ -105,9 +105,9 @@ async function loginTabOpen() { try { const t = await chrome.tabs.query({}); ret
 // 1시간에 1번만(계정 잠김 방지), 인증번호(2단계) 화면이면 아무것도 안 하고 알림만.
 async function autoLogin(id) {
   try {
-    const { autoLoginAt, autoLoginOff } = await st.get(['autoLoginAt', 'autoLoginOff']);
-    if (autoLoginOff || (autoLoginAt && Date.now() - autoLoginAt < 60 * 60e3)) return;
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+    const { autoLoginAt, autoLoginOff, otpSentAt } = await st.get(['autoLoginAt', 'autoLoginOff', 'otpSentAt']);
+    const may = !autoLoginOff && !(autoLoginAt && Date.now() - autoLoginAt < 60 * 60e3);
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [may], func: may => {
       const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
       const t = (document.body && document.body.innerText) || '';
       if (/인증\s*번호|인증\s*코드|2단계|OTP/i.test(t)) return 'otp';
@@ -117,11 +117,15 @@ async function autoLogin(id) {
       if (!id || !id.value || !pw[0].value) return 'empty';
       const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^로그인$/.test((e.innerText || e.value || '').trim()));
       if (!b) return 'nobtn';
+      if (!may) return 'wait';
       b.click(); return 'clicked';
     } });
     const res = r && r.result;
     if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); }
-    else if (res === 'otp') await hist('인증번호 화면 · 사람 필요');
+    else if (res === 'otp') {
+      // 인증번호는 사람이 넣음 → DONWAY 앱 알림으로 대리점 폰에 바로 알림 (1시간에 1번)
+      if (!otpSentAt || Date.now() - otpSentAt > 60 * 60e3) { await hist('인증번호 화면 · 사람 필요 (앱 알림 보냄)'); await post({ needLogin: true, reason: 'otp' }); await st.set({ otpSentAt: Date.now(), loginSentAt: Date.now() }); }
+    }
     else if (res === 'empty') await hist('자동 로그인 못 함 (아이디·비번 비어 있음)');
   } catch (e) {}
 }
@@ -195,7 +199,7 @@ async function sendBody(body, tries) {
   const ok = r.status >= 200 && r.status < 300;
   const retry = !ok && r.status === 0 && tries < 2 && !/연결 키/.test(r.text);
   await hist(ok ? '보냄' + (body.riders ? ' · 기사 ' + body.riders.length + '명' : '') : '보내기 실패');
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, otpSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
   cookieInfo();
   badge(ok ? '' : '오류', '#d64545');
