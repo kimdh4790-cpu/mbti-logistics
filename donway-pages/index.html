@@ -15856,7 +15856,9 @@ function _dpEatsSplit(r,c){
   return r;
 }
 // 대리점만: 익일로 보낸 날의 세전 합이 주 기본 지급보다 많으면 그 차이 (사용자 2026-12-10 "기본지급과 익일 합친 금액이 맞어?")
-function _dsDiffRow(r,R){var d=r&&r.ds;if(!d||Math.abs(d.diff||0)<10)return '';return R((d.diff>0?'익일로 더 나간 금액':'익일로 덜 나간 금액')+' <span class="bs-badge na">대리점만</span>','<span class="'+(d.diff>0?'neg':'pos')+'">'+_bsW(Math.abs(d.diff))+'원</span>','s');}
+function _dsDiffRow(r,R){var d=r&&r.ds;if(!d||Math.abs(d.diff||0)<10)return '';// 글자 바꿈 (사용자 2026-12-17 '나간 금액이 헷갈리니 제대로 하라고'): 손해처럼 읽히지 않게 무엇의 차이인지 그대로 적고 참고 줄로. 계산·지급액은 그대로
+  return R('참고 · 익일로 보낸 합계가 주 기준보다 '+(d.diff>0?'많음':'적음')+' <span class="bs-badge na">대리점만</span>','<span>'+_bsW(Math.abs(d.diff))+'원</span>','s')
+    +R('<span style="font-size:11px">하루치 금액과 주 기준 금액의 차이예요 (쿠팡이 주 정산에서만 빼는 기사 산재 등). 주 정산 지급액은 바뀌지 않아요.</span>','','s');}
 // 정산서 줄: 익일 정산 끝난 날(합산 안 함) → 주 정산 추가분 → 공제 → 주 정산 지급액. R(라벨,금액,종류) 종류: ''·'s'(작게)·'m'(공제)·'t'(합계)·'g'(초록)
 function _dsRowsCore(d,R,q,all,bkL,dfL){
   var W=function(n){return Math.round(+n||0).toLocaleString();},lb=function(x){var t=new Date(x+'T00:00:00Z');return x.slice(5).replace('-','.')+' ('+'일월화수목금토'[t.getUTCDay()]+')';};
