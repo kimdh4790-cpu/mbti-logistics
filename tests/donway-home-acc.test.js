@@ -11,16 +11,18 @@ function fn(name) {
   for (let k = j; k < src.length; k++) { const c = src[k]; if (c === '{') d++; else if (c === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   throw new Error(name);
 }
-const names = ['_accCol', '_clF', '_clAcc', '_clCss', '_clLive', '_clPeaksHtml', '_blHm', '_blBotCss', '_blSitesOf', '_homeAccJ', '_homeAccCp', '_homeAccBmPk', '_homeAccRows', '_homeAccRing', '_homeAccHtml'];
+const names = ['_accCol', '_clF', '_clAcc', '_clCss', '_clLive', '_clPeaksHtml', '_blHm', '_blBotCss', '_blSitesOf', '_homeAccJ', '_homeAccCp', '_homeAccBmPk', '_homeAccRows', '_homeAccRing', '_homeAccRidersHtml', '_homeAccHtml'];
 const win = {};
 const api = new Function('window', 'var _BL_BOTN=["아침점심피크","오후 논피크","저녁 피크","심야 논피크"];var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});},_blBotAnim=function(){};'
   + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')(win);
 const now = new Date().toISOString();
 const PK = [['아침', 6, 5], ['점심 피크', 35, 34.2], ['점심 논피크', 40, 31.6], ['저녁 피크', 85, 81.6], ['저녁 논피크', 54, 2.6]].map(([n, tg, done], i) => ({ n, tg, done, left: Math.round((tg - done) * 10) / 10, pct: Math.round(done / tg * 1000) / 10, st: i === 4 ? '진행중' : '종료' }));
 const bmSites = JSON.stringify({ 서원A: { at: now, v: { acc: 96.9, done: 120, otDone: 4, rej: 3, can: 1, slots: [{ tg: 40, done: 41 }, { tg: 30, done: 28 }, { tg: 50, done: 44 }, { tg: 20, done: 7 }] } }, 상당A: { at: now, v: { acc: 78.3, done: 40, rej: 9, can: 2 } } });
-const cp = (o) => Object.assign({ autoAt: now, vals: JSON.stringify({ peaks: PK, today: { pct: 70.5, asg: 220, proc: 155, left: 95.8, rejN: 11.6, canB: 10.6, canA: 1 }, hubs: [{ n: '동래중앙(Z)', rejP: 5 }, { n: '수영중앙', rejP: 7 }] }),
+const RD = [['김가나', '수영중앙', 31, 1, 0], ['이다라', '수영중앙', 22.4, 4.8, 1], ['박마바', '동래중앙(Z)', 18, 0, 0], ['최사아', '수영중앙', 12, 0, 2], ['정자차', '동래중앙(Z)', 9.6, 2, 0], ['한카타', '수영중앙', 0, 0, 0]].map(([n, h, done, rej, can]) => ({ n, h, done, rej, can }));
+const bmRiders = JSON.stringify({ 서원A: { at: now, list: [{ n: '오파하', done: 28, rej: 1, can: 1, acc: 96.6, st: '운행중' }, { n: '유거너', done: 9, rej: 4, can: 0, acc: 69.2 }] } });
+const cp = (o) => Object.assign({ autoAt: now, riders: JSON.stringify({ at: now, list: RD }), vals: JSON.stringify({ peaks: PK, today: { pct: 70.5, asg: 220, proc: 155, left: 95.8, rejN: 11.6, canB: 10.6, canA: 1 }, hubs: [{ n: '동래중앙(Z)', rejP: 5 }, { n: '수영중앙', rejP: 7 }] }),
   siteVals: JSON.stringify({ 수영중앙: { peaks: PK.map((p) => Object.assign({}, p, { tg: Math.round(p.tg / 2), done: Math.round(p.done / 2), left: null, pct: null })), today: { proc: 90, rejN: 12, canB: 3, canA: 0 } } }) }, o || {});
-module.exports = { api, cp, win, bmSites };
+module.exports = { api, cp, win, bmSites, bmRiders };
 
 test('이츠: 전체 = 처리 ÷ (처리 + 거절), 거점은 거점 값 · 없으면 100 − 거절율', () => {
   const [P] = api._homeAccRows({ cp: cp(), bm: null });
@@ -53,6 +55,22 @@ test('탭: 쿠팡이츠 | 배민, 그 아래 전체 · 거점, 고른 곳의 수
   win._homeAccSt.hub.bm = '상당A';
   h = api._homeAccHtml(d);
   assert.ok(h.includes('80% 미달') && h.includes('시간대별 현황이 아직 안 들어왔어요'));
+});
+test('기사별 탭: 고른 플랫폼·거점의 기사별 수락률, 완료 많은 순', () => {
+  const d = { cp: cp(), bm: { siteVals: bmSites, siteRiders: bmRiders } };
+  win._homeAccSt = { plat: 'cpe', hub: {}, view: 'rider' };
+  let h = api._homeAccHtml(d);
+  assert.ok(h.includes("_homeAccView('rider')") && h.includes('전체 · 6명') && h.includes('90% 미달 2명'));
+  assert.ok(h.indexOf('김가나') < h.indexOf('이다라') && h.indexOf('이다라') < h.indexOf('박마바'));
+  assert.ok(h.includes('82.4%') && !h.includes('시간대별 현황'));
+  win._homeAccSt.hub.cpe = '동래중앙(Z)';
+  h = api._homeAccHtml(d);
+  assert.ok(h.includes('박마바') && h.includes('정자차') && !h.includes('김가나') && h.includes('2명'));
+  win._homeAccSt = { plat: 'bm', hub: {}, view: 'rider' };
+  h = api._homeAccHtml(d);
+  assert.ok(h.includes('오파하') && h.includes('96.6%') && h.includes('80% 미달 1명'));
+  win._homeAccSt.hub.bm = '상당A';
+  assert.ok(api._homeAccHtml(d).includes('상당A 거점에 아직 들어온 기사별 현황이 없어요'));
 });
 test('수집이 멈췄거나 자료가 없으면 그대로 보임', () => {
   win._homeAccSt = null;
