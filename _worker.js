@@ -7457,11 +7457,12 @@ service cloud.firestore {
         const _blUid = _blU.uid || _blU.localId || '';
         const _blTok = await getAccessToken(env);
         const _blBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
-        let _blOk = !!(await requireDealerOf(request, env, _blDid)), _blMe = null;
+        let _blOk = !!(await requireDealerOf(request, env, _blDid)), _blMe = null, _blMeName = '';
         if (!_blOk && _blUid) {
           const _blQ = await fetch(`${_blBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_blUid}}},limit:5}})});
           const _blRows = (await _blQ.json().catch(()=>[])) || [];
-          _blMe = ((Array.isArray(_blRows)?_blRows:[]).find(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid)||{}).document?.fields || null;
+          const _blMeD = ((Array.isArray(_blRows)?_blRows:[]).find(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid)||{}).document || null;
+          _blMe = _blMeD ? (_blMeD.fields || {}) : null; _blMeName = _blMeD ? String(_blMeD.name||'') : '';
           _blOk = !!_blMe;
         }
         if (!_blOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_blH});
@@ -7488,14 +7489,26 @@ service cloud.firestore {
             const _bdFrom = new Date(_bdK.getTime() - (((_bdK.getUTCDay() - 3 + 7) % 7) + 7) * 864e5).toISOString().slice(0,10);
             let _bdNameOk = null; // 이름으로 찾는 건 같은 이름 기사가 이 대리점에 한 명일 때만
             const _bdOut = {}, _bdMon = _bdTo.slice(0,7);
-            let _bdMonN = 0, _bdMonD = 0; // 이번 달 본인 완료 합계·기록 일수 (2026-12-17 '기사 이름 옆에 총 건수')
-            for (const m of [...new Set([_bdFrom.slice(0,7), _bdTo.slice(0,7)])]) {
+            // 재직 중 총 건수 (사용자 2026-12-17 '월 계산이 아닌 재직 중 총 건수'): 자동 수집 자료가 있는 모든 달의 본인 완료 합계.
+            // 지난 달들 합계는 하루에 한 번만 다시 세어 drivers.bmTotPrev {m:지난달, n, d, at} 에 적어 두고, 이번 달은 매번 더함
+            let _bdMonN = 0, _bdMonD = 0, _bdPrevN = 0, _bdPrevD = 0;
+            const _bdPm = m => { const t = new Date(Date.UTC(+m.slice(0,4), +m.slice(5,7)-2, 1)); return t.toISOString().slice(0,7); };
+            let _bdPc = null; try { _bdPc = JSON.parse(_blMe.bmTotPrev?.stringValue||'null'); } catch(e) { _bdPc = null; }
+            const _bdPcOk = !!(_bdPc && _bdPc.m === _bdPm(_bdMon) && Date.now() - (Date.parse(_bdPc.at||'')||0) < 864e5);
+            const _bdMs = [...new Set([_bdFrom.slice(0,7), _bdMon])];
+            if (_bdPcOk) { _bdPrevN = +_bdPc.n||0; _bdPrevD = +_bdPc.d||0; }
+            else { let m = _bdPm(_bdMon); for (let i = 0; i < 24; i++) { if (!_bdMs.includes(m)) _bdMs.push(m); m = _bdPm(m); } }
+            _bdMs.sort().reverse(); // 최근 달부터, 기록이 끊기는 달에서 멈춤
+            let _bdGap = 0, _bdFail = false;
+            for (const m of _bdMs) {
+              if (_bdGap >= 2 && m < _bdFrom.slice(0,7)) break;
               const r = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmmonth_${m}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_blTok}`}});
-              if (!r.ok) continue;
+              if (!r.ok) { if (r.status === 404) _bdGap++; else _bdFail = true; continue; }
+              _bdGap = 0;
               let days = {}; try { days = JSON.parse(((await r.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { days = {}; }
               for (const d of Object.keys(days)) {
-                const _bdInR = d >= _bdFrom && d <= _bdTo, _bdInM = d.slice(0,7) === _bdMon && d <= _bdTo;
-                if (!_bdInR && !_bdInM) continue;
+                const _bdInR = d >= _bdFrom && d <= _bdTo, _bdInM = d.slice(0,7) === _bdMon && d <= _bdTo, _bdInP = !_bdPcOk && d.slice(0,7) < _bdMon;
+                if (!_bdInR && !_bdInM && !_bdInP) continue;
                 let _bdAny = false;
                 for (const st of Object.keys(days[d]||{})) {
                   const L = (Array.isArray(days[d][st]) ? days[d][st] : []).filter(Array.isArray);
@@ -7513,6 +7526,7 @@ service cloud.firestore {
                   }
                   mine.forEach(x => {
                     if (_bdInM) { _bdMonN += +x[2]||0; _bdAny = true; }
+                    if (_bdInP) { _bdPrevN += +x[2]||0; _bdAny = true; }
                     if (!_bdInR) return;
                     const o = _bdOut[d] || (_bdOut[d] = {done:0, rej:0, can:0, det:undefined});
                     o.done += +x[2]||0; o.rej += +x[3]||0; o.can += +x[4]||0;
@@ -7522,10 +7536,13 @@ service cloud.firestore {
                     else o.det = null;
                   });
                 }
-                if (_bdAny) _bdMonD++;
+                if (_bdAny) { if (_bdInM) _bdMonD++; else if (_bdInP) _bdPrevD++; }
               }
             }
-            _blMon = [_bdMon, _bdMonN, _bdMonD];
+            if (!_bdPcOk && !_bdFail && /\/drivers\/[^\/]+$/.test(_blMeName)) {
+              try { await fetch(`https://firestore.googleapis.com/v1/${_blMeName}?updateMask.fieldPaths=bmTotPrev&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{bmTotPrev:{stringValue:JSON.stringify({m:_bdPm(_bdMon), n:_bdPrevN, d:_bdPrevD, at:new Date().toISOString()})}}})}); } catch(e) {}
+            }
+            _blMon = ['all', _bdPrevN + _bdMonN, _bdPrevD + _bdMonD];
             _blDays =Object.keys(_bdOut).sort().map(d => [d, _bdOut[d].done, _bdOut[d].rej, _bdOut[d].can, _bdOut[d].det || null]);
           } catch(e) { _blDays = null; }
         }

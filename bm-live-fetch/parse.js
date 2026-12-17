@@ -203,7 +203,7 @@ function histDates(n, ms) {
   const k = new Date((ms == null ? Date.now() : ms) + 9 * 3600e3);
   const t0 = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()) - (k.getUTCHours() < 6 ? 864e5 : 0);
   const out = [];
-  for (let i = 1; i <= Math.max(0, Math.min(35, n | 0)); i++) out.push(new Date(t0 - i * 864e5).toISOString().slice(0, 10));
+  for (let i = 1; i <= Math.max(0, Math.min(90, n | 0)); i++) out.push(new Date(t0 - i * 864e5).toISOString().slice(0, 10));
   return out;
 }
 // 며칠 치를 채울지: 평소엔 하루 한 번 최근 3일, 수집이 끊겼다 이어지면 끊긴 기간 + 2일(최대 35일)

@@ -265,8 +265,13 @@ async function backfill(page, site, dates, key) {
     }
     const got = Object.keys(days).sort();
     if (!got.length) { log('[' + name + '] 지난 날짜: 읽은 자료 없음 (' + dates.length + '일 확인)'); return true; }
-    const r = await post({ hist: { site: site || '', days } }, key);
-    let filled = ''; try { filled = (JSON.parse(r.text).filled || []).join(', '); } catch (e) {}
+    // 30일씩 나눠 보냄 (2026-12-17 '재직 중 총 건수' — --backfill=90 으로 석 달 치를 한 번에 채울 때 서버가 한 번에 받는 날 수를 넘지 않게)
+    let r = { status: 200, text: '' }, filled = '';
+    for (let i = 0; i < got.length && r.status < 300; i += 30) {
+      const part = {}; got.slice(i, i + 30).forEach(d => { part[d] = days[d]; });
+      r = await post({ hist: { site: site || '', days: part } }, key);
+      try { const f = (JSON.parse(r.text).filled || []).join(', '); if (f) filled += (filled ? ', ' : '') + f; } catch (e) {}
+    }
     log('[' + name + '] 지난 날짜 ' + got.length + '일 읽음(' + got[0] + '~' + got[got.length - 1] + ') · 보냄 ' + r.status + ' · 새로 채운 날: ' + (filled || '없음') + ' · 시간대별 ' + (got.some(d => days[d].some(x => x[5] && x[5].length >= 14)) ? '읽음' : '못 읽음') + (r.status >= 300 ? ' | 응답 ' + r.text.slice(0, 120) : ''));
     return r.status < 300;
   } catch (e) { log('[' + name + '] 지난 날짜 채우기 실패: ' + String(e && e.message).split('\n')[0]); return false; }

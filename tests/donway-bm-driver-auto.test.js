@@ -71,10 +71,15 @@ test('서버: 기사에게는 본인 줄만, 지난 주 수요일~오늘, 두 �
       '2026-12-17': { 서원A: [['me01', '박진수', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]], ['other', '김다른', 12, 0, 0]] },
     } };
     const live = { vals: { slots: [] }, siteVals: {}, siteRiders: { 서원A: { at: 'x', list: [{ n: '박진수', id: 'me01', u: 'U1', done: 28, rej: 1, can: 1 }, { n: '김다른', id: 'other', u: 'U2', done: 12 }] } } };
+    const nov = { days: { '2026-11-29': { 서원A: [['me01', '박진수', 100, 3, 0], ['other', '김다른', 44, 0, 0]] }, '2026-11-30': { 서원A: [['me01', '박진수', 50, 1, 0]] } } };
+    let patched = null, meExtra = {}, readsAt = 0; const reads = [];
     const fetch = async (u, opt) => {
-      if (/:runQuery$/.test(u)) return res(200, [{ document: { fields: { dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' } } } }]);
+      if (opt && opt.method === 'PATCH') { patched = JSON.parse(opt.body).fields; readsAt = reads.length; return res(200, {}); }
+      reads.push(u);
+      if (/:runQuery$/.test(u)) return res(200, [{ document: { name: 'projects/x/databases/(default)/documents/drivers/drv1', fields: Object.assign({ dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' } }, meExtra) } }]);
       if (/D1_bmlive/.test(u)) return res(200, fsVal(live));
       if (/D1_bmmonth_2026-12/.test(u)) return res(200, fsVal(month));
+      if (/D1_bmmonth_2026-11/.test(u)) return res(200, fsVal(nov));
       return res(404, {});
     };
     const run = handler("if (path === '/api/bm-live' && method === 'GET') {", "if (path === '/api/bm-live-push' && method === 'POST') {");
@@ -85,7 +90,12 @@ test('서버: 기사에게는 본인 줄만, 지난 주 수요일~오늘, 두 �
       ['2026-12-16', 56, 9, 2, [50, 5, 1, 8, 1, 0, 2, 0, 0, 12, 15, 17, 12, 3]],
       ['2026-12-17', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]],
     ]);
-    assert.deepStrictEqual(r.mon, ['2026-12', 213, 4], '이름 옆 총 건수 = 이번 달 본인 완료 합계(12/08 99 + 30 + 56 + 28), 기록 4일');
+    assert.deepStrictEqual(r.mon, ['all', 213 + 150, 4 + 2], '이름 옆 총 건수 = 재직 중 전체: 12월(99 + 30 + 56 + 28) + 11월 150건(2일)');
+    assert.deepStrictEqual(JSON.parse(patched.bmTotPrev.stringValue).n, 150, '지난 달들 합계는 기사 문서에 적어 둠');
+    patched = null; meExtra = { bmTotPrev: { stringValue: JSON.stringify({ m: '2026-11', n: 1000, d: 20, at: new Date(at(17, 10)).toISOString() }) } };
+    assert.deepStrictEqual((await call('&days=1')).mon, ['all', 213 + 1000, 24], '하루 안에는 적어 둔 값을 쓰고 지난 달을 다시 읽지 않음');
+    assert.strictEqual(patched, null);
+    assert.ok(!reads.slice(readsAt).some(u => /2026-11/.test(u)));
     assert.ok(!JSON.stringify(r.days).includes('70') && !JSON.stringify(r).includes('김다른'), '다른 기사 숫자는 안 보냄');
     assert.strictEqual((await call('')).days, null, 'days=1 없으면 월 누적을 읽지 않음');
   } finally { Date.now = realNow; }
@@ -153,8 +163,8 @@ test('서버: 실시간 수집도 종류별 상세를 그날 칸에 같이 쌓�
 // ── 기사 이름 옆 총 건수·알림 켜고 끄기 (2026-12-17 '기사 이름 옆에 데이터상 총 건수만, 알림 ON,OFF 기능') ──
 test('화면: 이름 옆 총 건수는 자동 수집 기록이 있을 때만', () => {
   const f = new Function(src.slice(src.indexOf('function _dwHeadCount('), src.indexOf('function _dwPushOn(')) + '\nreturn _dwHeadCount;')();
-  assert.ok(f(['2026-12', 1325, 9]).includes('>12월 1,325건<'));
-  assert.strictEqual(f(['2026-12', 0, 0]), '');
+  assert.ok(f(['all', 1325, 9]).includes('>총 1,325건<'));
+  assert.strictEqual(f(['all', 0, 0]), '');
   assert.strictEqual(f(null), '');
   assert.ok(src.includes("+(showBm?_dwHeadCount(window._blMyMon):'')+'</div>'+_dwPushSw()+'</div>'"));
 });
