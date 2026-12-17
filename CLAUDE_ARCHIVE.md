@@ -893,3 +893,5 @@ IP: 161.33.136.154
 스펙: A1.Flex 2코어/12GB Always Free
 SSH 키: ssh-key-2026-08-02
 (구 인스턴스 instance-20260802-1554 / 155.248.187.99 — 삭제 여부 확인 필요)
+
+- 2026-12-17: DONWAY 대리점 계정 로그아웃 때 이 기기 알림 토큰을 companies 문서에서 뗌(_fcmDetachThisDevice), 슈퍼어드민 열람 중에는 그 대리점에 기기 등록 안 함. 테스트 tests/donway-fcm-detach.test.js
