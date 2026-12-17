@@ -6272,7 +6272,8 @@ if(window.location.hash==='#join'){
             var _loginAllowed=cd.loginAllowed||[];
             if(_loginAllowed.length>0&&!isSuperAdmin()){
               var _userEmail=user.email||'';
-              var _allowed=_loginAllowed.some(function(a){
+              // 회사 주인 계정(가입한 대리점 본인)은 허용 인원 목록과 상관없이 항상 로그인 (2026-12-17: 목록에 번호를 넣자 주인 계정이 잠겨 로그인 불가)
+              var _allowed=(user.uid===_dealerId)||_loginAllowed.some(function(a){
                 return a.phone&&_userEmail.indexOf(a.phone)>=0;
               });
               // users 컬렉션에서 전화번호 확인
@@ -6282,6 +6283,7 @@ if(window.location.hash==='#join'){
               });
               if(!_allowed){
                 toast('⛔ 이 계정은 로그인이 허용되지 않습니다. 관리자에게 문의하세요.');
+                try{var _le=document.getElementById('l-err');if(_le){_le.textContent='이 계정은 로그인이 허용되지 않습니다 (회사 정보의 허용 인원 목록에 없음). 관리자에게 문의하세요.';_le.style.display='block';}}catch(e){}
                 setTimeout(function(){_auth.signOut();},2000);
                 return;
               }
