@@ -15999,6 +15999,50 @@ function _cpDayAdmDet(x){
     +(x.paid?L('보낸 금액'+(x.paidOn&&x.paidOn.length?' ('+x.paidOn.map(function(p){return p.slice(5).replace('-','.');}).join(', ')+')':''),W(x.paid)+'원','color:#059669'):'');
   return h+'</div>';
 }
+// 주 정산서도 기사 한 명씩 알림 보내기 (사용자 2026-12-17 "익일은 알림보내기 있는데 주정산은 없네")
+//  그 기사 한 명의 이 주 정산서를 기사 앱에 넣고(전체 보내기를 안 한 주여도) 앱 알림 1건. 보낸 시각은 월 문서 dayNoti['w:주시작일|이름']
+//  전체 보내기 기록(cpeSentW)은 건드리지 않음 → 다른 기사에게는 아무것도 안 나감
+function _cpWkNotiBtn(name){
+  var wk=window._cpWkSel||'';if(!wk||_dwIsDriverAcct())return '';
+  var at=(window._cpDayNoti||{})['w:'+wk+'|'+name];
+  return '<div style="text-align:right;margin-top:8px"><button type="button" style="min-height:44px;padding:0 12px;font-size:12px;border:1px solid '+(at?'#059669':'var(--border)')+';border-radius:8px;background:var(--bg);color:'+(at?'#059669':'var(--text)')+';cursor:pointer;white-space:nowrap" data-n="'+esc(name)+'" onclick="_cpWkNotify(this.getAttribute(\'data-n\'))">'+(at?_DP_CHK+'알림 보냄 '+_bsWhen(at):'알림 보내기')+'</button></div>';
+}
+window._cpWkNotify=function(name){
+  if(_dwIsDriverAcct()){toast('대리점 계정에서만 보낼 수 있어요');return;}
+  var results=window._dwDeliveryResults||[],ym=window._dwSettleYm||'',wk=window._cpWkSel||'',did=_CU&&(_CU.dealerId||_CU.uid);if(!did||!results.length)return;
+  if(!wk){toast('보낼 주를 먼저 골라 주세요');return;}
+  var r=results.find(function(x){return x.name===name;});if(!r){toast('정산 데이터에 없는 기사예요');return;}
+  var wl=_cpWkLbl(wk),amt=Math.round(+(r.dpSum||r.ds?r.pay:r.net)||0),wkEnd=(function(){var e=new Date(wk+'T00:00:00Z');e.setUTCDate(e.getUTCDate()+6);return e.toISOString().slice(0,10);})();
+  if(!confirm(name+' 기사에게 '+wl+' 주 정산서를 보낼까요?\n(받을 금액 '+_bsW(amt)+'원 · 이 기사에게만 정산서와 알림이 가요)'+(_dwIsMoidam()?'\n기사 지급액(주급 출금)은 통장·달력에 오늘 날짜로 자동 기록돼요 (지난번보다 늘어난 금액만).':'')))return;
+  toast('알림 보내는 중...');
+  var now=new Date().toISOString(),st=null,t=null;
+  _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){
+    var drvs=[];snap.forEach(function(doc){drvs.push(doc.data());});
+    var T=_dwCpeTargets(results,drvs,ym);t=T.list.filter(function(x){return x.name===name;})[0];
+    if(!t){toast((T.dup||[]).some(function(d){return d.split('·').indexOf(name)>=0;})?name+' 기사는 한 계정에 라이더가 여럿 연결돼 보낼 수 없어요 (배달 기사 관리에서 확인)':name+' 기사는 기사 앱 가입이 안 돼 있어 보낼 수 없어요 (배달 기사 관리에서 이름 확인)');return null;}
+    t.stmt.wk=wk;t.stmt.wkEnd=wkEnd;
+    return _dwStatsGet(t.au,did).then(function(res){
+      var cur=_dwStatsCur(res),old=null;try{old=cur.cpeStmt?JSON.parse(cur.cpeStmt):null;}catch(e){old=null;}
+      if(old&&old.daily&&old.daily.length&&!t.stmt.daily)t.stmt.daily=old.daily; // 익일 정산서로 보낸 날은 기사 앱에 그대로
+      st=Object.assign({},t.stmt,{sentAt:now,updatedAt:now});
+      if(st.ref)st.ref=_dwRefMerge(st.ref,old&&old.ref);
+      return _dwStatsPost({cpeOnly:true,dealerId:did,driverUid:t.au,driverName:cur.driverName||t.name,period:_dwPeriodStr(),cpeStmt:JSON.stringify(st),cpeReadAt:''});
+    }).then(function(x){if(!x||!x.ok)throw new Error('정산서 저장 실패');return _auth.currentUser.getIdToken();}).then(function(tok){
+      return fetch('/api/bm-notify',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
+        body:JSON.stringify({dealerId:did,uids:[t.au],title:'정산서가 도착했어요',body:wl+' 주 쿠팡이츠 정산서를 확인해 주세요'})}).then(function(x){return x.json();}).catch(function(){return {};});
+    }).then(function(res){
+      var k='w:'+wk+'|'+name;window._cpDayNoti=window._cpDayNoti||{};window._cpDayNoti[k]=now;
+      _db.collection('delivery_sessions').doc(did+'_coupang_'+ym).set({dayNoti:(function(){var m={};m[k]=now;return m;})()},{merge:true}).catch(function(){});
+      // 기사 앱 지난 정산서 목록에도 이 주를 남김 (대리점 정산서 기록은 전체 보내기 때 저장)
+      try{var lb='쿠팡이츠 '+wl+' 주',hr=_shRef('drvhist_'+t.au);hr.get().then(function(s){var items=((s.exists&&s.data().items)||[]).filter(function(it){return !(it.plat==='cpe'&&it.key===wk);});
+        items.unshift({plat:'cpe',key:wk,label:lb,sentAt:now,drv:JSON.stringify(st)});items.sort(function(a,b){return a.key<b.key?1:-1;});
+        return hr.set({dealerId:did,type:'drv_hist',au:t.au,items:items.slice(0,400),updatedAt:now});}).catch(function(){});}catch(e){}
+      toast(name+' 기사에게 보냈어요'+(res&&res.noToken?' · 알림이 꺼져 있어 앱을 열면 보여요':''));
+      _bkAutoWeekly('cpe',wk,[{name:t.name||name,amt:st.pay!=null?st.pay:st.net}],0);
+      _cpRerender();
+    });
+  }).catch(function(e){toast('보내기 실패: '+e.message);});
+};
 function _cpNotiBtn(name,kind,ds,lbl){
   var k=(kind==='wk'?'wk:':'')+ds.join(',')+'|'+name,at=(window._cpDayNoti||{})[k];
   return '<button type="button" style="min-height:36px;padding:0 10px;font-size:12px;border:1px solid '+(at?'#059669':'var(--border)')+';border-radius:8px;background:var(--bg);color:'+(at?'#059669':'var(--text)')+';cursor:pointer;white-space:nowrap" data-n="'+esc(name)+'" data-d="'+esc(ds.join(','))+'" onclick="_cpDayNotify(this.getAttribute(\'data-n\'),\''+kind+'\',this.getAttribute(\'data-d\'))">'+(at?(lbl?lbl+' ':'')+_DP_CHK+'알림 보냄 '+_bsWhen(at):(lbl||'알림 보내기'))+'</button>';
@@ -16077,7 +16121,7 @@ function _cpHtml(results,ym,did,c,T){
     +(dv?'<div class="bs-sub" data-s="stmt">기사 앱에 나가는 그대로예요 (쿠팡 지급·마진·회사 수입·일자별은 숨겨요).</div>':'')
     +'<div data-s="stmt" style="display:grid;gap:10px">'+results.map(function(r){
       return '<details class="st"><summary><div><b>'+esc(r.name)+'</b><div class="bs-sub">'+W(r.orders)+'건'+(r.over?' · 추가지급 +'+W(r.over)+'원':'')+(r.ev?' · 이벤트 +'+W(r.ev)+'원':'')+'</div></div><div style="text-align:right;flex-shrink:0"><div class="bs-sub">'+(r.ds?'주 정산 지급액':r.dpSum?'남은 지급액':'실지급액')+'</div><b style="font-size:17px;color:#a07d22;white-space:nowrap">'+W(r.dpSum||r.ds?r.pay:r.net)+'원</b></div></summary>'
-        +'<div class="bs-sb">'+(dv?_dwCpeDriverCard(_dwCpeStmt(r,ym,DC,'',[])):_cpStmtAdmin(r,c))+'</div></details>';}).join('')+'</div>'
+        +'<div class="bs-sb">'+(dv?_dwCpeDriverCard(_dwCpeStmt(r,ym,DC,'',[])):_cpStmtAdmin(r,c))+_cpWkNotiBtn(r.name)+'</div></details>';}).join('')+'</div>'
     +'';
   }
   h+='<div data-s="setup">'+_dwEatsInlineSet(c,true)+_cpHubAssign()+'</div>';
