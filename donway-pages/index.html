@@ -21364,7 +21364,7 @@ function _ddRenderList(list){
   if(!list.length){box.innerHTML='<div class="bs-empty">'+((window._ddAll||[]).length||S.q?'조건에 맞는 기사가 없어요.':'아직 가입한 배달 기사가 없어요. 위 가입 링크를 기사에게 보내거나 기사 직접 등록으로 넣어 주세요.')+'</div>';return;}
   box.innerHTML='<div style="display:grid;gap:8px">'+list.slice(pg*PS,pg*PS+PS).map(function(d){var p=_ddPlatOf(d),acc=d.accountNumber||d.bankAccount||'';
     return '<button type="button" class="bs-card" style="text-align:left;cursor:pointer;color:var(--text);font:inherit;width:100%" onclick="_ddEdit(\''+esc(d._id)+'\')">'
-      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'<span class="bs-badge '+(_ddPayCycle(d)==='day'?'chk':'na')+'" style="margin-left:6px">'+_DD_PC[_ddPayCycle(d)]+'</span></b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'<span class="bs-badge '+(_ddPayCycle(d)==='day'?'chk':'na')+'" style="margin-left:6px">'+_DD_PC[_ddPayCycle(d)]+'</span>'+(d.pushOff===true?'<span class="bs-badge na" style="margin-left:6px">알림 꺼짐</span>':'')+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
       +'<div class="bs-sub">'+[d.phone?String(d.phone).replace(/^(\d{3})(\d{3,4})(\d{4})$/,'$1-$2-$3'):'연락처 없음',d.ssn?'주민 '+_bsSsnMask(d.ssn):'주민번호 미입력',d.bmUserId?'배민 '+esc(d.bmUserId):''].filter(Boolean).map(esc).join(' · ')+'</div>'
       +'<div class="bs-sub">'+(acc?'계좌 '+esc([d.bankName||'',acc,d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' ')):'<span style="color:#92400e;font-weight:700">계좌 미입력</span>')+'</div>'
       +'</button>';}).join('')+'</div>'
@@ -21552,6 +21552,7 @@ window._ddEdit=function(id){
     +'<div class="bs-sub">기사가 로그인하지 못할 때 새 비밀번호를 정해 알려 주세요. 로그인 계정이 없으면 새로 만들어요.</div>'
     +'<label class="bs-sub" style="display:grid;gap:4px">새 비밀번호 (6자 이상)<input id="dd-newpw" type="password" autocomplete="new-password" style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"></label>'
     +'<div><button type="button" class="bs-btn" onclick="_ddResetPw(\''+esc(id)+'\')">비밀번호 재설정</button></div></div>'
+    +_ddPushCard(id,d)
     // ★ 알림 받는 폰 초기화 (사용자 2026-12-10: 시험으로 이 기사 계정에 로그인한 다른 폰에 알림이 계속 감)
     +'<div class="bs-card" style="margin-top:12px"><div class="bs-h">알림 받는 폰 초기화</div>'
     +'<div class="bs-sub">지금 알림 받는 폰: '+((d.fcmTokens&&d.fcmTokens.length)||(d.fcmToken?1:0))+'대. 다른 사람 폰으로 알림이 갈 때 눌러 주세요. 연결된 폰을 모두 떼고, 기사가 본인 폰으로 다시 로그인하면 그 폰으로만 알림이 가요.</div>'
@@ -21577,6 +21578,31 @@ window._ddDelete=function(id){
   _db.collection('drivers').doc(id).update({dlvDeleted:true,deletedAt:new Date().toISOString(),deletedBy:(_CU&&_CU.uid)||'',status:'퇴직',is_active:false,fcmToken:firebase.firestore.FieldValue.delete(),fcmTokens:firebase.firestore.FieldValue.delete(),updatedAt:new Date().toISOString()})
     .then(function(){window._ddEditing=null;toast((d.name||'기사')+' 기사를 삭제했어요');_ddRender();})
     .catch(function(e){toast('삭제 실패: '+e.message);});
+};
+// ★ 기사 알림 켜기·끄기 (사용자 2026-12-17 '기사별로 대리점에서 알림 끄고 키고 할 수 있게, 기사들도 알림 사용 가능하게')
+//  기사 앱 머리의 알림 스위치와 같은 값(drivers.pushOff). 끄면 알림 받는 폰도 떼서 30분 현황·정산서 알림이 모두 멈춤.
+//  켜면 기사가 앱을 다시 열 때 그 폰이 자동으로 붙음. 기사도 본인 앱에서 같은 스위치를 켜고 끌 수 있음
+function _ddPushOff(d){return !!(d&&d.pushOff===true);}
+function _ddPushCard(id,d){
+  var off=_ddPushOff(d),has=!!((d.fcmTokens&&d.fcmTokens.length)||d.fcmToken);
+  return '<div class="bs-card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="bs-h">기사 알림</div>'
+    +'<button type="button" id="dd-push-sw" role="switch" aria-checked="'+(!off)+'" aria-label="기사 알림" onclick="_ddPushToggle(\''+esc(id)+'\')" style="flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--text);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer">'
+    +'<span>'+(off?'꺼짐':'켜짐')+'</span><span style="position:relative;width:44px;height:24px;border-radius:999px;background:'+(off?'#9ca3af':'#16a34a')+'"><span style="position:absolute;top:2px;left:'+(off?'2px':'22px')+';width:20px;height:20px;border-radius:50%;background:#fff"></span></span></button></div>'
+    +'<div class="bs-sub">'+(off?'이 기사에게는 알림(30분 현황·정산서 도착)이 가지 않아요. 여기서 켜거나, 기사가 본인 앱에서 알림을 켜면 다시 가요.'
+      :has?'이 기사에게 알림이 가고 있어요. 끄면 다시 켤 때까지 알림이 가지 않아요.'
+      :'켜져 있지만 아직 알림을 허용한 폰이 없어요. 기사가 앱을 열고 알림을 허용하면 그때부터 가요.')+'</div></div>';
+}
+window._ddPushToggle=function(id){
+  if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
+  var d=(window._ddAll||[]).filter(function(x){return x._id===id;})[0];if(!d||window._ddPushBusy)return;
+  var toOff=!_ddPushOff(d),now=new Date().toISOString(),del=firebase.firestore.FieldValue.delete();
+  var upd=toOff?{pushOff:true,fcmToken:'',fcmTokens:del,fcmUpdatedAt:now}:{pushOff:false,fcmUpdatedAt:now};
+  window._ddPushBusy=true;
+  _db.collection('drivers').doc(id).update(upd).then(function(){
+    d.pushOff=toOff;if(toOff){d.fcmToken='';d.fcmTokens=[];}
+    toast((d.name||'기사')+' 기사 알림을 '+(toOff?'껐어요':'켰어요. 기사가 앱을 열면 그때부터 알림이 가요'));
+    _ddEdit(id);
+  }).catch(function(e){toast('알림을 바꾸지 못했어요: '+(e&&e.message||''));}).then(function(){window._ddPushBusy=false;});
 };
 window._ddPushReset=function(id){
   if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
