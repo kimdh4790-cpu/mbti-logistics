@@ -193,3 +193,26 @@ test('서버: 알림은 drivers.fcmToken 이 있는 기사에게만 감(끄면 �
   assert.ok(worker.includes("const t = f.fcmToken?.stringValue||'';\n    if (!t || seen.has(t)) continue;"));
   assert.ok(worker.includes("const _bnT = _bnF.fcmToken?.stringValue||'';\n          if (_bnT) _bnTokens[_bnU||_bnI] = _bnT;"));
 });
+
+// 대리점에서 기사별 알림 켜기·끄기 (사용자 2026-12-17): 기사 앱 스위치와 같은 값(drivers.pushOff)
+test('대리점: 기사별 알림 스위치 — 끄면 pushOff+폰 떼기, 켜면 pushOff 만 풀기', async () => {
+  const a = src.indexOf('function _ddPushOff('), b = src.indexOf('window._ddPushReset=function(id){');
+  const upd = [], toasts = [];
+  const window = { _ddAll: [{ _id: 'd1', name: '가', fcmToken: 'tok' }, { _id: 'd2', name: '나', pushOff: true }] };
+  const doc = id => ({ update: u => { upd.push([id, u]); return Promise.resolve(); } });
+  const env = { window, esc: x => String(x), toast: m => toasts.push(m), _ddEdit() {}, _db: { collection: () => ({ doc }) }, firebase: { firestore: { FieldValue: { delete: () => 'DEL' } } } };
+  const f = new Function(...Object.keys(env), src.slice(a, b) + '\nreturn {_ddPushCard,_ddPushOff};')(...Object.values(env));
+  assert.match(f._ddPushCard('d1', window._ddAll[0]), /aria-checked="true"[\s\S]*알림이 가고 있어요/);
+  assert.match(f._ddPushCard('d2', window._ddAll[1]), /aria-checked="false"[\s\S]*가지 않아요/);
+  assert.match(f._ddPushCard('d3', {}), /아직 알림을 허용한 폰이 없어요/);
+  window._ddPushToggle('d1'); await new Promise(r => setTimeout(r, 5));
+  assert.strictEqual(upd[0][1].pushOff, true); assert.strictEqual(upd[0][1].fcmToken, ''); assert.strictEqual(window._ddAll[0].pushOff, true);
+  window._ddPushToggle('d2'); await new Promise(r => setTimeout(r, 5));
+  assert.strictEqual(upd[1][1].pushOff, false); assert.ok(!('fcmToken' in upd[1][1]));
+  assert.strictEqual(toasts.length, 2);
+  assert.ok(src.includes("+_ddPushCard(id,d)"));
+  assert.ok(src.includes('알림 꺼짐</span>'));
+});
+test('수집기: --backfill 은 90일까지', () => {
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'bm-live-fetch', 'fetch.js'), 'utf8').includes('Math.min(90, +bfM[1])'));
+});

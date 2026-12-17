@@ -365,7 +365,7 @@ async function main(quiet) {
     let sent = 0;
     const hs = histState();
     const bfM = process.argv.map(x => /^--backfill(?:=(\d+))?$/.exec(x)).find(Boolean);
-    const bfArg = bfM ? (bfM[1] ? Math.max(1, Math.min(35, +bfM[1])) : true) : 0;
+    const bfArg = bfM ? (bfM[1] ? Math.max(1, Math.min(90, +bfM[1])) : true) : 0;
     for (const site of sites) {
       if (site && !(await switchSite(page, site))) {
         log('[' + site + '] 거점으로 바꾸지 못함 — 협력사 변경 화면이 예상과 다를 수 있음');
