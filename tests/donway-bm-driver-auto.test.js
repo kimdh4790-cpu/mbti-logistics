@@ -1,0 +1,150 @@
+// 배민 기사 앱 메인·배달정보를 자동 수집 숫자로 (2026-12-17, 사용자 '이 두 곳도 자동으로 들어오는 숫자로')
+//  - 수집기: 라이더별 배달내역의 종류별·시간대별 상세를 6번째 칸으로 보냄 (tests/donway-bm-live-fetch.test.js)
+//  - 서버: 월 누적(bmmonth)에 상세를 같이 쌓고, 기사에게는 본인 줄만 날짜별로 돌려줌 (/api/bm-live?days=1)
+//  - 화면: 메인 = 시간대별 숫자가 있는 가장 최근 날, 배달정보 = 그 주(수~화) 합계
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
+const worker = fs.readFileSync(path.join(__dirname, '..', '_worker.js'), 'utf8');
+
+const i0 = src.indexOf('function _bmAutoToday('), i1 = src.indexOf('function _blDrvFetch(', i0);
+const ui = new Function(src.slice(i0, i1) + '\nreturn {_bmAutoToday,_bmAutoWeek,_bmAutoPeak,_bmAutoSum};')();
+const at = (d, h) => Date.UTC(2026, 11, d, h - 9, 0);
+
+test('화면: 오늘(06시 전은 전날)·주(수~화)', () => {
+  assert.strictEqual(ui._bmAutoToday(at(17, 16)), '2026-12-17');
+  assert.strictEqual(ui._bmAutoToday(at(17, 3)), '2026-12-16');
+  assert.deepStrictEqual(ui._bmAutoWeek('2026-12-17'), ['2026-12-16', '2026-12-22']); // 목요일
+  assert.deepStrictEqual(ui._bmAutoWeek('2026-12-16'), ['2026-12-16', '2026-12-22']); // 수요일 = 새 주 첫날
+  assert.deepStrictEqual(ui._bmAutoWeek('2026-12-15'), ['2026-12-09', '2026-12-15']); // 화요일 = 주 마지막 날
+  assert.deepStrictEqual(ui._bmAutoWeek('2026-12-17', -1), ['2026-12-09', '2026-12-15']);
+});
+
+const DAYS = [
+  ['2026-12-14', 30, 5, 1, [25, 4, 1, 4, 1, 0, 1, 0, 0, 6, 8, 9, 7, 2]],
+  ['2026-12-15', 10, 0, 0],
+  ['2026-12-16', 56, 9, 2, [50, 5, 1, 8, 1, 0, 2, 0, 0, 12, 15, 17, 12, 3]],
+  ['2026-12-17', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]], // 오늘: 실시간 수집이라 시간대별 없음
+];
+test('화면: 메인은 시간대별 숫자가 있는 가장 최근 날', () => {
+  assert.deepStrictEqual(ui._bmAutoPeak(DAYS), { d: '2026-12-16', pc: { am: 12, pm: 15, eve: 17, ngt: 12, etc: 3 } });
+  assert.strictEqual(ui._bmAutoPeak([DAYS[1], DAYS[3]]), null);
+  assert.strictEqual(ui._bmAutoPeak(null), null);
+});
+test('화면: 배달정보는 그 주 합계, 종류별 구분 없는 날은 합계에만', () => {
+  const w = ui._bmAutoSum(DAYS, '2026-12-16', '2026-12-22');
+  assert.deepStrictEqual(w.completed, { total: 84, food: 76, store: 1, mart: 7 });
+  assert.deepStrictEqual(w.rejected, { total: 10, food: 9, store: 0, mart: 1 });
+  assert.deepStrictEqual(w.cancelled, { total: 3, food: 3, store: 0, mart: 0 });
+  assert.strictEqual(w.n, 2); assert.strictEqual(w.last, '2026-12-17'); assert.strictEqual(w.part, false);
+  const p = ui._bmAutoSum(DAYS, '2026-12-09', '2026-12-15');
+  assert.strictEqual(p.completed.total, 40); assert.strictEqual(p.completed.food, 25); assert.strictEqual(p.part, true);
+  assert.strictEqual(ui._bmAutoSum(DAYS, '2026-12-23', '2026-12-29').n, 0);
+});
+test('화면: 메인·배달정보가 자동 숫자를 읽고, 없으면 예전 값 그대로', () => {
+  assert.ok(src.includes("var _ap=_bmAutoPeak(window._blMyDays),_apOn=!!(_ap&&(!_lt||_ap.d>_lt)),pcM=_apOn?_ap.pc:pc;"));
+  assert.ok(src.includes("var _aD=completed,_aR=rejected,_aC=cancelled,_aNote='';"));
+  assert.ok(src.includes("+detailBlock('SLA 거절',_aR)"));
+  assert.ok(src.includes("(wantDays?'&days=1':'')"));
+});
+
+// ── 서버: 실제 처리 코드를 잘라 가짜 Firestore 로 돌림 ──
+const fsVal = o => ({ fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { stringValue: typeof v === 'string' ? v : JSON.stringify(v) }])) });
+const res = (st, j) => ({ ok: st < 300, status: st, json: async () => j });
+function handler(a, b) {
+  const i = worker.indexOf(a), j = worker.indexOf(b, i);
+  assert.ok(i > 0 && j > i, 'not found ' + a);
+  return new Function('path', 'method', 'url', 'request', 'env', 'verifyFirebaseToken', 'getAccessToken', 'requireDealerOf', 'fetch', 'Response', '_bmLiveSend',
+    'return (async()=>{' + worker.slice(i, j) + '\nreturn null;})()');
+}
+class Resp { constructor(body, init) { this.body = body; this.status = (init && init.status) || 200; } }
+
+test('서버: 기사에게는 본인 줄만, 지난 주 수요일~오늘, 두 거점은 합산', async () => {
+  const realNow = Date.now; Date.now = () => at(17, 16);
+  try {
+    const month = { days: {
+      '2026-12-08': { 서원A: [['me01', '박진수', 99, 9, 9]] }, // 범위 밖(지난 주 수요일 12/09 앞)
+      '2026-12-14': { 서원A: [['me01', '박진수', 30, 5, 1, [25, 4, 1, 4, 1, 0, 1, 0, 0, 6, 8, 9, 7, 2]], ['other', '김다른', 70, 1, 0]] },
+      '2026-12-16': { 서원A: [['ME01', '박진수', 40, 6, 1, [36, 3, 1, 5, 1, 0, 1, 0, 0, 9, 10, 12, 9, 2]]], 상당A: [['me01', '박진수', 16, 3, 1, [14, 2, 0, 3, 0, 0, 1, 0, 0, 3, 5, 5, 3, 1]], ['박진수', '박진수', 5, 0, 0]] },
+      '2026-12-17': { 서원A: [['me01', '박진수', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]], ['other', '김다른', 12, 0, 0]] },
+    } };
+    const live = { vals: { slots: [] }, siteVals: {}, siteRiders: { 서원A: { at: 'x', list: [{ n: '박진수', id: 'me01', u: 'U1', done: 28, rej: 1, can: 1 }, { n: '김다른', id: 'other', u: 'U2', done: 12 }] } } };
+    const fetch = async (u, opt) => {
+      if (/:runQuery$/.test(u)) return res(200, [{ document: { fields: { dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' } } } }]);
+      if (/D1_bmlive/.test(u)) return res(200, fsVal(live));
+      if (/D1_bmmonth_2026-12/.test(u)) return res(200, fsVal(month));
+      return res(404, {});
+    };
+    const run = handler("if (path === '/api/bm-live' && method === 'GET') {", "if (path === '/api/bm-live-push' && method === 'POST') {");
+    const call = async (qs) => JSON.parse((await run('/api/bm-live', 'GET', new URL('https://x/api/bm-live?dealerId=D1' + qs), {}, {}, async () => ({ uid: 'U1' }), async () => 't', async () => null, fetch, Resp)).body);
+    const r = await call('&days=1');
+    assert.deepStrictEqual(r.days, [
+      ['2026-12-14', 30, 5, 1, [25, 4, 1, 4, 1, 0, 1, 0, 0, 6, 8, 9, 7, 2]],
+      ['2026-12-16', 56, 9, 2, [50, 5, 1, 8, 1, 0, 2, 0, 0, 12, 15, 17, 12, 3]],
+      ['2026-12-17', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]],
+    ]);
+    assert.ok(!JSON.stringify(r.days).includes('70') && !JSON.stringify(r).includes('김다른'), '다른 기사 숫자는 안 보냄');
+    assert.strictEqual((await call('')).days, null, 'days=1 없으면 월 누적을 읽지 않음');
+  } finally { Date.now = realNow; }
+});
+
+test('서버: 아이디가 없으면 같은 이름 기사가 한 명일 때만 이름으로 찾음', async () => {
+  const realNow = Date.now; Date.now = () => at(17, 16);
+  try {
+    const month = { days: { '2026-12-16': { 서원A: [['박진수', '박진수', 20, 2, 0]] } } };
+    const mk = same => async (u, opt) => {
+      if (/:runQuery$/.test(u)) {
+        const q = JSON.parse(opt.body).structuredQuery;
+        if (q.where.compositeFilter) return res(200, Array.from({ length: same }, () => ({ document: { fields: {} } })));
+        return res(200, [{ document: { fields: { dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' } } } }]);
+      }
+      if (/D1_bmlive/.test(u)) return res(200, fsVal({ vals: {}, siteRiders: {} }));
+      if (/D1_bmmonth_2026-12/.test(u)) return res(200, fsVal(month));
+      return res(404, {});
+    };
+    const run = handler("if (path === '/api/bm-live' && method === 'GET') {", "if (path === '/api/bm-live-push' && method === 'POST') {");
+    const call = async f => JSON.parse((await run('/api/bm-live', 'GET', new URL('https://x/api/bm-live?dealerId=D1&days=1'), {}, {}, async () => ({ uid: 'U1' }), async () => 't', async () => null, f, Resp)).body);
+    assert.deepStrictEqual((await call(mk(1))).days, [['2026-12-16', 20, 2, 0, null]]);
+    assert.deepStrictEqual((await call(mk(2))).days, [], '동명이인이 있으면 이름으로는 안 줌');
+  } finally { Date.now = realNow; }
+});
+
+test('서버: 지난 날짜 채우기 — 합계가 같아도 상세가 더 자세하면 바꿈, 작은 값으로는 안 덮음', async () => {
+  const realNow = Date.now; Date.now = () => at(17, 16);
+  try {
+    const sec = 'a'.repeat(64);
+    const hash = require('crypto').createHash('sha256').update(sec).digest('hex');
+    let month = { days: {
+      '2026-12-15': { 서원A: [['me01', '박진수', 30, 5, 1]] },
+      '2026-12-16': { 서원A: [['me01', '박진수', 60, 9, 2, [50, 9, 1, 8, 1, 0, 2, 0, 0]]] },
+    } };
+    let saved = null;
+    const fetch = async (u, opt) => {
+      if (/D1_bmlive/.test(u)) return res(200, { fields: { pushKeyHash: { stringValue: hash } } });
+      if (/D1_bmmonth_2026-12/.test(u)) { if (opt && opt.method === 'PATCH') { saved = JSON.parse(JSON.parse(opt.body).fields.days.stringValue); return res(200, {}); } return res(200, fsVal(month)); }
+      return res(404, {});
+    };
+    const run = handler("if (path === '/api/bm-live-push' && method === 'POST') {", "if (path === '/api/bm-live-send' && method === 'POST') {");
+    const det14 = [25, 4, 1, 4, 1, 0, 1, 0, 0, 6, 8, 9, 7, 2];
+    const body = { hist: { site: '서원A', days: {
+      '2026-12-15': [['me01', '박진수', 30, 5, 1, det14]],                              // 합계 같음 + 상세 생김 → 바꿈
+      '2026-12-16': [['me01', '박진수', 40, 9, 2, det14]],                              // 합계가 더 작음 → 그대로
+      '2026-12-17': [['me01', '박진수', 99, 0, 0, det14]],                              // 오늘 → 안 건드림
+      '2026-12-14': [['me01', '박진수', 12, 1, 0, [1, 2, 'x']]],                         // 새 날, 이상한 상세는 버림
+    } } };
+    const request = { headers: { get: k => (k === 'X-Bm-Key' ? 'D1.' + sec : '') }, json: async () => body };
+    const out = JSON.parse((await run('/api/bm-live-push', 'POST', new URL('https://x/api/bm-live-push'), request, {}, null, async () => 't', null, fetch, Resp)).body);
+    assert.deepStrictEqual(out.filled, ['2026-12-14', '2026-12-15']);
+    assert.deepStrictEqual(saved['2026-12-15'].서원A, [['me01', '박진수', 30, 5, 1, det14]]);
+    assert.deepStrictEqual(saved['2026-12-16'], month.days['2026-12-16']);
+    assert.deepStrictEqual(saved['2026-12-14'].서원A, [['me01', '박진수', 12, 1, 0]]);
+    assert.ok(!saved['2026-12-17']);
+  } finally { Date.now = realNow; }
+});
+
+test('서버: 실시간 수집도 종류별 상세를 그날 칸에 같이 쌓음', () => {
+  assert.ok(worker.includes("if (Array.isArray(R.det) && R.det.length === 9) o.det = R.det.map("));
+  assert.ok(worker.includes("if (Array.isArray(o.det)) x.push(o.det); return x; });"));
+});

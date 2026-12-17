@@ -17695,12 +17695,14 @@ function _dwRenderDriverDash(s){
     } else if(tab==='main'){
       // 2×2 피크 카드 — 배민 엑셀 기준이면 어느 날짜 숫자인지 표시 (배달정보 탭은 주간 합계)
       var _lt='';try{_lt=s.bmDays?(JSON.parse(s.bmDays).latest||''):'';}catch(e){_lt='';}
-      if(_lt)html+='<div style="font-size:12px;color:var(--text3);margin:0 2px 8px">시간대별 건수 · '+_lt.slice(5).replace('-','.')+'('+_bmDow(_lt)+') 하루 기준</div>';
+      // 자동 수집(배민 라이더별 배달내역)에 더 최근 날이 있으면 그 날 숫자로 (2026-12-17). 정산 엑셀 올린 날에 멈춰 있던 문제
+      var _ap=_bmAutoPeak(window._blMyDays),_apOn=!!(_ap&&(!_lt||_ap.d>_lt)),pcM=_apOn?_ap.pc:pc;if(_apOn)_lt=_ap.d;
+      if(_lt)html+='<div style="font-size:12px;color:var(--text3);margin:0 2px 8px">시간대별 건수 · '+_lt.slice(5).replace('-','.')+'('+_bmDow(_lt)+') 하루 기준'+(_apOn?' · 자동 수집':'')+'</div>';
       html+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">';
       PEAKS.forEach(function(p){
         html+='<div style="background:var(--bg2);border-radius:16px;padding:16px 12px;text-align:center">'
           +'<div style="font-size:11px;color:var(--text3);margin-bottom:8px">'+p.label+'</div>'
-          +'<div style="font-size:30px;font-weight:900;line-height:1;margin-bottom:8px">'+pc[p.key]+'<span style="font-size:13px;font-weight:400">건</span></div>'
+          +'<div style="font-size:30px;font-weight:900;line-height:1;margin-bottom:8px">'+pcM[p.key]+'<span style="font-size:13px;font-weight:400">건</span></div>'
           +'<div style="font-size:28px">'+p.icon+'</div>'
         +'</div>';
       });
@@ -17708,7 +17710,7 @@ function _dwRenderDriverDash(s){
       // 시간 외
       html+='<div style="background:var(--bg2);border-radius:12px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'
         +'<span style="font-size:13px;color:var(--text3)">시간 외</span>'
-        +'<span style="font-size:15px;font-weight:800">'+pc.etc+'<span style="font-size:12px;font-weight:400">건</span></span>'
+        +'<span style="font-size:15px;font-weight:800">'+pcM.etc+'<span style="font-size:12px;font-weight:400">건</span></span>'
       +'</div>';
       html+=_bmDriverWeekCard(s.bmDays,s);
       if(showCp)html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays))+'</div>'+_cpRefCard(s); // 배민·쿠팡이츠 둘 다 하는 기사
@@ -17732,7 +17734,7 @@ function _dwRenderDriverDash(s){
           +PEAKS.map(function(p){
             return '<div style="display:flex;justify-content:space-between;padding:5px 0">'
               +'<span style="font-size:12px;color:var(--text3)">'+p.label+'</span>'
-              +'<span style="font-size:13px;font-weight:700">'+pc[p.key]+'건</span>'
+              +'<span style="font-size:13px;font-weight:700">'+pcM[p.key]+'건</span>'
             +'</div>';
           }).join('')
           +'</div>'
@@ -17750,15 +17752,26 @@ function _dwRenderDriverDash(s){
       html+='<div id="dw-cpdel">'+(_cpDrvHistHtml()||_cpDriverDeliveryInfo(s.cpDays)||_dwPlatEmpty('쿠팡이츠'))+'</div>'; // 쿠팡이츠만 하는 기사: 배민 SLA(푸드·배민스토어·비마트) 대신 이츠 항목 (사용자 2026-12-07 '이츠정보는 배민과 달라')
     } else if(tab==='delivery'){
       if(showCp)html+='<div id="dw-cpdel">'+(_cpDrvHistHtml()||_cpDriverDeliveryInfo(s.cpDays))+'</div>'; // 배민·이츠 둘 다 하는 기사: 이츠 칸을 위에 같이
+      // 자동 수집 기록이 있으면 이번 주(수~화) 합계를 그 숫자로 (2026-12-17). 없으면 예전처럼 정산 엑셀 주 합계
+      var _aD=completed,_aR=rejected,_aC=cancelled,_aNote='';
+      if(Array.isArray(window._blMyDays)&&window._blMyDays.length){
+        var _wo=window._dwDelWk===-1?-1:0,_wk=_bmAutoWeek(_bmAutoToday(),_wo),_as=_bmAutoSum(window._blMyDays,_wk[0],_wk[1]);
+        _aD=_as.completed;_aR=_as.rejected;_aC=_as.cancelled;
+        var _md=function(d){return d.slice(5).replace('-','.')+'('+_bmDow(d)+')';};
+        html+='<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+[[0,'이번 주'],[-1,'지난 주']].map(function(x){var on=_wo===x[0];return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._dwDelWk='+x[0]+';window._dwRenderTab(\'delivery\')" style="flex:1;min-height:44px;border-radius:10px;border:1px solid '+(on?'#5b4ff5':'var(--border)')+';background:'+(on?'#5b4ff5':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+x[1]+'</button>';}).join('')+'</div>'
+          +'<div style="font-size:12px;color:var(--text3);margin:0 2px 8px">'+_md(_wk[0])+' ~ '+_md(_wk[1])+' · 자동 수집'+(_as.n?' · '+_as.n+'일 기록 ('+_md(_as.last)+'까지)':'')+'</div>';
+        _aNote=!_as.n?'이 주에 쌓인 기록이 아직 없어요.':(_as.part?'종류별(푸드·배민스토어·비마트) 구분이 없는 날은 합계에만 들어가 있어요.':'');
+      }
       html+='<div style="background:var(--bg2);border-radius:16px;overflow:hidden">'
         +'<div onclick="var d=document.getElementById(\'dw-del-body\');d.style.display=d.style.display===\'none\'?\'block\':\'none\';this.querySelector(\'span\').textContent=d.style.display===\'none\'?\'∨\':\'∧\'" style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;cursor:pointer">'
           +'<span style="font-size:14px;font-weight:800">배달상세</span>'
           +'<span style="font-size:14px">∧</span>'
         +'</div>'
         +'<div id="dw-del-body" style="padding:0 16px 4px">'
-          +detailBlock('SLA 배달완료',completed)
-          +detailBlock('SLA 거절',rejected)
-          +detailBlock('SLA 배차취소',cancelled)
+          +detailBlock('SLA 배달완료',_aD)
+          +detailBlock('SLA 거절',_aR)
+          +detailBlock('SLA 배차취소',_aC)
+          +(_aNote?'<div style="font-size:12px;color:var(--text3);padding:10px 0 12px">'+_aNote+'</div>':'')
         +'</div>'
       +'</div>';
 
@@ -20264,12 +20277,36 @@ window._blUpload=function(file){
 
 function _blDrvEmpty(){return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 대리점이 실시간 운영현황을 올리지 않았어요.<br>올리면 여기에 바로 떠요.</div>';}
 // ── 기사 앱: 대리점이 공유한(고친) 값만 받아 메인 탭 맨 위에 표시. 1분에 한 번만 새로 받음
+// ── 배민 기사 앱 메인·배달정보를 자동 수집 숫자로 (사용자 2026-12-17 '이 두 곳도 자동으로 들어오는 숫자로') ──
+// 서버(/api/bm-live?days=1)가 주는 본인 줄 days = [[날짜, 완료, 거절, 취소, 상세|null]]
+// 상세 = [완료 푸드,비마트,스토어, 거절 푸드,비마트,스토어, 배차취소 푸드,비마트,스토어(, 아침점심피크,오후논피크,저녁피크,심야논피크, 시간외)]
+// 배민 하루는 06시에 바뀌므로 06시 전은 전날. 정산 계산과는 무관(보여 주기만)
+function _bmAutoToday(ms){var k=new Date((ms==null?Date.now():ms)+9*3600e3);if(k.getUTCHours()<6)k=new Date(k.getTime()-864e5);return k.toISOString().slice(0,10);}
+function _bmAutoWeek(day,off){var p=String(day).split('-'),t=Date.UTC(+p[0],+p[1]-1,+p[2]),s=t-((new Date(t).getUTCDay()-3+7)%7)*864e5+(off||0)*7*864e5;
+  return [new Date(s).toISOString().slice(0,10),new Date(s+6*864e5).toISOString().slice(0,10)];}
+// 시간대별 숫자가 있는 가장 최근 날
+function _bmAutoPeak(days){var b=null;(Array.isArray(days)?days:[]).forEach(function(r){if(Array.isArray(r)&&Array.isArray(r[4])&&r[4].length>=14&&(!b||r[0]>b[0]))b=r;});
+  return b?{d:b[0],pc:{am:+b[4][9]||0,pm:+b[4][10]||0,eve:+b[4][11]||0,ngt:+b[4][12]||0,etc:+b[4][13]||0}}:null;}
+// 그 주(수~화) 합계. part = 종류별 구분이 없는 날이 섞임(합계에만 들어감)
+function _bmAutoSum(days,from,to){
+  var z=function(){return {total:0,food:0,store:0,mart:0};},o={n:0,last:'',part:false,completed:z(),rejected:z(),cancelled:z()};
+  (Array.isArray(days)?days:[]).forEach(function(r){if(!Array.isArray(r)||r[0]<from||r[0]>to)return;o.n++;if(r[0]>o.last)o.last=r[0];
+    o.completed.total+=+r[1]||0;o.rejected.total+=+r[2]||0;o.cancelled.total+=+r[3]||0;var x=Array.isArray(r[4])&&r[4].length>=9?r[4]:null;
+    if(!x){if((+r[1]||0)+(+r[2]||0)+(+r[3]||0))o.part=true;return;}
+    [o.completed,o.rejected,o.cancelled].forEach(function(t,i){t.food+=+x[i*3]||0;t.mart+=+x[i*3+1]||0;t.store+=+x[i*3+2]||0;});});
+  return o;}
 function _blDrvFetch(did){
   if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._blDrvAt&&now-window._blDrvAt<60000)return;window._blDrvAt=now;
-  _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/bm-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
+  // 본인 날짜별 기록(메인 시간대별·배달정보 주 합계용, 2026-12-17)은 5분에 한 번만 같이 받음
+  var wantDays=!window._blDaysAt||now-window._blDaysAt>=300000;
+  _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/bm-live?dealerId='+encodeURIComponent(did)+(wantDays?'&days=1':''),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
       if(!res||!res.ok)return;var v=res.data;(window._blV||(window._blV={}))['dw-bl']=v&&v.slots?v:null;
       window._blDrvSites=_blSitesOf(res.sites);window._blDrvMine=Array.isArray(res.mine)?res.mine:[];
+      if(wantDays&&Array.isArray(res.days)){
+        var chg=JSON.stringify(res.days)!==JSON.stringify(window._blMyDays||null);window._blMyDays=res.days;window._blDaysAt=now;
+        if(chg&&document.getElementById('dw-driver-dash')&&typeof window._dwRenderTab==='function'&&(window._dwDashTab==='main'||window._dwDashTab==='delivery'))window._dwRenderTab(window._dwDashTab);
+      }
       var el=document.getElementById('dw-bl');if(el)el.innerHTML=_blDrvInner();
     }).catch(function(){});
 }
