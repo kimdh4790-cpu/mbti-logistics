@@ -15130,11 +15130,14 @@ function _dwEvFinish(items){
   var gb={};
   items.forEach(function(x){if(!x.grp||!x.ok)return;var k=x.grp+'|'+x.week,b=gb[k];if(!b||x.amt>b.amt)gb[k]=x;});
   items.forEach(function(x){if(x.grp&&x.ok&&gb[x.grp+'|'+x.week]!==x){x.ok=false;x.ex=true;x.amt=0;x.note='';x.hint='';}});
-  // '건수 초과 건당 추가'가 여러 개면 그 주 건수가 도달한 가장 높은 기준(시작 건수가 가장 큰 것) 하나만 적용 (사용자 2026-12-08
-  //   '금액 큰 게 아니고 해당하는 건수에 맞게만', '301건부터 321건 1000원만 계산'). 2026-12-07 '금액 큰 한 가지만' 규칙 대체
-  var perTop={};
-  items.forEach(function(x){if(x.type==='per'&&x.cnt>0&&(!perTop[x.week]||x.from>perTop[x.week].from))perTop[x.week]=x;});
-  items.forEach(function(x){var t=perTop[x.week];if(x.type==='per'&&x.cnt>0&&t&&t!==x){x.ok=false;x.ex=true;x.amt=0;x.note='';x.hint='';}});
+  // '건수 초과 건당 추가'가 여러 개면 구간별로 모두 적용 (사용자 2026-12-17 '201,301건수 프모적용금액 둘다 가능하게'):
+  //   201건부터 500원 · 301건부터 1,000원이면 321건 = 201~300건 100건 × 500 + 301~321건 21건 × 1,000. 2026-12-08 '가장 높은 기준 하나만' 규칙 대체
+  var perW={},Wn=function(n){return Math.round(+n||0).toLocaleString();};
+  items.forEach(function(x){if(x.type==='per')(perW[x.week]=perW[x.week]||[]).push(x);});
+  Object.keys(perW).forEach(function(k){var L=perW[k];if(L.length<2)return;
+    L.forEach(function(x){if(!(x.cnt>0))return;var nx=0;L.forEach(function(y){if(y.from>x.from&&(!nx||y.from<nx))nx=y.from;});
+      if(!nx)return;var c=Math.min(x.cnt,nx-x.from);if(c===x.cnt)return;
+      x.cnt=c;if(x.ok){x.amt=c*x.unit;x.note=x.from+'~'+(nx-1)+'건 '+c+'건 × '+Wn(x.unit)+'원';}else x.note=x.note.replace(/^\d+건 해당/,c+'건 해당');});});
   // '요일별 건수'도 같은 주에 여러 개 달성하면 가장 큰 한 가지만 (전단 '토·일 2만 / 금·토·일 3만'은 단계로 해석, 2026-12-08)
   // 빠진 줄은 이유·계산식 없이 이름과 '미달'만 (사용자 2026-12-08 '세부 단어 안 보이게, 오해 소지')
   [['dow']].forEach(function(g){
