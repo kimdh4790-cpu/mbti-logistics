@@ -210,7 +210,7 @@ test('대리점: 기사별 알림 스위치 — 끄면 pushOff+폰 떼기, 켜�
   window._ddPushToggle('d2'); await new Promise(r => setTimeout(r, 5));
   assert.strictEqual(upd[1][1].pushOff, false); assert.ok(!('fcmToken' in upd[1][1]));
   assert.strictEqual(toasts.length, 2);
-  assert.ok(src.includes("+_ddPushCard(id,d)"));
+  assert.ok(!src.includes("+_ddPushCard(id,d)"), '기사 정보 안 카드는 뺌(이름 옆 스위치만)');
   assert.ok(src.includes("onclick=\"_ddPushToggle(\\''+esc(d._id)+'\\',1)\""), '목록 이름 옆 스위치');
 });
 test('수집기: --backfill 은 90일까지', () => {

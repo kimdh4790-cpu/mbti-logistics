@@ -21631,7 +21631,7 @@ window._ddEdit=function(id){
     +'<div class="bs-sub">기사가 로그인하지 못할 때 새 비밀번호를 정해 알려 주세요. 로그인 계정이 없으면 새로 만들어요.</div>'
     +'<label class="bs-sub" style="display:grid;gap:4px">새 비밀번호 (6자 이상)<input id="dd-newpw" type="password" autocomplete="new-password" style="min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:16px"></label>'
     +'<div><button type="button" class="bs-btn" onclick="_ddResetPw(\''+esc(id)+'\')">비밀번호 재설정</button></div></div>'
-    +_ddPushCard(id,d)
+    // 기사 알림 스위치는 목록의 이름 옆에만 둠 (사용자 2026-12-17 '안에 있는 알림은 삭제해 이름 옆에 있으니')
     // ★ 알림 받는 폰 초기화 (사용자 2026-12-10: 시험으로 이 기사 계정에 로그인한 다른 폰에 알림이 계속 감)
     +'<div class="bs-card" style="margin-top:12px"><div class="bs-h">알림 받는 폰 초기화</div>'
     +'<div class="bs-sub">지금 알림 받는 폰: '+((d.fcmTokens&&d.fcmTokens.length)||(d.fcmToken?1:0))+'대. 다른 사람 폰으로 알림이 갈 때 눌러 주세요. 연결된 폰을 모두 떼고, 기사가 본인 폰으로 다시 로그인하면 그 폰으로만 알림이 가요.</div>'
