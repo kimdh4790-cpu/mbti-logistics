@@ -222,3 +222,22 @@ test('통로: socks5 입력, AWS 값 교체, 본사 통로 전환', () => {
   const h = applyHq({ proxy: old, cpProxy: old, key: 'k' });
   assert.deepStrictEqual(h, { proxy: { server: 'socks5://127.0.0.1:1055' }, key: 'k' });
 });
+
+test('지난 날짜 채우기: 라이더별 배달내역 응답 → 줄, 날짜 목록, 채울 일수', () => {
+  const { histRows, histDates, histDays } = require('../bm-live-fetch/parse');
+  const rows = histRows({ totalPage: 1, data: [
+    { phoneNumber: '010-0000-0000', userId: 'rider01', name: '홍길동', deliveryAcceptanceCount: { foodComplete: 23, totalComplete: 27, allDayComplete: 28, totalReject: 7, totalCancel: 2 } },
+    { userId: '', name: '김철수', deliveryAcceptanceCount: { totalComplete: 5, totalReject: 0 } },
+    { userId: 'x', name: '' },
+  ] });
+  assert.deepStrictEqual(rows, [['rider01', '홍길동', 27, 7, 2], ['김철수', '김철수', 5, 0, 0]]);
+  assert.ok(!JSON.stringify(rows).includes('010'));
+  assert.deepStrictEqual(histRows(null), []);
+  const at = (d, h) => Date.UTC(2026, 11, d, h - 9, 0);
+  assert.deepStrictEqual(histDates(3, at(17, 16)), ['2026-12-16', '2026-12-15', '2026-12-14']);
+  assert.deepStrictEqual(histDates(2, at(17, 3)), ['2026-12-15', '2026-12-14']); // 06시 전은 전날이 '오늘'
+  assert.strictEqual(histDays(0, at(17, 16)), 7);
+  assert.strictEqual(histDays(at(17, 15), at(17, 16)), 3);
+  assert.strictEqual(histDays(at(14, 2), at(17, 16)), 6);
+  assert.strictEqual(histDays(at(1, 0) - 60 * 864e5, at(17, 16)), 35);
+});

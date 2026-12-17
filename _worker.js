@@ -7488,6 +7488,40 @@ service cloud.firestore {
         const _bpB = await request.json().catch(()=>null);
         if (!_bpB || typeof _bpB !== 'object') return _bpErr(400,'bad body');
         const _bpNow = new Date().toISOString();
+        // 지난 날짜 채우기 (사용자 2026-12-17 '끊긴 시점에서 다시 데이터 불러올 수 있게'): 수집기가 배민 '라이더별 배달내역'을 날짜별로 읽어 보냄
+        // {hist:{site, days:{'YYYY-MM-DD':[[아이디,이름,완료,거절,취소]]}}} → 월 누적(bmmonth)의 지난 날짜 칸. 오늘 칸은 안 건드림(실시간 수집 몫).
+        // 이미 있는 값보다 합계가 클 때만 채움 — 빠진 날·중간에 끊긴 날만 메우고, 멀쩡한 날을 작은 값으로 덮지 않음
+        if (_bpB.hist && typeof _bpB.hist === 'object') {
+          const _bhT = (x,l) => String(x==null?'':x).replace(/[<>]/g,'').slice(0,l).trim();
+          const _bhN = x => Math.max(0, Math.min(1e5, Math.round(+x||0)));
+          const _bhSite = _bhT(_bpB.hist.site,20) || '기본';
+          const _bhIn = (_bpB.hist.days && typeof _bpB.hist.days === 'object' && !Array.isArray(_bpB.hist.days)) ? _bpB.hist.days : {};
+          const _bhKst = new Date(Date.now()+9*3600e3);
+          const _bhToday = new Date(_bhKst.getTime() - (_bhKst.getUTCHours() < 6 ? 864e5 : 0)).toISOString().slice(0,10);
+          const _bhSum = a => (Array.isArray(a)?a:[]).reduce((s,x)=>s+(+x[2]||0)+(+x[3]||0)+(+x[4]||0),0);
+          const _bhBy = {};
+          Object.keys(_bhIn).slice(0,45).forEach(d => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= _bhToday) return;
+            const rows = (Array.isArray(_bhIn[d]) ? _bhIn[d] : []).slice(0,300)
+              .map(r => Array.isArray(r) ? [_bhT(r[0],40) || _bhT(r[1],30), _bhT(r[1],30), _bhN(r[2]), _bhN(r[3]), _bhN(r[4])] : null).filter(r => r && r[1]);
+            if (rows.length) (_bhBy[d.slice(0,7)] = _bhBy[d.slice(0,7)] || {})[d] = rows;
+          });
+          const _bhFilled = [];
+          for (const m of Object.keys(_bhBy).slice(0,3)) {
+            const doc = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bpDid}_bmmonth_${m}`;
+            const r = await fetch(`${doc}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
+            if (!r.ok && r.status !== 404) continue; // 읽기 실패면 덮어쓰지 않음
+            let days = {};
+            if (r.ok) { try { days = JSON.parse(((await r.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { continue; } }
+            if (typeof days !== 'object' || Array.isArray(days)) continue;
+            let ch = 0;
+            Object.keys(_bhBy[m]).forEach(d => {
+              if (_bhSum(_bhBy[m][d]) > _bhSum((days[d]||{})[_bhSite])) { (days[d] = days[d] || {})[_bhSite] = _bhBy[m][d]; ch++; _bhFilled.push(d); }
+            });
+            if (ch) await fetch(doc,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{type:{stringValue:'bm_month'},dealerId:{stringValue:_bpDid},month:{stringValue:m},days:{stringValue:JSON.stringify(days)},updatedAt:{stringValue:_bpNow}}})});
+          }
+          return new Response(JSON.stringify({ok:true,at:_bpNow,filled:_bhFilled.sort()}),{headers:_bpH});
+        }
         let _bpF;
         if (_bpB.needLogin) {
           _bpF = {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_bpNow}, autoErr:{stringValue:String(_bpB.reason||'login').slice(0,60)}};
