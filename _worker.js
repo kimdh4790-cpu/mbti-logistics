@@ -823,7 +823,7 @@ async function _cpLoginPush(tok, did, reason, test) {
       const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:ft,
         notification:{title,body},
         data:{type:'cp_login'},android:{priority:'high',notification:{tag:'cp-login'}},
-        webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'cp-login',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+        webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'yongcha-push',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
       if (r.ok) ok++; else bad = r.status;
     }
     return ok ? 'ok ' + ok : 'fail ' + bad;
