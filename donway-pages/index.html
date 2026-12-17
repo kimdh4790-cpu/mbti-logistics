@@ -25619,17 +25619,17 @@ function _homeAccRows(d){
     names.forEach(function(n){
       var hv=((v&&v.hubs)||[]).filter(function(h){return h.n===n;})[0]||{},o=_homeAccCp(S[n]&&S[n].today,hv.rejP);
       if(o.acc==null&&R&&Array.isArray(R.list)){var dn=0,rj=0;R.list.forEach(function(x){if((x.hs||[x.h]).indexOf(n)>=0){dn+=+x.done||0;rj+=+x.rej||0;}});if(dn||rj){o.acc=_clAcc({done:dn,rej:rj});o.done=dn;o.rej=rj;}}
-      hubs.push({n:n,acc:o.acc,done:o.done,rej:o.rej,can:o.can});});
-    var all=_homeAccCp(v&&v.today,null);
+      hubs.push({n:n,acc:o.acc,done:o.done,rej:o.rej,can:o.can,pk:(S[n]&&S[n].peaks)||[]});});
+    var all=_homeAccCp(v&&v.today,null);if(v)all.pk=v.peaks||[];
     out.push({plat:'cpe',name:'쿠팡이츠',th:90,at:cp.autoAt,needLogin:!!cp.needLogin,all:v?all:null,hubs:hubs,note:'수락률 = 처리 ÷ (처리 + 거절)'});
   }
   var bm=d&&d.bm,bv=bm&&_homeAccJ(bm.vals),bs=bm&&_blSitesOf(bm.siteVals);
   if(bm&&(bs||(bv&&(bv.acc!=null||bv.done!=null))||bm.needLogin)){
     var bh=[],at=bm.autoAt||'';
     if(bs)Object.keys(bs).forEach(function(n){var e=bs[n]||{},x=e.v||{};if(e.at&&(!at||e.at>at))at=e.at;
-      bh.push({n:n,acc:x.acc==null?null:+x.acc,done:(x.done!=null||x.otDone!=null)?(+x.done||0)+(+x.otDone||0):null,rej:x.rej,can:x.can,at:e.at});});
+      bh.push({n:n,acc:x.acc==null?null:+x.acc,done:(x.done!=null||x.otDone!=null)?(+x.done||0)+(+x.otDone||0):null,rej:x.rej,can:x.can,at:e.at,pk:_homeAccBmPk(x)});});
     out.push({plat:'bm',name:'배민',th:80,at:at,needLogin:!!bm.needLogin,
-      all:bs?null:(bv?{acc:bv.acc==null?null:+bv.acc,done:(bv.done!=null||bv.otDone!=null)?(+bv.done||0)+(+bv.otDone||0):null,rej:bv.rej,can:bv.can}:null),hubs:bh,note:'배민 실시간 운영 현황의 수락률'});
+      all:bs?null:(bv?{acc:bv.acc==null?null:+bv.acc,done:(bv.done!=null||bv.otDone!=null)?(+bv.done||0)+(+bv.otDone||0):null,rej:bv.rej,can:bv.can,pk:_homeAccBmPk(bv)}:null),hubs:bh,note:'배민 실시간 운영 현황의 수락률'});
   }
   return out;
 }
@@ -25639,27 +25639,43 @@ function _homeAccRing(acc,plat,size,lab){
     +(acc==null?'':'<circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/>')+'</svg>'
     +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:'+(size>=100?24:16)+'px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums">'+(acc==null?'-':_clF(acc)+'<i style="font-style:normal;font-size:12px">%</i>')+'</b>'+(lab?'<span style="font-size:11px;color:rgba(255,255,255,.6)">'+lab+'</span>':'')+'</div></div>';
 }
+// 배민 시간대 칸(아침점심피크·오후 논피크·저녁 피크·심야 논피크) → 이츠 시간대 카드와 같은 모양
+function _homeAccBmPk(v){
+  return ((v&&v.slots)||[]).map(function(s,i){s=s||{};return {n:_BL_BOTN[i]||('시간대 '+(i+1)),tg:s.tg,done:s.done,pct:s.tg?Math.round((+s.done||0)/s.tg*1000)/10:(s.pct!=null?+s.pct:null)};}).filter(function(x){return x.tg!=null||x.done!=null;});
+}
+// 탭 (사용자 2026-12-17 '이츠 배민 탭 따로, 거기에 거점 탭 따로, 시간대별 현황까지'): 위 = 쿠팡이츠 | 배민, 그 아래 = 전체 · 거점, 고른 곳의 수락률 + 시간대별 현황
+window._homeAccTab=function(p){var S=window._homeAccSt||(window._homeAccSt={hub:{}});S.plat=p;_homeAccDraw();};
+window._homeAccHub=function(i){var S=window._homeAccSt||(window._homeAccSt={hub:{}}),L=window._homeAccHubs||[];S.hub[S.plat]=i<0?'':(L[i]||'');_homeAccDraw();};
+function _homeAccDraw(){var el=document.getElementById('home-acc');if(!el||!window._homeAccData)return;var h=_homeAccHtml(window._homeAccData);window._homeAccLast=h;el.innerHTML=h;}
 function _homeAccHtml(d){
-  var L=_homeAccRows(d);
-  if(!L.length)return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:24px 16px;text-align:center;font-size:14px;color:var(--text2);line-height:1.6">아직 들어온 실시간 수락률이 없어요.<br><span style="font-size:12px;color:var(--text3)">쿠팡이츠·배민 실시간 수집이 연결되면 여기에 바로 보여요.</span></div>';
+  var L=_homeAccRows(d),S=window._homeAccSt||(window._homeAccSt={hub:{}});
+  var by={};L.forEach(function(P){by[P.plat]=P;});
+  if(!S.plat)S.plat=by.cpe||!by.bm?'cpe':'bm'; // 처음엔 자료가 있는 쪽
+  var P=by[S.plat],nm={cpe:'쿠팡이츠',bm:'배민'};
+  var h=_clCss()+'<div role="tablist" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:4px;margin-bottom:10px">'
+    +['cpe','bm'].map(function(k){var on=k===S.plat;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_homeAccTab(\''+k+'\')" style="min-height:44px;border:0;border-radius:10px;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer;background:'+(on?'#08101f':'transparent')+';color:'+(on?'#fff':'var(--text2)')+'">'+nm[k]+'</button>';}).join('')+'</div>';
+  if(!P)return h+'<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:24px 16px;text-align:center;font-size:14px;color:var(--text2);line-height:1.6">아직 들어온 '+nm[S.plat]+' 실시간 수락률이 없어요.<br><span style="font-size:12px;color:var(--text3)">'+nm[S.plat]+' 실시간 수집이 연결되면 여기에 바로 보여요.</span></div>';
+  var names=P.hubs.map(function(x){return x.n;});window._homeAccHubs=names;
+  var cur=S.hub[P.plat]||'';if(cur&&names.indexOf(cur)<0)cur='';if(!cur&&!P.all&&names.length)cur=names[0];S.hub[P.plat]=cur;
+  var X=cur?P.hubs[names.indexOf(cur)]:P.all;
+  if(names.length>1||(names.length&&P.all))h+='<div role="tablist" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'
+    +(P.all?'<button type="button" role="tab" aria-selected="'+(!cur)+'" class="cl-pill'+(!cur?' on':'')+'" onclick="_homeAccHub(-1)">전체</button>':'')
+    +names.map(function(n,i){return '<button type="button" role="tab" aria-selected="'+(n===cur)+'" class="cl-pill'+(n===cur?' on':'')+'" onclick="_homeAccHub('+i+')">'+esc(n)+'</button>';}).join('')+'</div>';
   var st=function(l,x,c){return '<div style="display:grid;gap:2px;min-width:0"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;'+(c||'')+'">'+_clF(x)+'</b></div>';};
-  var hubRow=function(P,h){
-    return '<div style="display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">'+_homeAccRing(h.acc,P.plat,64,'')
-      +'<div style="flex:1;min-width:0;display:grid;gap:4px"><div style="font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(h.n)+'</div>'
-      +'<div style="font-size:12px;color:rgba(255,255,255,.65);display:flex;flex-wrap:wrap;gap:2px 10px"><span>완료 <b style="color:#fff">'+_clF(h.done)+'</b></span><span>거절 <b style="color:'+(+h.rej?'#ff6b6b':'#fff')+'">'+_clF(h.rej)+'</b></span><span>취소 <b style="color:#fff">'+_clF(h.can)+'</b></span></div></div>'
-      +(h.acc!=null&&h.acc<P.th?'<span style="flex:none;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(255,107,107,.18);color:#fca5a5">'+P.th+'% 미달</span>':'')+'</div>';};
+  var at=(X&&X.at)||P.at,low=X&&X.acc!=null&&X.acc<P.th;
   setTimeout(_blBotAnim,30);
-  return _blBotCss()+L.map(function(P){
-    var h='<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:12px;font-family:Pretendard,-apple-system,sans-serif">'
-      +'<div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+P.name+' 실시간 수락률'+_clLive(P.at)+'</div>'
-      +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(P.at?_blHm(P.at)+' 수집 · ':'')+'기준 '+P.th+'%</div></div>';
-    if(P.needLogin)h+='<div style="background:rgba(255,107,107,.15);color:#fca5a5;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;line-height:1.5">'+P.name+' 로그인이 풀려 수집이 멈췄어요. 다시 로그인하면 이어서 들어와요.</div>';
-    if(P.all)h+='<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'+_homeAccRing(P.all.acc,P.plat,104,'전체 수락률')
-      +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+st('완료',P.all.done)+st('거절',P.all.rej,+P.all.rej?'color:#ff6b6b':'')+st('취소',P.all.can)+'</div></div>';
-    if(P.hubs.length)h+='<div style="display:grid;gap:8px'+(P.all?'':';border-top:1px solid rgba(255,255,255,.12);padding-top:12px')+'">'+(P.all?'<div style="font-size:12px;font-weight:700;color:rgba(255,255,255,.6)">거점별</div>':'')+P.hubs.map(function(x){return hubRow(P,x);}).join('')+'</div>';
-    if(!P.all&&!P.hubs.length&&!P.needLogin)h+='<div style="font-size:13px;color:rgba(255,255,255,.65)">아직 들어온 숫자가 없어요.</div>';
-    return h+'<div style="font-size:12px;color:rgba(255,255,255,.5)">'+P.note+' · 2분마다 새로 읽어요</div></div>';
-  }).join('');
+  h+='<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:12px;font-family:Pretendard,-apple-system,sans-serif">'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+esc(cur||'전체')+' 수락률'+_clLive(at)+'</div>'
+    +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+P.name+(at?' · '+_blHm(at)+' 수집':'')+' · 기준 '+P.th+'%</div></div>'
+    +(low?'<span style="flex:none;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,107,107,.18);color:#fca5a5;white-space:nowrap">'+P.th+'% 미달</span>':'')+'</div>';
+  if(P.needLogin)h+='<div style="background:rgba(255,107,107,.15);color:#fca5a5;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;line-height:1.5">'+P.name+' 로그인이 풀려 수집이 멈췄어요. 다시 로그인하면 이어서 들어와요.</div>';
+  if(X)h+='<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'+_homeAccRing(X.acc,P.plat,104,'수락률')
+    +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+st('완료',X.done)+st('거절',X.rej,+X.rej?'color:#ff6b6b':'')+st('취소',X.can)+'</div></div>';
+  else if(!P.needLogin)h+='<div style="font-size:13px;color:rgba(255,255,255,.65)">아직 들어온 숫자가 없어요.</div>';
+  h+='<div style="font-size:12px;color:rgba(255,255,255,.5)">'+P.note+' · 2분마다 새로 읽어요</div></div>';
+  var pk=(X&&X.pk)||[];
+  h+=pk.length?_clPeaksHtml({peaks:pk}).replace('피크타임별 현황','시간대별 현황'):'<div style="font-size:13px;color:var(--text3);padding:4px 2px">'+(cur?esc(cur)+' 거점의 ':'')+'시간대별 현황이 아직 안 들어왔어요.</div>';
+  return h;
 }
 
 function pageHome(){
