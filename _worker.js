@@ -803,6 +803,32 @@ async function makeFirebaseCustomToken(sa, uid) {
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${hdr}.${pay}`));
   return `${hdr}.${pay}.${b64urlBuf(sig)}`;
 }
+// 쿠팡이츠 로그인 풀림 알림 (2026-12-17): 대리점 계정으로 알림을 허용한 기기(companies.fcmToken + fcmTokens)로 보냄
+//  반환 'ok n' = n대에 보냄, 'none' = 알림 받을 기기 없음, 'fail 코드' = 기기는 있는데 전송 실패(알림 꺼짐·오래된 등록)
+async function _cpLoginPush(tok, did, reason, test) {
+  try {
+    const co = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/companies/${did}?mask.fieldPaths=fcmToken&mask.fieldPaths=fcmTokens&mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${tok}`}});
+    const cf = co.ok ? ((await co.json()).fields||{}) : {};
+    const list = [];
+    const add = v => { if (v && typeof v === 'string' && v.length > 20 && list.indexOf(v) < 0) list.push(v); };
+    add(cf.fcmToken?.stringValue);
+    (cf.fcmTokens?.arrayValue?.values||[]).forEach(x => add(x.stringValue || x.mapValue?.fields?.token?.stringValue));
+    if (!list.length) return 'none';
+    const nm = cf.companyName?.stringValue || cf.name?.stringValue || '';
+    const otp = reason === 'otp';
+    const title = (nm?'['+nm+'] ':'') + (test ? '알림 시험' : '쿠팡이츠 로그인 필요');
+    const body = test ? '이 폰으로 쿠팡이츠 로그인 풀림 알림이 와요.' : otp ? '메일로 온 쿠팡 인증번호를 DONWAY 쿠팡이츠 실시간 현황 화면에 넣어 주세요. (5분 안에)' : '수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.';
+    let ok = 0, bad = 0;
+    for (const ft of list.slice(0, 5)) {
+      const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:ft,
+        notification:{title,body},
+        data:{type:'cp_login'},android:{priority:'high',notification:{tag:'cp-login'}},
+        webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'cp-login',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+      if (r.ok) ok++; else bad = r.status;
+    }
+    return ok ? 'ok ' + ok : 'fail ' + bad;
+  } catch (e) { return 'fail 0'; }
+}
 async function getAccessToken(env) {
   if (!env.FIREBASE_SA_KEY) throw new Error('FIREBASE_SA_KEY not set');
   const sa  = JSON.parse(env.FIREBASE_SA_KEY);
@@ -7770,6 +7796,18 @@ service cloud.firestore {
         return new Response(JSON.stringify({ok:true}),{headers:_otH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_otH}); }
     }
+    // 알림 시험 (2026-12-17 '알림 안 옴'): 대리점이 자기 폰에서 눌러 로그인 풀림 알림이 이 기기로 오는지 바로 확인
+    if (path === '/api/cp-push-test' && method === 'POST') {
+      const _ptH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      try {
+        const _ptB = await request.clone().json().catch(()=>({}));
+        const _ptDid = String(_ptB.dealerId||'');
+        if (!_ptDid || /[\/?#\s]/.test(_ptDid) || _ptDid.length>80) return new Response(JSON.stringify({ok:false,error:'dealerId'}),{status:400,headers:_ptH});
+        if (!(await requireDealerOf(request, env, _ptDid))) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_ptH});
+        const _ptR = await _cpLoginPush(await getAccessToken(env), _ptDid, '', true);
+        return new Response(JSON.stringify({ok:true,res:_ptR}),{headers:_ptH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_ptH}); }
+    }
     if (path === '/api/cp-otp-pull' && method === 'POST') {
       const _opH = {'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
       try {
@@ -7829,19 +7867,8 @@ service cloud.firestore {
         if (_cpB.needLogin) {
           Object.assign(_cpF, {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_cpNow}, autoErr:{stringValue:t(_cpB.reason||'login',60)}});
           // 로그인 풀림 → 대리점 폰에 앱 알림 (사용자 2026-12-17: 6시간마다 인증번호는 사람이 넣음 → 그 순간을 바로 알게). 확장이 1시간에 1번만 보냄
-          try {
-            const _cpCo = await fetch(`${_cpBase}/companies/${_cpDid}?mask.fieldPaths=fcmToken&mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${_cpTok}`}});
-            const _cpCf = _cpCo.ok ? ((await _cpCo.json()).fields||{}) : {};
-            const _cpFt = _cpCf.fcmToken?.stringValue || '';
-            if (_cpFt) {
-              const _cpNm = _cpCf.companyName?.stringValue || _cpCf.name?.stringValue || '';
-              const _cpOtp = _cpB.reason === 'otp';
-              await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_cpFt,
-                notification:{title:(_cpNm?'['+_cpNm+'] ':'')+'쿠팡이츠 로그인 필요',body:_cpOtp?'메일로 온 쿠팡 인증번호를 DONWAY 쿠팡이츠 실시간 현황 화면에 넣어 주세요. (5분 안에)':'수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.'},
-                data:{type:'cp_login'},android:{priority:'high',notification:{tag:'cp-login'}},
-                webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'cp-login',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
-            }
-          } catch (e) {}
+          const _cpPr = await _cpLoginPush(_cpTok, _cpDid, _cpB.reason, false);
+          Object.assign(_cpF, {pushRes:{stringValue:_cpPr}, pushAt:{stringValue:_cpNow}}); // 알림이 실제로 갔는지 카드에 보여 줌 (2026-12-17 '알림 안 옴')
         } else {
           const V = _cpB.vals || {}, T = V.today || {}, W = V.week || {};
           const v = {range:t(V.range,40),
