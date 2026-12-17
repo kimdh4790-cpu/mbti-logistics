@@ -87,13 +87,13 @@ test('서버: 기사에게는 본인 줄만, 지난 주 수요일~오늘, 두 �
     const r = await call('&days=1');
     assert.deepStrictEqual(r.days, [
       ['2026-12-14', 30, 5, 1, [25, 4, 1, 4, 1, 0, 1, 0, 0, 6, 8, 9, 7, 2]],
-      ['2026-12-16', 56, 9, 2, [50, 5, 1, 8, 1, 0, 2, 0, 0, 12, 15, 17, 12, 3]],
+      ['2026-12-16', 61, 9, 2, [50, 5, 1, 8, 1, 0, 2, 0, 0, 12, 15, 17, 12, 3]], // 이름으로 적힌 줄(5건)도 본인 것(대리점 화면과 같은 기준)
       ['2026-12-17', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]],
     ]);
-    assert.deepStrictEqual(r.mon, ['all', 213 + 150, 4 + 2], '이름 옆 총 건수 = 재직 중 전체: 12월(99 + 30 + 56 + 28) + 11월 150건(2일)');
+    assert.deepStrictEqual(r.mon, ['all', 218 + 150, 4 + 2], '이름 옆 총 건수 = 재직 중 전체: 12월(99 + 30 + 61 + 28) + 11월 150건(2일)');
     assert.deepStrictEqual(JSON.parse(patched.bmTotPrev.stringValue).n, 150, '지난 달들 합계는 기사 문서에 적어 둠');
-    patched = null; meExtra = { bmTotPrev: { stringValue: JSON.stringify({ m: '2026-11', n: 1000, d: 20, at: new Date(at(17, 10)).toISOString() }) } };
-    assert.deepStrictEqual((await call('&days=1')).mon, ['all', 213 + 1000, 24], '하루 안에는 적어 둔 값을 쓰고 지난 달을 다시 읽지 않음');
+    patched = null; meExtra = { bmTotPrev: { stringValue: JSON.stringify({ v: 2, f: '', m: '2026-11', n: 1000, d: 20, at: new Date(at(17, 10)).toISOString() }) } };
+    assert.deepStrictEqual((await call('&days=1')).mon, ['all', 218 + 1000, 24], '하루 안에는 적어 둔 값을 쓰고 지난 달을 다시 읽지 않음');
     assert.strictEqual(patched, null);
     assert.ok(!reads.slice(readsAt).some(u => /2026-11/.test(u)));
     assert.ok(!JSON.stringify(r.days).includes('70') && !JSON.stringify(r).includes('김다른'), '다른 기사 숫자는 안 보냄');
@@ -226,9 +226,8 @@ test('서버: 대리점이 직접 고친 건수(bmtotadj)를 본인 총 건수�
     const fetch = async (u, opt) => {
       if (opt && opt.method === 'PATCH') return res(200, {});
       if (/:runQuery$/.test(u)) return res(200, [{ document: { name: 'projects/x/databases/(default)/documents/drivers/drv1', fields: { dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' }, bmUserId: { stringValue: 'me01' } } } }]);
-      if (/D1_bmlive/.test(u)) return res(200, fsVal({ vals: {}, siteVals: {}, siteRiders: {} }));
+      if (/D1_bmlive/.test(u)) return res(200, fsVal(Object.assign({ vals: {}, siteVals: {}, siteRiders: {} }, adj ? { totAdj: adj } : {})));
       if (/D1_bmmonth_2026-12/.test(u)) return res(200, fsVal(month));
-      if (/D1_bmtotadj/.test(u)) return adj ? res(200, fsVal({ adj })) : res(404, {});
       return res(404, {});
     };
     const run = handler("if (path === '/api/bm-live' && method === 'GET') {", "if (path === '/api/bm-live-push' && method === 'POST') {");
@@ -268,4 +267,43 @@ test('주별 기록 기사별 보기: 자동 수집 줄을 키·이름으로 맞
   assert.deepStrictEqual(ord[1].tot, { k: 'other', auto: 70, adj: 0, n: 70, base: 70 });
   assert.strictEqual(ord[2].tot, null);
   assert.ok(src.includes('<th>총 건수</th><th>엑셀 주 합계</th>'));
+});
+
+// 총 건수는 처음 올린 주 정산 파일의 주부터 셈, 대리점이 고친 값·시작일은 실시간 문서에 둠 (사용자 2026-12-17)
+test('서버: totFrom 앞 날짜는 총 건수에 안 넣고, 지난 날짜가 새로 채워지면 적어 둔 지난 달 합계를 다시 셈', async () => {
+  const realNow = Date.now; Date.now = () => at(17, 16);
+  try {
+    const dec = { days: { '2026-12-16': { 서원A: [['me01', '박진수', 40, 6, 1]] } } };
+    const nov = { days: { '2026-11-05': { 서원A: [['me01', '박진수', 500, 0, 0]] }, '2026-11-20': { 서원A: [['me01', '박진수', 100, 3, 0]] } } };
+    let live = { vals: {}, siteVals: {}, siteRiders: {}, totFrom: '2026-11-11' }, me = {}, patched = null;
+    const fetch = async (u, opt) => {
+      if (opt && opt.method === 'PATCH') { patched = JSON.parse(JSON.parse(opt.body).fields.bmTotPrev.stringValue); return res(200, {}); }
+      if (/:runQuery$/.test(u)) return res(200, [{ document: { name: 'projects/x/databases/(default)/documents/drivers/drv1', fields: Object.assign({ dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' }, bmUserId: { stringValue: 'me01' } }, me) } }]);
+      if (/D1_bmlive/.test(u)) return res(200, fsVal(live));
+      if (/D1_bmmonth_2026-12/.test(u)) return res(200, fsVal(dec));
+      if (/D1_bmmonth_2026-11/.test(u)) return res(200, fsVal(nov));
+      return res(404, {});
+    };
+    const run = handler("if (path === '/api/bm-live' && method === 'GET') {", "if (path === '/api/bm-live-push' && method === 'POST') {");
+    const call = async () => JSON.parse((await run('/api/bm-live', 'GET', new URL('https://x/api/bm-live?dealerId=D1&days=1'), {}, {}, async () => ({ uid: 'U1' }), async () => 't', async () => null, fetch, Resp)).body);
+    assert.deepStrictEqual((await call()).mon, ['all', 140, 2], '11/05(시작일 앞)는 빼고 11/20 + 12/16');
+    assert.deepStrictEqual([patched.v, patched.f, patched.n], [2, '2026-11-11', 100]);
+    // 예전 방식으로 적어 둔 값(v 없음)·시작일이 다른 값·채우기 전에 적어 둔 값은 버리고 다시 셈
+    const old = at(17, 15);
+    for (const c of [{ m: '2026-11', n: 0, d: 0 }, { v: 2, f: '', m: '2026-11', n: 0, d: 0 }]) { me = { bmTotPrev: { stringValue: JSON.stringify(Object.assign({ at: new Date(old).toISOString() }, c)) } }; assert.strictEqual((await call()).mon[1], 140); }
+    me = { bmTotPrev: { stringValue: JSON.stringify({ v: 2, f: '2026-11-11', m: '2026-11', n: 7, d: 1, at: new Date(old).toISOString() }) } };
+    assert.strictEqual((await call()).mon[1], 47, '멀쩡한 값은 그대로 씀');
+    live = Object.assign({}, live, { histAt: new Date(at(17, 15) + 60000).toISOString() });
+    assert.strictEqual((await call()).mon[1], 140, '그 뒤 지난 날짜가 채워졌으면 다시 셈');
+  } finally { Date.now = realNow; }
+});
+test('대리점: 시작일 앞 날짜는 총 건수 계산에서 빼고, 고친 값은 실시간 문서 칸에 저장', () => {
+  const a = src.indexOf('function _blTotDays('), b = src.indexOf('function _blAdjApply(');
+  const window = { _blTotFrom: '2026-11-11' };
+  const f = new Function('window', src.slice(a, b) + '\nreturn _blTotDays;')(window);
+  assert.deepStrictEqual(Object.keys(f({ '2026-11-05': 1, '2026-11-11': 1, '2026-12-01': 1 })), ['2026-11-11', '2026-12-01']);
+  window._blTotFrom = ''; assert.strictEqual(Object.keys(f({ '2026-11-05': 1 })).length, 1);
+  assert.ok(src.includes("doc(did+'_bmlive').set({totAdj:JSON.stringify(adj)},{merge:true})"));
+  assert.ok(!src.includes("_bmtotadj')"));
+  assert.ok(worker.includes('fields:{histAt:{stringValue:_bpNow}}'));
 });
