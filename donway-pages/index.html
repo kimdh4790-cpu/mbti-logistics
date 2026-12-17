@@ -17702,7 +17702,7 @@ function _dwRenderDriverDash(s){
     window._dwLastS=s;window._dwPLshown=PL;
     // ── 헤더 (보라색)
     var html='<div style="background:#5b4ff5;border-radius:0 0 24px 24px;padding:16px 16px 20px;color:#fff;margin:-8px -8px 16px">'
-      +'<div style="font-size:17px;font-weight:900;margin-bottom:3px">'+esc((_CU&&_CU.role==='driver'&&_CU.name)||s.driverName||s.companyName||(_CU&&_CU.name)||'기사')+'</div>'
+      +'<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px"><div style="font-size:17px;font-weight:900;min-width:0">'+esc((_CU&&_CU.role==='driver'&&_CU.name)||s.driverName||s.companyName||(_CU&&_CU.name)||'기사')+(showBm?_dwHeadCount(window._blMyMon):'')+'</div>'+_dwPushSw()+'</div>'
       +'<div style="font-size:11px;opacity:.75">(계약중) '+esc(_dwPeriodLabel(s.period||''))+'<span style="margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.2);font-weight:800;opacity:1">'+({bm:'배민',cpe:'쿠팡이츠',both:'배민 · 쿠팡이츠'})[PL]+'</span></div>'
     +'</div>';
 
@@ -20326,6 +20326,49 @@ function _bmAutoSum(days,from,to){
     if(!x){if((+r[1]||0)+(+r[2]||0)+(+r[3]||0))o.part=true;return;}
     [o.completed,o.rejected,o.cancelled].forEach(function(t,i){t.food+=+x[i*3]||0;t.mart+=+x[i*3+1]||0;t.store+=+x[i*3+2]||0;});});
   return o;}
+// 기사 이름 옆 총 건수 (사용자 2026-12-17 '기사 이름 옆에 데이터상 총 건수만'): 자동 수집으로 쌓인 이번 달 본인 완료 합계. mon = [달, 완료 합계, 기록 일수]
+function _dwHeadCount(mon){
+  if(!Array.isArray(mon)||!mon[2])return '';
+  return '<span id="dw-head-cnt" style="margin-left:8px;font-size:13px;font-weight:700;opacity:.9;white-space:nowrap">'+(+String(mon[0]).slice(5,7))+'월 '+(+mon[1]||0).toLocaleString()+'건</span>';
+}
+// 알림 켜고 끄기 (사용자 2026-12-17 '알림 ON,OFF 기능'): 끄면 서버가 이 기사에게 가는 알림(30분 현황·정산서 도착)을 모두 멈춤. 다시 켤 때까지 자동 재등록도 안 받음
+// 켜짐 = 서버에서 안 꺼 둠 + 이 폰이 알림 허용. 상태는 서버(drivers.pushOff)가 기준, localStorage 는 첫 화면용
+function _dwPushOn(){
+  var off=window._dwPushOffSrv;if(off==null){try{off=localStorage.getItem('donway_push_off')==='1';}catch(e){off=false;}}
+  return !off&&('Notification' in window)&&Notification.permission==='granted';
+}
+function _dwPushSw(){
+  if(!_CU||_CU.role!=='driver')return '';
+  var on=_dwPushOn();
+  if(window._dwPushOffSrv==null&&!window._dwPushAsked&&window._auth&&_auth.currentUser){window._dwPushAsked=true;_dwPushCall({state:true}).then(function(r){if(r&&r.ok){_dwPushSet(!!r.off);}}).catch(function(){window._dwPushAsked=false;});}
+  return '<button type="button" id="dw-push-sw" role="switch" aria-checked="'+on+'" aria-label="알림" onclick="_dwPushToggle()" style="flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 4px;border:0;background:transparent;color:#fff;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer">'
+    +'<span>알림 '+(on?'ON':'OFF')+'</span><span style="position:relative;width:40px;height:22px;border-radius:999px;background:'+(on?'#3ddc97':'rgba(255,255,255,.3)')+';transition:background .2s"><span style="position:absolute;top:2px;left:'+(on?'20px':'2px')+';width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s"></span></span></button>';
+}
+function _dwPushCall(body){return _auth.currentUser.getIdToken().then(function(tk){return fetch('/api/driver-fcm-token',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tk},body:JSON.stringify(body)});}).then(function(r){return r.json();});}
+function _dwPushSet(off){
+  window._dwPushOffSrv=!!off;try{if(off)localStorage.setItem('donway_push_off','1');else localStorage.removeItem('donway_push_off');}catch(e){}
+  var b=document.getElementById('dw-push-sw');if(b)b.outerHTML=_dwPushSw();
+}
+window._dwPushToggle=function(){
+  if(window._dwPushBusy||!window._auth||!_auth.currentUser)return;
+  var done=function(){window._dwPushBusy=false;};
+  if(_dwPushOn()){
+    window._dwPushBusy=true;
+    _dwPushCall({off:true}).then(function(r){if(!r||!r.ok)throw 0;_dwPushSet(true);toast('알림을 껐어요. 다시 켤 때까지 알림이 가지 않아요.');}).catch(function(){toast('알림을 끄지 못했어요. 잠시 뒤 다시 눌러 주세요.');}).then(done);
+    return;
+  }
+  if(!('Notification' in window)||typeof firebase==='undefined'||!firebase.messaging){toast(/iPhone|iPad/i.test(navigator.userAgent||'')?'홈 화면에 추가한 DONWAY 아이콘으로 열어야 알림을 켤 수 있어요.':'이 브라우저는 알림을 지원하지 않아요.');return;}
+  if(Notification.permission==='denied'){toast('휴대폰에서 알림이 차단돼 있어요. 주소창 자물쇠 → 알림 → 허용으로 바꾼 뒤 다시 눌러 주세요.');return;}
+  window._dwPushBusy=true;
+  var p;try{p=Notification.requestPermission();}catch(e){p=null;}
+  Promise.resolve(p).then(function(perm){
+    if((perm||Notification.permission)!=='granted'){toast('알림 요청 창에서 허용을 눌러야 켜져요.');return;}
+    var reg=('serviceWorker' in navigator)?navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(function(){return undefined;}):Promise.resolve(undefined);
+    return reg.then(function(sw){return firebase.messaging().getToken({vapidKey:(typeof VAPID_KEY!=='undefined'?VAPID_KEY:window._VAPID_KEY)||'',serviceWorkerRegistration:sw||undefined});})
+      .then(function(t){if(!t||t.length<20)throw 0;try{localStorage.setItem('donway_fcm_token',t);}catch(e){}return _dwPushCall({on:true,token:t});})
+      .then(function(r){if(!r||!r.ok)throw 0;_dwPushSet(false);toast('알림을 켰어요.');});
+  }).catch(function(){toast('알림을 켜지 못했어요. 잠시 뒤 다시 눌러 주세요.');}).then(done);
+};
 function _blDrvFetch(did){
   if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._blDrvAt&&now-window._blDrvAt<60000)return;window._blDrvAt=now;
   // 본인 날짜별 기록(메인 시간대별·배달정보 주 합계용, 2026-12-17)은 5분에 한 번만 같이 받음
@@ -20335,7 +20378,8 @@ function _blDrvFetch(did){
       if(!res||!res.ok)return;var v=res.data;(window._blV||(window._blV={}))['dw-bl']=v&&v.slots?v:null;
       window._blDrvSites=_blSitesOf(res.sites);window._blDrvMine=Array.isArray(res.mine)?res.mine:[];
       if(wantDays&&Array.isArray(res.days)){
-        var chg=JSON.stringify(res.days)!==JSON.stringify(window._blMyDays||null);window._blMyDays=res.days;window._blDaysAt=now;
+        var chg=JSON.stringify([res.days,res.mon||null])!==JSON.stringify([window._blMyDays||null,window._blMyMon||null]);window._blMyDays=res.days;window._blMyMon=res.mon||null;window._blDaysAt=now;
+        if(chg&&window._dwDashTab==='live'){var hc=document.getElementById('dw-head-cnt');if(hc)hc.outerHTML=_dwHeadCount(window._blMyMon)||'<span id="dw-head-cnt"></span>';}
         if(chg&&document.getElementById('dw-driver-dash')&&typeof window._dwRenderTab==='function'&&(window._dwDashTab==='main'||window._dwDashTab==='delivery'))window._dwRenderTab(window._dwDashTab);
       }
       var el=document.getElementById('dw-bl');if(el)el.innerHTML=_blDrvInner();

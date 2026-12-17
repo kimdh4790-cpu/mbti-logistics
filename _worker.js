@@ -7335,10 +7335,23 @@ service cloud.firestore {
           const _bnU = await verifyFirebaseToken(request, env);
           if (!_bnU) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_bnH});
           const _bnFcm = String(_bnBody.token||'');
-          if (_bnFcm.length < 20) return new Response(JSON.stringify({ok:false,error:'token'}),{status:400,headers:_bnH});
+          // 알림 켜고 끄기 (사용자 2026-12-17 '알림 ON,OFF 기능'): 기사가 끄면 drivers.pushOff=true + 토큰 비움 → 모든 기사 알림(30분 현황·정산서 도착)이 안 감.
+          // 꺼 둔 동안에는 앱이 자동으로 다시 등록하는 토큰을 받지 않고, 기사가 직접 켤 때(on:true)만 다시 저장. state:true 는 지금 상태만 돌려줌
+          const _bnMode = _bnBody.off === true ? 'off' : _bnBody.state === true ? 'state' : _bnBody.on === true ? 'on' : '';
+          if (_bnMode !== 'off' && _bnMode !== 'state' && _bnFcm.length < 20) return new Response(JSON.stringify({ok:false,error:'token'}),{status:400,headers:_bnH});
           const _bnTok = await getAccessToken(env);
           const _bnQ = await fetch(`${_bnBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_bnU.uid}}},limit:5}})});
           const _bnRows = (await _bnQ.json().catch(()=>[])) || [];
+          const _bnDocs = (Array.isArray(_bnRows)?_bnRows:[]).filter(r => r.document);
+          const _bnWasOff = _bnDocs.some(r => r.document.fields?.pushOff?.booleanValue === true);
+          if (_bnMode === 'state') return new Response(JSON.stringify({ok:true,off:_bnWasOff,has:_bnDocs.some(r => (r.document.fields?.fcmToken?.stringValue||'').length >= 20)}),{headers:_bnH});
+          if (_bnMode === 'off' || _bnMode === 'on') {
+            for (const _bnRow of _bnDocs) {
+              await fetch(`https://firestore.googleapis.com/v1/${_bnRow.document.name}?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=fcmUpdatedAt&updateMask.fieldPaths=pushOff`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{fcmToken:{stringValue:_bnMode === 'on' ? _bnFcm : ''},fcmUpdatedAt:{stringValue:new Date().toISOString()},pushOff:{booleanValue:_bnMode === 'off'}}})});
+            }
+            return new Response(JSON.stringify({ok:_bnDocs.length>0,off:_bnMode === 'off',updated:_bnDocs.length}),{headers:_bnH});
+          }
+          if (_bnWasOff) return new Response(JSON.stringify({ok:true,off:true,updated:0}),{headers:_bnH});
           let _bnN = 0;
           for (const _bnRow of (Array.isArray(_bnRows)?_bnRows:[])) {
             if (!_bnRow.document) continue;
@@ -7463,8 +7476,8 @@ service cloud.firestore {
         if (_blUid) Object.keys(_blR).forEach(k => ((_blR[k]||{}).list||[]).forEach(o => { if (o.u === _blUid) _blMine.push({site:k, at:(_blR[k]||{}).at||'', r:{n:o.n, st:o.st, done:o.done, rej:o.rej, can:o.can, acc:o.acc, food:o.food, bmart:o.bmart, store:o.store}}); }));
         // 기사 본인의 날짜별 기록 (2026-12-17 '메인·배달정보도 자동으로 들어오는 숫자로'): days=1 이면 월 누적(bmmonth)에서 본인 줄만 골라
         // 지난 주 수요일~오늘 치를 [[날짜,완료,거절,취소,상세|null]] 로 돌려줌. 다른 기사 줄은 보내지 않음
-        let _blDays = null;
-        if (_blMe && url.searchParams.get('days') === '1') {
+        let _blDays = null, _blMon = null;
+        if (_blMe &&url.searchParams.get('days') === '1') {
           try {
             const _bdIds = {}, _bdName = (_blMe.name?.stringValue||'').trim();
             const _bdBid = (_blMe.bmUserId?.stringValue||'').trim().toLowerCase(); if (_bdBid) _bdIds[_bdBid] = 1;
@@ -7474,13 +7487,16 @@ service cloud.firestore {
             const _bdTo = _bdK.toISOString().slice(0,10);
             const _bdFrom = new Date(_bdK.getTime() - (((_bdK.getUTCDay() - 3 + 7) % 7) + 7) * 864e5).toISOString().slice(0,10);
             let _bdNameOk = null; // 이름으로 찾는 건 같은 이름 기사가 이 대리점에 한 명일 때만
-            const _bdOut = {};
+            const _bdOut = {}, _bdMon = _bdTo.slice(0,7);
+            let _bdMonN = 0, _bdMonD = 0; // 이번 달 본인 완료 합계·기록 일수 (2026-12-17 '기사 이름 옆에 총 건수')
             for (const m of [...new Set([_bdFrom.slice(0,7), _bdTo.slice(0,7)])]) {
               const r = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmmonth_${m}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_blTok}`}});
               if (!r.ok) continue;
               let days = {}; try { days = JSON.parse(((await r.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { days = {}; }
               for (const d of Object.keys(days)) {
-                if (d < _bdFrom || d > _bdTo) continue;
+                const _bdInR = d >= _bdFrom && d <= _bdTo, _bdInM = d.slice(0,7) === _bdMon && d <= _bdTo;
+                if (!_bdInR && !_bdInM) continue;
+                let _bdAny = false;
                 for (const st of Object.keys(days[d]||{})) {
                   const L = (Array.isArray(days[d][st]) ? days[d][st] : []).filter(Array.isArray);
                   let mine = L.filter(x => _bdIds[String(x[0]).toLowerCase()]);
@@ -7496,6 +7512,8 @@ service cloud.firestore {
                     }
                   }
                   mine.forEach(x => {
+                    if (_bdInM) { _bdMonN += +x[2]||0; _bdAny = true; }
+                    if (!_bdInR) return;
                     const o = _bdOut[d] || (_bdOut[d] = {done:0, rej:0, can:0, det:undefined});
                     o.done += +x[2]||0; o.rej += +x[3]||0; o.can += +x[4]||0;
                     const t = Array.isArray(x[5]) ? x[5] : null;
@@ -7504,12 +7522,14 @@ service cloud.firestore {
                     else o.det = null;
                   });
                 }
+                if (_bdAny) _bdMonD++;
               }
             }
-            _blDays = Object.keys(_bdOut).sort().map(d => [d, _bdOut[d].done, _bdOut[d].rej, _bdOut[d].can, _bdOut[d].det || null]);
+            _blMon = [_bdMon, _bdMonN, _bdMonD];
+            _blDays =Object.keys(_bdOut).sort().map(d => [d, _bdOut[d].done, _bdOut[d].rej, _bdOut[d].can, _bdOut[d].det || null]);
           } catch(e) { _blDays = null; }
         }
-        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,mine:_blMine,days:_blDays,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
+        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,mine:_blMine,days:_blDays,mon:_blMon,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_blH}); }
     }
 

@@ -9,7 +9,7 @@ const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
 const worker = fs.readFileSync(path.join(__dirname, '..', '_worker.js'), 'utf8');
 
-const i0 = src.indexOf('function _bmAutoToday('), i1 = src.indexOf('function _blDrvFetch(', i0);
+const i0 = src.indexOf('function _bmAutoToday('), i1 = src.indexOf('function _dwHeadCount(', i0);
 const ui = new Function(src.slice(i0, i1) + '\nreturn {_bmAutoToday,_bmAutoWeek,_bmAutoPeak,_bmAutoSum};')();
 const at = (d, h) => Date.UTC(2026, 11, d, h - 9, 0);
 
@@ -85,6 +85,7 @@ test('서버: 기사에게는 본인 줄만, 지난 주 수요일~오늘, 두 �
       ['2026-12-16', 56, 9, 2, [50, 5, 1, 8, 1, 0, 2, 0, 0, 12, 15, 17, 12, 3]],
       ['2026-12-17', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]],
     ]);
+    assert.deepStrictEqual(r.mon, ['2026-12', 213, 4], '이름 옆 총 건수 = 이번 달 본인 완료 합계(12/08 99 + 30 + 56 + 28), 기록 4일');
     assert.ok(!JSON.stringify(r.days).includes('70') && !JSON.stringify(r).includes('김다른'), '다른 기사 숫자는 안 보냄');
     assert.strictEqual((await call('')).days, null, 'days=1 없으면 월 누적을 읽지 않음');
   } finally { Date.now = realNow; }
@@ -147,4 +148,38 @@ test('서버: 지난 날짜 채우기 — 합계가 같아도 상세가 더 자�
 test('서버: 실시간 수집도 종류별 상세를 그날 칸에 같이 쌓음', () => {
   assert.ok(worker.includes("if (Array.isArray(R.det) && R.det.length === 9) o.det = R.det.map("));
   assert.ok(worker.includes("if (Array.isArray(o.det)) x.push(o.det); return x; });"));
+});
+
+// ── 기사 이름 옆 총 건수·알림 켜고 끄기 (2026-12-17 '기사 이름 옆에 데이터상 총 건수만, 알림 ON,OFF 기능') ──
+test('화면: 이름 옆 총 건수는 자동 수집 기록이 있을 때만', () => {
+  const f = new Function(src.slice(src.indexOf('function _dwHeadCount('), src.indexOf('function _dwPushOn(')) + '\nreturn _dwHeadCount;')();
+  assert.ok(f(['2026-12', 1325, 9]).includes('>12월 1,325건<'));
+  assert.strictEqual(f(['2026-12', 0, 0]), '');
+  assert.strictEqual(f(null), '');
+  assert.ok(src.includes("+(showBm?_dwHeadCount(window._blMyMon):'')+'</div>'+_dwPushSw()+'</div>'"));
+});
+test('서버: 알림 끄면 토큰을 비우고, 꺼 둔 동안 자동 재등록은 안 받고, 직접 켤 때만 다시 저장', async () => {
+  const doc = { name: 'projects/x/databases/(default)/documents/drivers/a', fields: { uid: { stringValue: 'U1' }, fcmToken: { stringValue: 't'.repeat(30) } } };
+  const fetch = async (u, opt) => {
+    if (/:runQuery$/.test(u)) return res(200, [{ document: doc }]);
+    if (opt && opt.method === 'PATCH') { Object.assign(doc.fields, JSON.parse(opt.body).fields); return res(200, {}); }
+    return res(404, {});
+  };
+  const run = handler("if ((path === '/api/bm-statement-read' || path === '/api/driver-fcm-token'", "if (path === '/api/my-stmt-history' && method === 'GET') {");
+  const call = async body => JSON.parse((await run('/api/driver-fcm-token', 'POST', new URL('https://x/api/driver-fcm-token'), { clone: () => ({ json: async () => body }) }, {}, async () => ({ uid: 'U1' }), async () => 't', async () => null, fetch, Resp)).body);
+  const T2 = 'n'.repeat(30);
+  assert.deepStrictEqual(await call({ state: true }), { ok: true, off: false, has: true });
+  assert.strictEqual((await call({ off: true })).off, true);
+  assert.strictEqual(doc.fields.fcmToken.stringValue, ''); assert.strictEqual(doc.fields.pushOff.booleanValue, true);
+  assert.deepStrictEqual(await call({ token: T2 }), { ok: true, off: true, updated: 0 }); // 앱이 자동으로 보내는 재등록
+  assert.strictEqual(doc.fields.fcmToken.stringValue, '', '꺼 둔 동안은 토큰이 다시 들어가지 않음');
+  assert.deepStrictEqual(await call({ state: true }), { ok: true, off: true, has: false });
+  assert.strictEqual((await call({ on: true, token: T2 })).off, false);
+  assert.strictEqual(doc.fields.fcmToken.stringValue, T2); assert.strictEqual(doc.fields.pushOff.booleanValue, false);
+  assert.strictEqual((await call({ token: 'x'.repeat(30) })).updated, 1); // 켜져 있으면 예전처럼 저장
+  assert.strictEqual((await call({ on: true, token: 'short' })).ok, false);
+});
+test('서버: 알림은 drivers.fcmToken 이 있는 기사에게만 감(끄면 비워지므로 안 감)', () => {
+  assert.ok(worker.includes("const t = f.fcmToken?.stringValue||'';\n    if (!t || seen.has(t)) continue;"));
+  assert.ok(worker.includes("const _bnT = _bnF.fcmToken?.stringValue||'';\n          if (_bnT) _bnTokens[_bnU||_bnI] = _bnT;"));
 });
