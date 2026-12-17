@@ -216,3 +216,42 @@ test('대리점: 기사별 알림 스위치 — 끄면 pushOff+폰 떼기, 켜�
 test('수집기: --backfill 은 90일까지', () => {
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'bm-live-fetch', 'fetch.js'), 'utf8').includes('Math.min(90, +bfM[1])'));
 });
+
+// 대리점 '전체 기간(총 건수)' + 총 건수 직접 고치기 (사용자 2026-12-17)
+test('서버: 대리점이 직접 고친 건수(bmtotadj)를 본인 총 건수에 더함, 다른 기사 것은 안 더함', async () => {
+  const realNow = Date.now; Date.now = () => at(17, 16);
+  try {
+    const month = { days: { '2026-12-16': { 서원A: [['ME01', '박진수', 40, 6, 1], ['other', '김다른', 70, 1, 0]] } } };
+    let adj = { me01: 300, other: 999 };
+    const fetch = async (u, opt) => {
+      if (opt && opt.method === 'PATCH') return res(200, {});
+      if (/:runQuery$/.test(u)) return res(200, [{ document: { name: 'projects/x/databases/(default)/documents/drivers/drv1', fields: { dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' }, bmUserId: { stringValue: 'me01' } } } }]);
+      if (/D1_bmlive/.test(u)) return res(200, fsVal({ vals: {}, siteVals: {}, siteRiders: {} }));
+      if (/D1_bmmonth_2026-12/.test(u)) return res(200, fsVal(month));
+      if (/D1_bmtotadj/.test(u)) return adj ? res(200, fsVal({ adj })) : res(404, {});
+      return res(404, {});
+    };
+    const run = handler("if (path === '/api/bm-live' && method === 'GET') {", "if (path === '/api/bm-live-push' && method === 'POST') {");
+    const call = async () => JSON.parse((await run('/api/bm-live', 'GET', new URL('https://x/api/bm-live?dealerId=D1&days=1'), {}, {}, async () => ({ uid: 'U1' }), async () => 't', async () => null, fetch, Resp)).body);
+    assert.deepStrictEqual((await call()).mon, ['all', 340, 1]);
+    adj = { me01: -100 }; assert.deepStrictEqual((await call()).mon, ['all', 0, 1], '0 아래로는 안 내려감');
+    adj = null; assert.deepStrictEqual((await call()).mon, ['all', 40, 1]);
+  } finally { Date.now = realNow; }
+});
+test('대리점: 전체 기간은 달마다 읽어 모으고, 고친 건수는 자동 합계에 더해 보여 줌', async () => {
+  const a = src.indexOf('function _blMonSum('), b = src.indexOf('window._blAdjEdit=');
+  const docs = { 'D1_bmmonth_2026-12': { days: JSON.stringify({ '2026-12-16': { 서원A: [['me01', '박진수', 40, 6, 1], ['other', '김다른', 70, 1, 0]] } }) },
+    'D1_bmmonth_2026-10': { days: JSON.stringify({ '2026-10-03': { 서원A: [['me01', '박진수', 10, 0, 0]] } }) },
+    'D1_bmmonth_2026-07': { days: JSON.stringify({ '2026-07-01': { 서원A: [['me01', '박진수', 500, 0, 0]] } }) } };
+  const _db = { collection: () => ({ doc: id => ({ get: async () => ({ exists: !!docs[id], data: () => docs[id] }) }) }) };
+  const realNow = Date.now; Date.now = () => at(17, 16);
+  try {
+    const f = new Function('_db', 'window', src.slice(a, b) + '\nreturn {_blMonSum,_blMonAll,_blAdjApply,_blMonNow};')(_db, {});
+    assert.strictEqual(f._blMonNow(), '2026-12');
+    const days = await f._blMonAll('D1');
+    assert.deepStrictEqual(Object.keys(days).sort(), ['2026-10-03', '2026-12-16'], '11월 한 달 비어도 이어 읽고, 두 달 연속 비면 멈춤(7월은 안 읽음)');
+    const R = f._blAdjApply(f._blMonSum(days, ''), { me01: 300 });
+    assert.deepStrictEqual(R.list.map(o => [o.n, o.done, o.auto, o.adj || 0]), [['박진수', 350, 50, 300], ['김다른', 70, 70, 0]]);
+    assert.strictEqual(R.tot.done, 420);
+  } finally { Date.now = realNow; }
+});
