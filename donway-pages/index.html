@@ -8069,12 +8069,29 @@ function _fcmDetachThisDevice(){
   ['userId','uid'].forEach(function(f){
     jobs.push(_db.collection('drivers').where(f,'==',u.uid).get().then(function(q){return Promise.all(q.docs.map(function(dc){return strip(dc.ref,dc.data());}));}).catch(function(){}));
   });
+  // ★ 대리점 계정도 뗌 (사용자 2026-12-17: 다른 대리점 계정으로 시험 로그인한 PC에 그 대리점 알림이 계속 옴). 문자열·{token} 두 모양 모두
+  function stripCo(ref,data){
+    var old=data.fcmTokens||[];
+    var arr=old.filter(function(t){return t&&(typeof t==='string'?t:t.token)!==tok;});
+    var hadArr=old.length!==arr.length, hadOne=data.fcmToken===tok;
+    if(!hadArr&&!hadOne)return null;
+    var up={fcmUpdatedAt:new Date().toISOString()};
+    if(hadArr)up.fcmTokens=arr;
+    if(hadOne){var last=arr.length?arr[arr.length-1]:'';up.fcmToken=last?(typeof last==='string'?last:last.token):'';}
+    return ref.update(up).catch(function(){});
+  }
+  var cu=(typeof _CU!=='undefined'&&_CU)||null;
+  if(!(cu&&(cu.role==='driver'||cu.role==='member'))){
+    var cos=[u.uid];if(cu&&cu.dealerId&&cos.indexOf(cu.dealerId)<0)cos.push(cu.dealerId);
+    cos.forEach(function(id){
+      jobs.push(_db.collection('companies').doc(id).get().then(function(s){if(s.exists)return stripCo(s.ref,s.data());}).catch(function(){}));
+    });
+  }
   return Promise.race([Promise.all(jobs),new Promise(function(r){setTimeout(r,2500);})]);
 }
 function doLogout(){
   var _go=function(){_doLogoutNow();};
-  var _isDrv=_CU&&(_CU.role==='driver'||_CU.role==='member');
-  if(_isDrv){_fcmDetachThisDevice().then(_go,_go);}else{_go();}
+  _fcmDetachThisDevice().then(_go,_go);
 }
 function _doLogoutNow(){
   // ★ 모든 캐시 완전 초기화 (계정 전환 시 데이터 격리)
@@ -31469,6 +31486,8 @@ async function _registerFCM(){
         }).catch(function(e){ console.warn('[FCM] 기사 토큰 저장 실패:', e.message); });
     } else {
       // 대리점 FCM 토큰 저장
+      // ★ 슈퍼어드민이 다른 대리점을 열람 중이면 그 대리점 문서에 내 기기를 붙이지 않음 (2026-12-17)
+      if(window._adminViewDealerId&&_auth&&_auth.currentUser&&window._adminViewDealerId!==_auth.currentUser.uid){return;}
       await _db.collection('companies').doc(_CU.dealerId).update({
         fcmToken: token,
         fcmUpdatedAt: new Date().toISOString()
