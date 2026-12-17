@@ -158,4 +158,29 @@ function inWindow(ms) {
   return h >= 9 || (h === 0 && m < 15);
 }
 
-module.exports = { parse, looksValid, SLOTS, parseRiderTable, enrichRiders, parseRiderDetail, inWindow };
+// 지난 날짜 채우기 (2026-12-17 '끊긴 시점에서 다시 데이터 불러올 수 있게'): 배민 '라이더별 배달내역' 응답 → [[아이디, 이름, 완료, 거절, 취소]]
+// 완료·거절은 SLA 합계(수락률 계산과 같은 기준). 휴대폰번호는 읽지 않음
+function histRows(body) {
+  const num = (c, ks) => { for (const k of ks) if (c && c[k] != null && !isNaN(+c[k])) return Math.max(0, Math.round(+c[k])); return 0; };
+  return ((body && Array.isArray(body.data)) ? body.data : []).map(x => {
+    const c = (x && x.deliveryAcceptanceCount) || {};
+    const n = String((x && x.name) || '').trim(), id = String((x && x.userId) || '').trim();
+    return [id || n, n, num(c, ['totalComplete', 'totalCompleted']), num(c, ['totalReject', 'totalRejected']), num(c, ['totalCancel', 'totalCanceled'])];
+  }).filter(r => r[1]);
+}
+// 오늘(한국 시간, 06시 전은 전날로 셈) 앞의 n일 날짜 목록 — 오늘은 실시간 수집 몫이라 뺌
+function histDates(n, ms) {
+  const k = new Date((ms == null ? Date.now() : ms) + 9 * 3600e3);
+  const t0 = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()) - (k.getUTCHours() < 6 ? 864e5 : 0);
+  const out = [];
+  for (let i = 1; i <= Math.max(0, Math.min(35, n | 0)); i++) out.push(new Date(t0 - i * 864e5).toISOString().slice(0, 10));
+  return out;
+}
+// 며칠 치를 채울지: 평소엔 하루 한 번 최근 3일, 수집이 끊겼다 이어지면 끊긴 기간 + 2일(최대 35일)
+function histDays(lastOkMs, ms) {
+  const now = ms == null ? Date.now() : ms;
+  if (!lastOkMs) return 7;
+  return Math.max(3, Math.min(35, Math.ceil((now - lastOkMs) / 864e5) + 2));
+}
+
+module.exports = { histRows, histDates, histDays, parse, looksValid, SLOTS, parseRiderTable, enrichRiders, parseRiderDetail, inWindow };
