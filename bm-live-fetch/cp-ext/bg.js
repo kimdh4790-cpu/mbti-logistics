@@ -4,7 +4,7 @@
 'use strict';
 const DASH = 'https://partner.coupangeats.com/page/peak-dashboard';
 const API = 'https://donway.ai.kr/api/cp-live-push';
-const EVERY = 60;
+const EVERY = 20; // 사용자 2026-12-17 "한시간이 아닌 20분 단위로" (그전 60분)
 
 const st = {
   get: k => chrome.storage.local.get(k),
@@ -16,7 +16,8 @@ function inWindow() { // 지금은 안 씀(24시간)
 const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
-function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); chrome.alarms.create('touch', { periodInMinutes: 20, delayInMinutes: 20 }); }
+// 20분마다 읽으면 그게 곧 새로고침이라, 따로 하던 20분 새로고침(touch)은 끔
+function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); }
 
 // ── 로그인 오래 유지 (사용자 2026-12-16 "최대한 사람 손 없이"): 2단계 인증을 대신 넘기지는 않고, 정상 사용처럼 자주 들르기만 함
 // 1) 20분마다 열려 있는 실시간 현황 탭을 새로고침만 함 (읽기·누르기 없음). 쿠팡 로그인이 '안 쓰면 풀리는' 방식이면 이걸로 유지됨
@@ -86,7 +87,7 @@ async function openDash(show) {
 }
 
 // 최근 기록 (2026-12-16: 밤새 로그인이 풀렸는데 언제·왜인지 알 수 없었음) — 시도·성공·로그인 풀림을 시각과 함께 24개까지
-async function hist(x) { try { const { hist: H } = await st.get('hist'); const L = (H || []).concat([[Date.now(), x]]).slice(-24); await st.set({ hist: L }); } catch (e) {} }
+async function hist(x) { try { const { hist: H } = await st.get('hist'); const L = (H || []).concat([[Date.now(), x]]).slice(-72); await st.set({ hist: L }); } catch (e) {} }
 // 로그인 풀림: 팝업 '!' + 최근 기록 + DONWAY 카드에 '로그인 풀림' (한 시간에 한 번만 보냄)
 async function loginLost() {
   const { loginSentAt, needLogin: was } = await st.get(['loginSentAt', 'needLogin']);
@@ -170,7 +171,7 @@ async function collect(force) {
   if (!force && scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
   // 정산서 읽는 중(5분 안)이면 이번 차례는 5분 뒤로 미룸
   if (!force && settleWant && Date.now() - (settleWant.busy || settleWant.at) < 3 * 60e3) { chrome.alarms.create('cp2', { delayInMinutes: 4 }); return; }
-  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
+  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0, touchAt: Date.now() });
   await hist(force ? '시도(지금 보내기)' : '시도');
   // 로그인 화면 탭만 남아 있으면 새 탭을 또 열지 않음 (열어도 로그인 화면으로 넘어감)
   if (!force && await loginTabOpen()) { let p = []; try { p = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {} if (!p.length) { await loginLost(); try { const L = (await chrome.tabs.query({})).filter(x => isLoginUrl(x.url)); if (L[0]) { await chrome.tabs.reload(L[0].id); } } catch (e) {} return; } }
@@ -286,7 +287,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // 1.1.2 폰(19:01): 하단 탭 읽기·정산서·1시간 차례가 겹쳐 서로 화면을 옮김 → 다른 일을 시키면 하단 탭 읽기는 끝냄
     if (m && m.cmd === 'now') { await st.set({ scout: null, settleWant: null }); await collect(true); reply({ ok: true }); return; }
     // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
-    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 50 * 60e3) { if (tryAt && Date.now() - tryAt > 90 * 60e3) await hist('쉬었다 깨어남 (' + Math.round((Date.now() - tryAt) / 36e5 * 10) / 10 + '시간 동안 시도 없음)'); setup(); await collect(false); } return; }
+    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > (EVERY - 3) * 60e3) { if (tryAt && Date.now() - tryAt > 90 * 60e3) await hist('쉬었다 깨어남 (' + Math.round((Date.now() - tryAt) / 36e5 * 10) / 10 + '시간 동안 시도 없음)'); setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
     // 정산서만 지금 받기 (팝업 버튼, 2026-12-15 18:22 폰: 정산서 줄이 안 떠서 바로 시험할 길) — 정산서 화면을 열어 파일 주소만 읽음
     if (m && m.cmd === 'settleNow') {
