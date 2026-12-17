@@ -14,10 +14,11 @@ const mk = () => {
 };
 const c = { ym: '2026-12', wk: '2026-12-09', wkEnd: '2026-12-15', name: 'A', n: 54, rej: 3, can: 4, acc: 94, weeks: [{ week: '2026-12-09', weekEnd: '2026-12-15', count: 54, gross: 249283 }], evs: [], rates: {}, gross: 249283, net: 236869,
   daily: [{ date: '2026-12-08', n: 8, g: 37578, pay: 35706 }] };
+const c2 = Object.assign({}, c, { daily: [{ date: '2026-12-10', n: 8, g: 37578, pay: 35706 }] });
 const shown = (h, k) => !new RegExp('data-cpk="' + k + '" style="display:none"').test(h);
 
 test('처음에는 익일 정산 탭', () => {
-  const m = mk(), h = m.card(c);
+  const m = mk(), h = m.card(c2);
   assert.ok(shown(h, 'day'));assert.ok(!shown(h, 'wk'));
 });
 test('주 정산을 고른 뒤 다시 그려도 주 정산 탭 그대로', () => {
@@ -25,8 +26,19 @@ test('주 정산을 고른 뒤 다시 그려도 주 정산 탭 그대로', () =>
   const box = { querySelectorAll: () => [] };
   m.sel({ closest: () => box }, 'kind', 'wk');
   assert.strictEqual(m.window._cpeKind, 'wk');
-  const h = m.card(c);
+  const h = m.card(c2);
   assert.ok(shown(h, 'wk'));assert.ok(!shown(h, 'day'));
   m.sel({ closest: () => box }, 'kind', 'day');
-  assert.ok(shown(m.card(c), 'day'));
+  assert.ok(shown(m.card(c2), 'day'));
+});
+
+test('주 정산서를 받은 뒤에는 그 주 시작일 전 날짜가 익일 탭에 안 보임', () => {
+  const m = mk();
+  const h = m.card(Object.assign({}, c, { daily: [{ date: '2026-12-08', n: 8, g: 1, pay: 1 }, { date: '2026-12-10', n: 5, g: 1, pay: 1 }, { date: '2026-12-16', n: 5, g: 1, pay: 1 }] }));
+  assert.ok(!/data-d="2026-12-08"/.test(h));
+  assert.ok(/data-d="2026-12-10"/.test(h));assert.ok(/data-d="2026-12-16"/.test(h));
+  // 지난 날짜만 있으면 익일 탭 자체가 없음
+  assert.ok(!/data-cpkb=/.test(m.card(c)));
+  // 주 정산서를 아직 안 받은 기사(익일만)는 그대로
+  assert.ok(/data-d="2026-12-08"/.test(m.card({ dailyOnly: true, daily: c.daily, rates: {} })));
 });
