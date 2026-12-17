@@ -25578,6 +25578,90 @@ function _homeIntegWidget(did) {
     +'</div>';
 }
 
+// ── 대시보드 실시간 수락률 (배달대행 전용 대리점, 2026-12-17) ──
+// 이미 수집 중인 자료만 읽음: 쿠팡이츠 {did}_cplive(폰 확장 20분) · 배민 {did}_bmlive(30분). 2분마다 다시 읽고, 수집이 90분 넘게 없으면 '멈춤'(_clLive)
+// 이츠 수락률 = 처리 ÷ (처리 + 거절) (_clAcc, 실시간 현황 화면과 같은 셈) · 배민 = 배민 화면의 수락률 그대로. 색은 _accCol (배민 80 · 이츠 90 · 100 금색)
+function _homeAccOn(){
+  if(typeof _ddIsDlvOnly!=='function'||!_ddIsDlvOnly())return false;
+  if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return false;
+  return true;
+}
+function _homeAccInit(did){
+  if(window._homeAccTm){clearInterval(window._homeAccTm);window._homeAccTm=null;}
+  var load=function(){
+    if(!document.getElementById('home-acc')){clearInterval(window._homeAccTm);window._homeAccTm=null;return;}
+    if(document.hidden)return;
+    var q=function(type){return _db.collection('delivery_sessions').where('dealerId','==',did).where('type','==',type).get().then(function(qs){var d=null;qs.forEach(function(x){d=x.data();});return d;}).catch(function(){return undefined;});};
+    Promise.all([q('cp_live'),q('bm_live')]).then(function(r){
+      var el=document.getElementById('home-acc');if(!el)return;
+      if(r[0]===undefined&&r[1]===undefined&&!window._homeAccData){el.innerHTML='<div class="empty">수락률을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</div>';return;}
+      var D=window._homeAccData||{};window._homeAccData={did:did,cp:r[0]===undefined?(D.did===did?D.cp:null):r[0],bm:r[1]===undefined?(D.did===did?D.bm:null):r[1]};
+      var h=_homeAccHtml(window._homeAccData);if(h===window._homeAccLast&&el.querySelector('.blb-in'))return; // 바뀐 게 없으면 그대로(동그라미가 2분마다 다시 도는 것 막음)
+      window._homeAccLast=h;el.innerHTML=h;
+    });
+  };
+  load();window._homeAccTm=setInterval(load,120000);
+}
+function _homeAccJ(x){if(x&&typeof x==='object')return x;try{return JSON.parse(x||'null');}catch(e){return null;}}
+// 이츠 한 칸(전체 또는 거점)의 오늘 값 → {acc,done,rej,can}
+function _homeAccCp(T,rejP){
+  T=T||{};var done=T.proc,rej=T.rejN,acc=null;
+  if(done!=null&&(+done||+rej))acc=_clAcc({done:+done||0,rej:+rej||0});
+  else if(rejP!=null&&!isNaN(+rejP))acc=Math.round((100-(+rejP))*10)/10;
+  return {acc:acc,done:done,rej:rej,can:(T.canB==null&&T.canA==null)?null:(+T.canB||0)+(+T.canA||0)};
+}
+function _homeAccRows(d){
+  var out=[];
+  var cp=d&&d.cp,v=cp&&_homeAccJ(cp.vals);
+  if(cp&&(v||cp.needLogin)){
+    var S=_homeAccJ(cp.siteVals)||{},R=_homeAccJ(cp.riders),hubs=[];
+    var names=Object.keys(S);((v&&v.hubs)||[]).forEach(function(h){if(h&&h.n&&names.indexOf(h.n)<0)names.push(h.n);});
+    names.forEach(function(n){
+      var hv=((v&&v.hubs)||[]).filter(function(h){return h.n===n;})[0]||{},o=_homeAccCp(S[n]&&S[n].today,hv.rejP);
+      if(o.acc==null&&R&&Array.isArray(R.list)){var dn=0,rj=0;R.list.forEach(function(x){if((x.hs||[x.h]).indexOf(n)>=0){dn+=+x.done||0;rj+=+x.rej||0;}});if(dn||rj){o.acc=_clAcc({done:dn,rej:rj});o.done=dn;o.rej=rj;}}
+      hubs.push({n:n,acc:o.acc,done:o.done,rej:o.rej,can:o.can});});
+    var all=_homeAccCp(v&&v.today,null);
+    out.push({plat:'cpe',name:'쿠팡이츠',th:90,at:cp.autoAt,needLogin:!!cp.needLogin,all:v?all:null,hubs:hubs,note:'수락률 = 처리 ÷ (처리 + 거절)'});
+  }
+  var bm=d&&d.bm,bv=bm&&_homeAccJ(bm.vals),bs=bm&&_blSitesOf(bm.siteVals);
+  if(bm&&(bs||(bv&&(bv.acc!=null||bv.done!=null))||bm.needLogin)){
+    var bh=[],at=bm.autoAt||'';
+    if(bs)Object.keys(bs).forEach(function(n){var e=bs[n]||{},x=e.v||{};if(e.at&&(!at||e.at>at))at=e.at;
+      bh.push({n:n,acc:x.acc==null?null:+x.acc,done:(x.done!=null||x.otDone!=null)?(+x.done||0)+(+x.otDone||0):null,rej:x.rej,can:x.can,at:e.at});});
+    out.push({plat:'bm',name:'배민',th:80,at:at,needLogin:!!bm.needLogin,
+      all:bs?null:(bv?{acc:bv.acc==null?null:+bv.acc,done:(bv.done!=null||bv.otDone!=null)?(+bv.done||0)+(+bv.otDone||0):null,rej:bv.rej,can:bv.can}:null),hubs:bh,note:'배민 실시간 운영 현황의 수락률'});
+  }
+  return out;
+}
+function _homeAccRing(acc,plat,size,lab){
+  var C=2*Math.PI*44,off=C*(1-Math.max(0,Math.min(100,+acc||0))/100),col=_accCol(acc,plat,true);
+  return '<div style="position:relative;width:'+size+'px;height:'+size+'px;flex:none"><svg viewBox="0 0 100 100" width="'+size+'" height="'+size+'" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>'
+    +(acc==null?'':'<circle class="blb-ring" cx="50" cy="50" r="44" fill="none" stroke="'+col+'" stroke-width="8" stroke-linecap="round" stroke-dasharray="'+C.toFixed(1)+'" style="--c:'+C.toFixed(1)+';--o:'+off.toFixed(1)+';stroke-dashoffset:'+off.toFixed(1)+'"/>')+'</svg>'
+    +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:'+(size>=100?24:16)+'px;font-weight:800;color:'+col+';font-variant-numeric:tabular-nums">'+(acc==null?'-':_clF(acc)+'<i style="font-style:normal;font-size:12px">%</i>')+'</b>'+(lab?'<span style="font-size:11px;color:rgba(255,255,255,.6)">'+lab+'</span>':'')+'</div></div>';
+}
+function _homeAccHtml(d){
+  var L=_homeAccRows(d);
+  if(!L.length)return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:24px 16px;text-align:center;font-size:14px;color:var(--text2);line-height:1.6">아직 들어온 실시간 수락률이 없어요.<br><span style="font-size:12px;color:var(--text3)">쿠팡이츠·배민 실시간 수집이 연결되면 여기에 바로 보여요.</span></div>';
+  var st=function(l,x,c){return '<div style="display:grid;gap:2px;min-width:0"><span style="font-size:12px;color:rgba(255,255,255,.6)">'+l+'</span><b style="font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;'+(c||'')+'">'+_clF(x)+'</b></div>';};
+  var hubRow=function(P,h){
+    return '<div style="display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">'+_homeAccRing(h.acc,P.plat,64,'')
+      +'<div style="flex:1;min-width:0;display:grid;gap:4px"><div style="font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(h.n)+'</div>'
+      +'<div style="font-size:12px;color:rgba(255,255,255,.65);display:flex;flex-wrap:wrap;gap:2px 10px"><span>완료 <b style="color:#fff">'+_clF(h.done)+'</b></span><span>거절 <b style="color:'+(+h.rej?'#ff6b6b':'#fff')+'">'+_clF(h.rej)+'</b></span><span>취소 <b style="color:#fff">'+_clF(h.can)+'</b></span></div></div>'
+      +(h.acc!=null&&h.acc<P.th?'<span style="flex:none;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(255,107,107,.18);color:#fca5a5">'+P.th+'% 미달</span>':'')+'</div>';};
+  setTimeout(_blBotAnim,30);
+  return _blBotCss()+L.map(function(P){
+    var h='<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:12px;font-family:Pretendard,-apple-system,sans-serif">'
+      +'<div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+P.name+' 실시간 수락률'+_clLive(P.at)+'</div>'
+      +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+(P.at?_blHm(P.at)+' 수집 · ':'')+'기준 '+P.th+'%</div></div>';
+    if(P.needLogin)h+='<div style="background:rgba(255,107,107,.15);color:#fca5a5;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;line-height:1.5">'+P.name+' 로그인이 풀려 수집이 멈췄어요. 다시 로그인하면 이어서 들어와요.</div>';
+    if(P.all)h+='<div style="display:flex;align-items:center;gap:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">'+_homeAccRing(P.all.acc,P.plat,104,'전체 수락률')
+      +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+st('완료',P.all.done)+st('거절',P.all.rej,+P.all.rej?'color:#ff6b6b':'')+st('취소',P.all.can)+'</div></div>';
+    if(P.hubs.length)h+='<div style="display:grid;gap:8px'+(P.all?'':';border-top:1px solid rgba(255,255,255,.12);padding-top:12px')+'">'+(P.all?'<div style="font-size:12px;font-weight:700;color:rgba(255,255,255,.6)">거점별</div>':'')+P.hubs.map(function(x){return hubRow(P,x);}).join('')+'</div>';
+    if(!P.all&&!P.hubs.length&&!P.needLogin)h+='<div style="font-size:13px;color:rgba(255,255,255,.65)">아직 들어온 숫자가 없어요.</div>';
+    return h+'<div style="font-size:12px;color:rgba(255,255,255,.5)">'+P.note+' · 2분마다 새로 읽어요</div></div>';
+  }).join('');
+}
+
 function pageHome(){
   document.getElementById('page-title').textContent='🏠 대시보드';
   document.getElementById('topbar-right').innerHTML=isSuperAdmin()?'<button onclick="runDealerPatch()" style="padding:6px 10px;background:#dc2626;color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer">🔧 dealerId 패치</button>':'';
@@ -25594,7 +25678,7 @@ function pageHome(){
   var nowD=_krNow; var _hr=_krNow.getHours();
   var _timeStr=String(_hr).padStart(2,'0')+':'+String(_krNow.getMinutes()).padStart(2,'0');
   var greet=_hr<6?'늦게까지 수고하세요':_hr<12?'좋은 아침이에요':_hr<18?'안녕하세요':'수고하세요';
-  el.innerHTML='<div style="max-width:500px;margin:0 auto">'
+  var _hd='<div style="max-width:500px;margin:0 auto">'
   // ── 헤더
   +'<div style="background:linear-gradient(135deg,#1e3a5f,#2563eb,#7c3aed);border-radius:16px;padding:20px 22px;margin-bottom:14px;position:relative;overflow:hidden">'
   +'<div style="position:absolute;top:-20px;right:-20px;width:100px;height:100px;background:rgba(255,255,255,.06);border-radius:50%"></div>'
@@ -25613,7 +25697,12 @@ function pageHome(){
     var _subTxt = _isVisit2 ? 'DONWAY · ' + window._adminViewDealerId.slice(0,8) + ' 열람 중' : 'DONWAY 관리자';
     return '<div style="font-size:11px;opacity:.75">'+today+' ('+days2[nowD.getDay()]+') · '+_subTxt+'</div>';
   })()
-  +'</div>'
+  +'</div>';
+  // 배달대행만 쓰는 대리점: 인사말 아래는 실시간 수락률만 (사용자 2026-12-17 '회사명 밑에 전부 삭제하고 대신 수락률 실시간으로'). 택배 AI정산 업체 화면은 그대로
+  if(_homeAccOn()){el.innerHTML=_hd+'<div id="home-acc"><div class="empty">수락률 불러오는 중…</div></div></div>';_homeAccInit(did);return;}
+  // 회사 정보가 아직 안 읽혀 배달대행 전용인지 모를 때: 읽히면 한 번 다시 그림
+  if(!window._cachedCompanyDoc&&!window._homeAccWait){var _n=0;window._homeAccWait=setInterval(function(){if(++_n>20||window._cachedCompanyDoc){clearInterval(window._homeAccWait);window._homeAccWait=null;if(_homeAccOn()&&document.getElementById('h-total-cnt')&&!document.getElementById('home-acc'))pageHome();}},500);}
+  el.innerHTML=_hd
   // ── 정산 요약 (메인 카드)
   +'<div style="background:linear-gradient(135deg,#0a1628,#0f2744);border:1.5px solid rgba(0,102,255,.3);border-radius:16px;padding:18px;margin-bottom:14px">'
   +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'
