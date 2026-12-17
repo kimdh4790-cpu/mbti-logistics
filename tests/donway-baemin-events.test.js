@@ -60,7 +60,8 @@ test('건수 초과 건당 추가가 여러 개면 구간별로 모두 적용 (2
   const x = E(321).items.find(i => i.unit === 500);
   assert.strictEqual(x.ok, true); assert.strictEqual(x.amt, 50000); assert.strictEqual(x.cnt, 100);
   assert.strictEqual(x.note, '201~300건 100건 × 500원');
-  assert.strictEqual(E(321).items.find(i => i.unit === 1000).note, '21건 × 1,000원');
+  assert.strictEqual(E(321).items.find(i => i.unit === 1000).note, '301~321건 21건 × 1,000원');
+  assert.strictEqual(E(250).items.find(i => i.unit === 500).note, '201~250건 50건 × 500원');
   assert.strictEqual(E(321, { events: cfg.events.slice().reverse(), evAcc: 0 }).total, 71000); // 목록 순서 무관
   // 수락률 미달이면 둘 다 미지급
   const g = api._dwEatsEvents([{ week: '2026-11-25', weekEnd: '2026-12-01', count: 321, rej: 0, workDays: 6, acc: 70 }], Object.assign({}, cfg, { evAcc: 80 }), {});
