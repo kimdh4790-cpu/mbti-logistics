@@ -189,6 +189,40 @@ async function showAllRiders(page) {
   } catch (e) {}
 }
 
+// 지난 날짜 채우기 준비(2026-12-17 사용자 '끊긴 시점에서 다시 데이터 불러올 수 있게'): node fetch.js --probe
+// '라이더별 배달내역'·'일별 배달내역' 화면이 어떤 주소·데이터로 이뤄졌는지만 확인. DONWAY 로는 아무것도 안 보냄.
+// 이름·아이디·전화번호 같은 글자 값은 shape() 로 가려서(글자 수만) 찍으므로 결과를 캡처해도 개인정보가 안 나감
+async function probe(page) {
+  const seen = [];
+  page.on('response', async r => {
+    try {
+      const t = r.request().resourceType(), u = r.url();
+      if ((t !== 'xhr' && t !== 'fetch') || u.indexOf('api-deliverycenter.baemin.com') < 0) return;
+      if (/feature-flag|popups/.test(u)) return;
+      const q = u.replace(/([?&][^=&]*(?:name|phone|tel)[^=&]*=)[^&]*/gi, '$1(가림)');
+      const b = r.status() < 400 ? await r.json().catch(() => null) : null;
+      seen.push(r.status() + ' ' + r.request().method() + ' ' + q + '\n    ' + JSON.stringify(shape(b, 0)).slice(0, 900));
+    } catch (e) {}
+  });
+  for (const menu of ['라이더별 배달내역', '일별 배달내역']) {
+    seen.length = 0;
+    try {
+      await closeNotice(page);
+      await page.getByText(menu, { exact: true }).first().click({ timeout: 10000 });
+      await page.waitForTimeout(6000);
+      await closeNotice(page);
+      const info = await page.evaluate(() => ({
+        th: [...document.querySelectorAll('table th')].map(x => x.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 60),
+        inputs: [...document.querySelectorAll('input')].map(x => (x.type || '') + '|' + (x.placeholder || '') + '|' + (/^[\d\-. ~:]*$/.test(x.value) ? x.value : '글자' + x.value.length)).slice(0, 20),
+        buttons: [...document.querySelectorAll('button')].map(x => x.innerText.replace(/\s+/g, ' ').trim()).filter(x => x && x.length < 12).slice(0, 30),
+        rows: document.querySelectorAll('table tbody tr').length,
+      }));
+      log('[확인] ' + menu + '\n  주소: ' + page.url().split('?')[0] + '\n  표 머리글: ' + info.th.join(' / ') + '\n  줄 수: ' + info.rows +
+        '\n  입력 칸: ' + info.inputs.join(' , ') + '\n  버튼: ' + info.buttons.join(' , ') + '\n  데이터 요청:\n  ' + (seen.join('\n  ') || '(없음)'));
+    } catch (e) { log('[확인] ' + menu + ' 실패: ' + e.message.split('\n')[0]); }
+  }
+}
+
 async function main(quiet) {
   const cfg = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf8'));
   const statePath = path.join(DIR, 'bm-state.json');
@@ -271,6 +305,7 @@ async function main(quiet) {
       }
       return;
     }
+    if (process.argv.includes('--probe')) { await probe(page); return; }
     // 거점이 여러 개면 하나씩 바꿔 가며 읽음 (config.json sites, 없으면 지금 보이는 화면 하나만)
     const sites = Array.isArray(cfg.sites) && cfg.sites.length ? cfg.sites : [''];
     let sent = 0;
