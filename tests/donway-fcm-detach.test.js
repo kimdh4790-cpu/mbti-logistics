@@ -59,3 +59,16 @@ test('로그아웃은 계정 종류와 상관없이 토큰을 떼고, 열람 중
   assert.ok(f.includes('_fcmDetachThisDevice().then(_go,_go)') && !f.includes('_isDrv'));
   assert.ok(cut('async function _registerFCM(', '// ── 알림 소리 재생').includes('window._adminViewDealerId!==_auth.currentUser.uid'));
 });
+
+test('기사 로그아웃: 서버에 이 기기 토큰만 떼 달라고 요청 (사용자 2026-12-17 로그아웃해도 PC로 알림)', async () => {
+  const fn = cut('function _fcmDetachThisDevice(', 'function doLogout(');
+  const calls = [];
+  const fetch = async (u, o) => { calls.push([u, JSON.parse(o.body), o.headers.Authorization]); return {}; };
+  const run = new Function('localStorage', '_auth', '_db', '_CU', 'fetch', fn + '\nreturn _fcmDetachThisDevice();');
+  await run({ getItem: () => 'MINE' }, { currentUser: { uid: 'U1', getIdToken: async () => 'IDT' } }, mkDb({ users: {}, drivers: {} }), { role: 'driver' }, fetch);
+  assert.deepStrictEqual(calls, [['/api/driver-fcm-token', { detach: true, token: 'MINE' }, 'Bearer IDT']]);
+});
+
+test('기사 앱 자동 등록도 이 기기 토큰을 적어 둠', () => {
+  assert.ok(cut('function _bsPushReg(', "body:JSON.stringify({token:t})").includes("localStorage.setItem('donway_fcm_token',t)"));
+});

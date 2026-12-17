@@ -8052,10 +8052,16 @@ function doLogin(){
     });
 }
 // ★ 로그아웃할 때 이 폰 알림 토큰을 지금 계정에서 뗌 (사용자 2026-12-10: 다른 기사 계정으로 시험 로그인한 폰에 그 기사 알림이 계속 옴)
-function _fcmDetachThisDevice(){
-  var tok='';try{tok=localStorage.getItem('donway_fcm_token')||'';}catch(e){}
+function _fcmDetachThisDevice(_t){
+  var tok=_t||'';if(!tok){try{tok=localStorage.getItem('donway_fcm_token')||'';}catch(e){}}
   var u=_auth&&_auth.currentUser;
-  if(!tok||!u||!_db)return Promise.resolve();
+  if(!u||!_db)return Promise.resolve();
+  // ★ 기사 앱 자동 등록은 토큰을 이 기기에 적어 두지 않아 로그아웃해도 안 떼어졌음 (사용자 2026-12-17 '로그인 로그아웃했는데도 또 뜨네') → 브라우저에서 직접 받아 옴
+  if(!tok){
+    if(typeof firebase==='undefined'||!firebase.messaging||typeof Notification==='undefined'||Notification.permission!=='granted')return Promise.resolve();
+    var gp;try{gp=firebase.messaging().getToken({vapidKey:(typeof VAPID_KEY!=='undefined'?VAPID_KEY:window._VAPID_KEY)||''});}catch(e){return Promise.resolve();}
+    return Promise.race([Promise.resolve(gp).then(function(t){if(t&&t.length>=20)return _fcmDetachThisDevice(t);}).catch(function(){}),new Promise(function(r){setTimeout(r,5000);})]);
+  }
   function strip(ref,data){
     var arr=(data.fcmTokens||[]).filter(function(t){return t&&t.token&&t.token!==tok;});
     var hadArr=(data.fcmTokens||[]).length!==arr.length, hadOne=data.fcmToken===tok;
@@ -8065,6 +8071,10 @@ function _fcmDetachThisDevice(){
     return ref.update(up).catch(function(){});
   }
   var jobs=[];
+  // 기사 알림은 서버가 적는 drivers.fcmToken 한 칸으로 감 → 서버에 '이 기기 토큰이면 비워 달라'고 요청 (다른 폰 토큰이면 그대로)
+  if(typeof u.getIdToken==='function'&&typeof fetch==='function'){
+    jobs.push(u.getIdToken().then(function(tk){return fetch('/api/driver-fcm-token',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tk},body:JSON.stringify({detach:true,token:tok})});}).catch(function(){}));
+  }
   jobs.push(_db.collection('users').doc(u.uid).get().then(function(s){if(s.exists)return strip(s.ref,s.data());}).catch(function(){}));
   ['userId','uid'].forEach(function(f){
     jobs.push(_db.collection('drivers').where(f,'==',u.uid).get().then(function(q){return Promise.all(q.docs.map(function(dc){return strip(dc.ref,dc.data());}));}).catch(function(){}));
@@ -8087,7 +8097,7 @@ function _fcmDetachThisDevice(){
       jobs.push(_db.collection('companies').doc(id).get().then(function(s){if(s.exists)return stripCo(s.ref,s.data());}).catch(function(){}));
     });
   }
-  return Promise.race([Promise.all(jobs),new Promise(function(r){setTimeout(r,2500);})]);
+  return Promise.race([Promise.all(jobs),new Promise(function(r){setTimeout(r,4000);})]);
 }
 function doLogout(){
   var _go=function(){_doLogoutNow();};
@@ -21180,6 +21190,7 @@ function _bsPushReg(){
   try{
     firebase.messaging().getToken({vapidKey:(typeof VAPID_KEY!=='undefined'?VAPID_KEY:window._VAPID_KEY)||''}).then(function(t){
       if(!t||t.length<20)return;
+      try{localStorage.setItem('donway_fcm_token',t);}catch(e){}
       return _auth.currentUser.getIdToken().then(function(tok){
         return fetch('/api/driver-fcm-token',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({token:t})});
       });
