@@ -243,6 +243,7 @@ async function backfill(page, site, dates, key) {
     }
     const base = req.url().split('?')[0];
     const days = {};
+    let keysLogged = false;
     for (const d of dates) {
       const rows = [];
       let bad = '';
@@ -253,6 +254,8 @@ async function backfill(page, site, dates, key) {
         }, { u: base + '?page=' + pg + '&size=20&fromDate=' + d + '&toDate=' + d, h: hd });
         if (!res || !res.j) { bad = String(res && res.st); break; }
         rows.push(...histRows(res.j));
+        // 칸 이름만 한 번 기록(값·이름·전화번호 없음): 시간대 칸을 제대로 찾았는지 확인용
+        if (!keysLogged && res.j.data && res.j.data[0]) { keysLogged = true; log('[' + name + '] 라이더별 칸: ' + Object.keys(res.j.data[0].deliveryAcceptanceCount || {}).join(',').slice(0, 600)); }
         if (pg + 1 >= (+res.j.totalPage || 1)) break;
         await page.waitForTimeout(300);
       }
@@ -264,7 +267,7 @@ async function backfill(page, site, dates, key) {
     if (!got.length) { log('[' + name + '] 지난 날짜: 읽은 자료 없음 (' + dates.length + '일 확인)'); return true; }
     const r = await post({ hist: { site: site || '', days } }, key);
     let filled = ''; try { filled = (JSON.parse(r.text).filled || []).join(', '); } catch (e) {}
-    log('[' + name + '] 지난 날짜 ' + got.length + '일 읽음(' + got[0] + '~' + got[got.length - 1] + ') · 보냄 ' + r.status + ' · 새로 채운 날: ' + (filled || '없음') + (r.status >= 300 ? ' | 응답 ' + r.text.slice(0, 120) : ''));
+    log('[' + name + '] 지난 날짜 ' + got.length + '일 읽음(' + got[0] + '~' + got[got.length - 1] + ') · 보냄 ' + r.status + ' · 새로 채운 날: ' + (filled || '없음') + ' · 시간대별 ' + (got.some(d => days[d].some(x => x[5] && x[5].length >= 14)) ? '읽음' : '못 읽음') + (r.status >= 300 ? ' | 응답 ' + r.text.slice(0, 120) : ''));
     return r.status < 300;
   } catch (e) { log('[' + name + '] 지난 날짜 채우기 실패: ' + String(e && e.message).split('\n')[0]); return false; }
 }

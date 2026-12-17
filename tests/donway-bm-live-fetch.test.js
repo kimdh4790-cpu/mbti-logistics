@@ -230,7 +230,14 @@ test('지난 날짜 채우기: 라이더별 배달내역 응답 → 줄, 날짜 
     { userId: '', name: '김철수', deliveryAcceptanceCount: { totalComplete: 5, totalReject: 0 } },
     { userId: 'x', name: '' },
   ] });
-  assert.deepStrictEqual(rows, [['rider01', '홍길동', 27, 7, 2], ['김철수', '김철수', 5, 0, 0]]);
+  assert.deepStrictEqual(rows, [['rider01', '홍길동', 27, 7, 2, [23, 0, 0, 0, 0, 0, 0, 0, 0]], ['김철수', '김철수', 5, 0, 0]]);
+  // 종류별·시간대별 상세 (2026-12-17 기사 앱 메인·배달정보): 시간대 칸 이름이 달라도 morning/lunch/dinner/night 로 찾고, 없으면 시간별 배열로 묶음
+  const { histDet } = require('../bm-live-fetch/parse');
+  const C = { foodComplete: 20, bmartComplete: 4, storeComplete: 1, totalComplete: 25, allDayComplete: 27, slaOutComplete: 2, foodReject: 3, bmartReject: 1, storeReject: 0, totalReject: 4, foodCancel: 1, bmartCancel: 0, storeCancel: 0, totalCancel: 1, morningReject: 9 };
+  assert.deepStrictEqual(histDet(Object.assign({ morningComplete: 5, lunchComplete: 6, dinnerComplete: 7, nightComplete: 7 }, C)), [20, 4, 1, 3, 1, 0, 1, 0, 0, 5, 6, 7, 7, 2]);
+  assert.deepStrictEqual(histDet(C, { hourlyCompleted: [{ hour: 8, count: 2 }, { hour: 9, count: 5 }, { hour: 13, count: 6 }, { hour: 19, count: 7 }, { hour: 23, count: 7 }, { hour: 0, count: 1 }] }), [20, 4, 1, 3, 1, 0, 1, 0, 0, 5, 6, 7, 7, 2]);
+  assert.deepStrictEqual(histDet(C), [20, 4, 1, 3, 1, 0, 1, 0, 0]);
+  assert.strictEqual(histDet({ totalComplete: 5 }), null);
   assert.ok(!JSON.stringify(rows).includes('010'));
   assert.deepStrictEqual(histRows(null), []);
   const at = (d, h) => Date.UTC(2026, 11, d, h - 9, 0);

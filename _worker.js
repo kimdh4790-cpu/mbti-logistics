@@ -7444,11 +7444,12 @@ service cloud.firestore {
         const _blUid = _blU.uid || _blU.localId || '';
         const _blTok = await getAccessToken(env);
         const _blBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
-        let _blOk = !!(await requireDealerOf(request, env, _blDid));
+        let _blOk = !!(await requireDealerOf(request, env, _blDid)), _blMe = null;
         if (!_blOk && _blUid) {
           const _blQ = await fetch(`${_blBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_blUid}}},limit:5}})});
           const _blRows = (await _blQ.json().catch(()=>[])) || [];
-          _blOk = (Array.isArray(_blRows)?_blRows:[]).some(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid);
+          _blMe = ((Array.isArray(_blRows)?_blRows:[]).find(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid)||{}).document?.fields || null;
+          _blOk = !!_blMe;
         }
         if (!_blOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_blH});
         const _blRes = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=sharedAt&mask.fieldPaths=siteVals&mask.fieldPaths=siteRiders`,{headers:{'Authorization':`Bearer ${_blTok}`}});
@@ -7460,7 +7461,55 @@ service cloud.firestore {
         let _blR = {}; try { _blR = JSON.parse(_blF.siteRiders?.stringValue||'{}') || {}; } catch(e) { _blR = {}; }
         const _blMine = [];
         if (_blUid) Object.keys(_blR).forEach(k => ((_blR[k]||{}).list||[]).forEach(o => { if (o.u === _blUid) _blMine.push({site:k, at:(_blR[k]||{}).at||'', r:{n:o.n, st:o.st, done:o.done, rej:o.rej, can:o.can, acc:o.acc, food:o.food, bmart:o.bmart, store:o.store}}); }));
-        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,mine:_blMine,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
+        // 기사 본인의 날짜별 기록 (2026-12-17 '메인·배달정보도 자동으로 들어오는 숫자로'): days=1 이면 월 누적(bmmonth)에서 본인 줄만 골라
+        // 지난 주 수요일~오늘 치를 [[날짜,완료,거절,취소,상세|null]] 로 돌려줌. 다른 기사 줄은 보내지 않음
+        let _blDays = null;
+        if (_blMe && url.searchParams.get('days') === '1') {
+          try {
+            const _bdIds = {}, _bdName = (_blMe.name?.stringValue||'').trim();
+            const _bdBid = (_blMe.bmUserId?.stringValue||'').trim().toLowerCase(); if (_bdBid) _bdIds[_bdBid] = 1;
+            Object.keys(_blR).forEach(k => ((_blR[k]||{}).list||[]).forEach(o => { if (o.u === _blUid && o.id) _bdIds[String(o.id).toLowerCase()] = 1; }));
+            const _bdHasId = Object.keys(_bdIds).length > 0;
+            const _bdK = new Date(Date.now() + 9*3600e3 - (new Date(Date.now()+9*3600e3).getUTCHours() < 6 ? 864e5 : 0));
+            const _bdTo = _bdK.toISOString().slice(0,10);
+            const _bdFrom = new Date(_bdK.getTime() - (((_bdK.getUTCDay() - 3 + 7) % 7) + 7) * 864e5).toISOString().slice(0,10);
+            let _bdNameOk = null; // 이름으로 찾는 건 같은 이름 기사가 이 대리점에 한 명일 때만
+            const _bdOut = {};
+            for (const m of [...new Set([_bdFrom.slice(0,7), _bdTo.slice(0,7)])]) {
+              const r = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmmonth_${m}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_blTok}`}});
+              if (!r.ok) continue;
+              let days = {}; try { days = JSON.parse(((await r.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { days = {}; }
+              for (const d of Object.keys(days)) {
+                if (d < _bdFrom || d > _bdTo) continue;
+                for (const st of Object.keys(days[d]||{})) {
+                  const L = (Array.isArray(days[d][st]) ? days[d][st] : []).filter(Array.isArray);
+                  let mine = L.filter(x => _bdIds[String(x[0]).toLowerCase()]);
+                  if (!mine.length && _bdName) {
+                    const nm = L.filter(x => x[1] === _bdName && (!_bdHasId || x[0] === x[1]));
+                    if (nm.length === 1) {
+                      if (_bdNameOk === null) {
+                        const q = await fetch(`${_blBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_blDid}}},{fieldFilter:{field:{fieldPath:'name'},op:'EQUAL',value:{stringValue:_bdName}}}]}},select:{fields:[{fieldPath:'uid'}]},limit:5}})});
+                        const qj = await q.json().catch(()=>[]);
+                        _bdNameOk = q.ok && Array.isArray(qj) && qj.filter(x => x.document).length === 1;
+                      }
+                      if (_bdNameOk) mine = nm;
+                    }
+                  }
+                  mine.forEach(x => {
+                    const o = _bdOut[d] || (_bdOut[d] = {done:0, rej:0, can:0, det:undefined});
+                    o.done += +x[2]||0; o.rej += +x[3]||0; o.can += +x[4]||0;
+                    const t = Array.isArray(x[5]) ? x[5] : null;
+                    if (o.det === undefined) o.det = t ? t.slice() : null;
+                    else if (o.det && t) { const n = Math.min(o.det.length, t.length) >= 14 ? 14 : 9; o.det = o.det.slice(0,n).map((v,i) => v + (+t[i]||0)); }
+                    else o.det = null;
+                  });
+                }
+              }
+            }
+            _blDays = Object.keys(_bdOut).sort().map(d => [d, _bdOut[d].done, _bdOut[d].rej, _bdOut[d].can, _bdOut[d].det || null]);
+          } catch(e) { _blDays = null; }
+        }
+        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,mine:_blMine,days:_blDays,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_blH}); }
     }
 
@@ -7499,11 +7548,14 @@ service cloud.firestore {
           const _bhKst = new Date(Date.now()+9*3600e3);
           const _bhToday = new Date(_bhKst.getTime() - (_bhKst.getUTCHours() < 6 ? 864e5 : 0)).toISOString().slice(0,10);
           const _bhSum = a => (Array.isArray(a)?a:[]).reduce((s,x)=>s+(+x[2]||0)+(+x[3]||0)+(+x[4]||0),0);
+          // 6번째 칸(2026-12-17 기사 앱 메인·배달정보): 종류별 9칸 또는 종류별+시간대별 14칸. 합계가 같아도 상세가 더 자세하면 바꿔 넣음
+          const _bhDet = a => (Array.isArray(a) && (a.length === 9 || a.length === 14)) ? a.map(_bhN) : null;
+          const _bhRank = a => (Array.isArray(a)?a:[]).reduce((m,x)=>Math.max(m, Array.isArray(x&&x[5]) ? x[5].length : 0),0);
           const _bhBy = {};
           Object.keys(_bhIn).slice(0,45).forEach(d => {
             if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= _bhToday) return;
             const rows = (Array.isArray(_bhIn[d]) ? _bhIn[d] : []).slice(0,300)
-              .map(r => Array.isArray(r) ? [_bhT(r[0],40) || _bhT(r[1],30), _bhT(r[1],30), _bhN(r[2]), _bhN(r[3]), _bhN(r[4])] : null).filter(r => r && r[1]);
+              .map(r => { if (!Array.isArray(r)) return null; const o = [_bhT(r[0],40) || _bhT(r[1],30), _bhT(r[1],30), _bhN(r[2]), _bhN(r[3]), _bhN(r[4])], x = _bhDet(r[5]); if (x) o.push(x); return o; }).filter(r => r && r[1]);
             if (rows.length) (_bhBy[d.slice(0,7)] = _bhBy[d.slice(0,7)] || {})[d] = rows;
           });
           const _bhFilled = [];
@@ -7516,8 +7568,11 @@ service cloud.firestore {
             if (typeof days !== 'object' || Array.isArray(days)) continue;
             let ch = 0;
             Object.keys(_bhBy[m]).forEach(d => {
-              if (_bhSum(_bhBy[m][d]) > _bhSum((days[d]||{})[_bhSite])) { (days[d] = days[d] || {})[_bhSite] = _bhBy[m][d]; ch++; _bhFilled.push(d); }
+              const _bhNew = _bhSum(_bhBy[m][d]), _bhOld = _bhSum((days[d]||{})[_bhSite]);
+              if (_bhNew > _bhOld || (_bhNew === _bhOld && _bhNew > 0 && _bhRank(_bhBy[m][d]) > _bhRank((days[d]||{})[_bhSite]))) { (days[d] = days[d] || {})[_bhSite] = _bhBy[m][d]; ch++; _bhFilled.push(d); }
             });
+            // 문서가 너무 커지면(기사 수백 명) 상세 칸은 빼고 저장 — 수락률용 완료·거절·취소는 그대로
+            if (ch && JSON.stringify(days).length > 800000) Object.keys(days).forEach(d => Object.keys(days[d]||{}).forEach(st => { if (Array.isArray(days[d][st])) days[d][st] = days[d][st].map(x => Array.isArray(x) ? x.slice(0,5) : x); }));
             if (ch) await fetch(doc,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{type:{stringValue:'bm_month'},dealerId:{stringValue:_bpDid},month:{stringValue:m},days:{stringValue:JSON.stringify(days)},updatedAt:{stringValue:_bpNow}}})});
           }
           return new Response(JSON.stringify({ok:true,at:_bpNow,filled:_bhFilled.sort()}),{headers:_bpH});
@@ -7558,6 +7613,7 @@ service cloud.firestore {
             const _bpList = _bpB.riders.slice(0,300).map(R => {
               R = R || {};
               const o = {n:t(R.n,30).trim(), st:t(R.st,10).trim(), done:n(R.done), rej:n(R.rej), can:n(R.can), acc:n(R.acc), food:n(R.food), bmart:n(R.bmart), store:n(R.store)};
+              if (Array.isArray(R.det) && R.det.length === 9) o.det = R.det.map(x => Math.max(0, Math.min(1e5, Math.round(+x||0)))); // 종류별 완료·거절·취소 (2026-12-17 기사 앱 배달정보)
               const id = /^[A-Za-z][\w.-]{2,40}$/.test(String(R.id||'')) ? String(R.id) : '';
               const ph = String(R.ph||'').replace(/\D/g,'').slice(0,11);
               if (id) o.id = id;
@@ -7602,7 +7658,7 @@ service cloud.firestore {
             const _bmOld = ((_bmDays[_bmDay]||{})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본']) || [];
             const _bmSum = a => a.reduce((s,x)=>s+(+x[2]||0)+(+x[3]||0)+(+x[4]||0),0);
             if (new Date(Date.now()+9*3600e3).getUTCHours() < 6 && _bmSum(_bmOld) > _bmL.reduce((s,o)=>s+(+o.done||0)+(+o.rej||0)+(+o.can||0),0)) throw 0;
-            (_bmDays[_bmDay] = _bmDays[_bmDay] || {})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본'] = _bmL.map(o => [o.id || o.n, o.n, +o.done||0, +o.rej||0, +o.can||0]);
+            (_bmDays[_bmDay] = _bmDays[_bmDay] || {})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본'] = _bmL.map(o => { const x = [o.id || o.n, o.n, +o.done||0, +o.rej||0, +o.can||0]; if (Array.isArray(o.det)) x.push(o.det); return x; });
             await fetch(_bmDoc,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{type:{stringValue:'bm_month'},dealerId:{stringValue:_bpDid},month:{stringValue:_bmMon},days:{stringValue:JSON.stringify(_bmDays)},updatedAt:{stringValue:_bpNow}}})});
           } catch(e) { /* 누적 실패는 무시 */ }
         }
