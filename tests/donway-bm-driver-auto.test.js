@@ -9,7 +9,7 @@ const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
 const worker = fs.readFileSync(path.join(__dirname, '..', '_worker.js'), 'utf8');
 
-const i0 = src.indexOf('function _bmAutoToday('), i1 = src.indexOf('function _blDrvFetch(', i0);
+const i0 = src.indexOf('function _bmAutoToday('), i1 = src.indexOf('function _dwHeadCount(', i0);
 const ui = new Function(src.slice(i0, i1) + '\nreturn {_bmAutoToday,_bmAutoWeek,_bmAutoPeak,_bmAutoSum};')();
 const at = (d, h) => Date.UTC(2026, 11, d, h - 9, 0);
 
@@ -71,10 +71,15 @@ test('서버: 기사에게는 본인 줄만, 지난 주 수요일~오늘, 두 �
       '2026-12-17': { 서원A: [['me01', '박진수', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]], ['other', '김다른', 12, 0, 0]] },
     } };
     const live = { vals: { slots: [] }, siteVals: {}, siteRiders: { 서원A: { at: 'x', list: [{ n: '박진수', id: 'me01', u: 'U1', done: 28, rej: 1, can: 1 }, { n: '김다른', id: 'other', u: 'U2', done: 12 }] } } };
+    const nov = { days: { '2026-11-29': { 서원A: [['me01', '박진수', 100, 3, 0], ['other', '김다른', 44, 0, 0]] }, '2026-11-30': { 서원A: [['me01', '박진수', 50, 1, 0]] } } };
+    let patched = null, meExtra = {}, readsAt = 0; const reads = [];
     const fetch = async (u, opt) => {
-      if (/:runQuery$/.test(u)) return res(200, [{ document: { fields: { dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' } } } }]);
+      if (opt && opt.method === 'PATCH') { patched = JSON.parse(opt.body).fields; readsAt = reads.length; return res(200, {}); }
+      reads.push(u);
+      if (/:runQuery$/.test(u)) return res(200, [{ document: { name: 'projects/x/databases/(default)/documents/drivers/drv1', fields: Object.assign({ dealerId: { stringValue: 'D1' }, uid: { stringValue: 'U1' }, name: { stringValue: '박진수' } }, meExtra) } }]);
       if (/D1_bmlive/.test(u)) return res(200, fsVal(live));
       if (/D1_bmmonth_2026-12/.test(u)) return res(200, fsVal(month));
+      if (/D1_bmmonth_2026-11/.test(u)) return res(200, fsVal(nov));
       return res(404, {});
     };
     const run = handler("if (path === '/api/bm-live' && method === 'GET') {", "if (path === '/api/bm-live-push' && method === 'POST') {");
@@ -85,6 +90,12 @@ test('서버: 기사에게는 본인 줄만, 지난 주 수요일~오늘, 두 �
       ['2026-12-16', 56, 9, 2, [50, 5, 1, 8, 1, 0, 2, 0, 0, 12, 15, 17, 12, 3]],
       ['2026-12-17', 28, 1, 1, [26, 2, 0, 1, 0, 0, 1, 0, 0]],
     ]);
+    assert.deepStrictEqual(r.mon, ['all', 213 + 150, 4 + 2], '이름 옆 총 건수 = 재직 중 전체: 12월(99 + 30 + 56 + 28) + 11월 150건(2일)');
+    assert.deepStrictEqual(JSON.parse(patched.bmTotPrev.stringValue).n, 150, '지난 달들 합계는 기사 문서에 적어 둠');
+    patched = null; meExtra = { bmTotPrev: { stringValue: JSON.stringify({ m: '2026-11', n: 1000, d: 20, at: new Date(at(17, 10)).toISOString() }) } };
+    assert.deepStrictEqual((await call('&days=1')).mon, ['all', 213 + 1000, 24], '하루 안에는 적어 둔 값을 쓰고 지난 달을 다시 읽지 않음');
+    assert.strictEqual(patched, null);
+    assert.ok(!reads.slice(readsAt).some(u => /2026-11/.test(u)));
     assert.ok(!JSON.stringify(r.days).includes('70') && !JSON.stringify(r).includes('김다른'), '다른 기사 숫자는 안 보냄');
     assert.strictEqual((await call('')).days, null, 'days=1 없으면 월 누적을 읽지 않음');
   } finally { Date.now = realNow; }
@@ -147,4 +158,38 @@ test('서버: 지난 날짜 채우기 — 합계가 같아도 상세가 더 자�
 test('서버: 실시간 수집도 종류별 상세를 그날 칸에 같이 쌓음', () => {
   assert.ok(worker.includes("if (Array.isArray(R.det) && R.det.length === 9) o.det = R.det.map("));
   assert.ok(worker.includes("if (Array.isArray(o.det)) x.push(o.det); return x; });"));
+});
+
+// ── 기사 이름 옆 총 건수·알림 켜고 끄기 (2026-12-17 '기사 이름 옆에 데이터상 총 건수만, 알림 ON,OFF 기능') ──
+test('화면: 이름 옆 총 건수는 자동 수집 기록이 있을 때만', () => {
+  const f = new Function(src.slice(src.indexOf('function _dwHeadCount('), src.indexOf('function _dwPushOn(')) + '\nreturn _dwHeadCount;')();
+  assert.ok(f(['all', 1325, 9]).includes('>총 1,325건<'));
+  assert.strictEqual(f(['all', 0, 0]), '');
+  assert.strictEqual(f(null), '');
+  assert.ok(src.includes("+(showBm?_dwHeadCount(window._blMyMon):'')+'</div>'+_dwPushSw()+'</div>'"));
+});
+test('서버: 알림 끄면 토큰을 비우고, 꺼 둔 동안 자동 재등록은 안 받고, 직접 켤 때만 다시 저장', async () => {
+  const doc = { name: 'projects/x/databases/(default)/documents/drivers/a', fields: { uid: { stringValue: 'U1' }, fcmToken: { stringValue: 't'.repeat(30) } } };
+  const fetch = async (u, opt) => {
+    if (/:runQuery$/.test(u)) return res(200, [{ document: doc }]);
+    if (opt && opt.method === 'PATCH') { Object.assign(doc.fields, JSON.parse(opt.body).fields); return res(200, {}); }
+    return res(404, {});
+  };
+  const run = handler("if ((path === '/api/bm-statement-read' || path === '/api/driver-fcm-token'", "if (path === '/api/my-stmt-history' && method === 'GET') {");
+  const call = async body => JSON.parse((await run('/api/driver-fcm-token', 'POST', new URL('https://x/api/driver-fcm-token'), { clone: () => ({ json: async () => body }) }, {}, async () => ({ uid: 'U1' }), async () => 't', async () => null, fetch, Resp)).body);
+  const T2 = 'n'.repeat(30);
+  assert.deepStrictEqual(await call({ state: true }), { ok: true, off: false, has: true });
+  assert.strictEqual((await call({ off: true })).off, true);
+  assert.strictEqual(doc.fields.fcmToken.stringValue, ''); assert.strictEqual(doc.fields.pushOff.booleanValue, true);
+  assert.deepStrictEqual(await call({ token: T2 }), { ok: true, off: true, updated: 0 }); // 앱이 자동으로 보내는 재등록
+  assert.strictEqual(doc.fields.fcmToken.stringValue, '', '꺼 둔 동안은 토큰이 다시 들어가지 않음');
+  assert.deepStrictEqual(await call({ state: true }), { ok: true, off: true, has: false });
+  assert.strictEqual((await call({ on: true, token: T2 })).off, false);
+  assert.strictEqual(doc.fields.fcmToken.stringValue, T2); assert.strictEqual(doc.fields.pushOff.booleanValue, false);
+  assert.strictEqual((await call({ token: 'x'.repeat(30) })).updated, 1); // 켜져 있으면 예전처럼 저장
+  assert.strictEqual((await call({ on: true, token: 'short' })).ok, false);
+});
+test('서버: 알림은 drivers.fcmToken 이 있는 기사에게만 감(끄면 비워지므로 안 감)', () => {
+  assert.ok(worker.includes("const t = f.fcmToken?.stringValue||'';\n    if (!t || seen.has(t)) continue;"));
+  assert.ok(worker.includes("const _bnT = _bnF.fcmToken?.stringValue||'';\n          if (_bnT) _bnTokens[_bnU||_bnI] = _bnT;"));
 });
