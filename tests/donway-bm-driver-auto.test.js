@@ -211,7 +211,7 @@ test('대리점: 기사별 알림 스위치 — 끄면 pushOff+폰 떼기, 켜�
   assert.strictEqual(upd[1][1].pushOff, false); assert.ok(!('fcmToken' in upd[1][1]));
   assert.strictEqual(toasts.length, 2);
   assert.ok(src.includes("+_ddPushCard(id,d)"));
-  assert.ok(src.includes('알림 꺼짐</span>'));
+  assert.ok(src.includes("onclick=\"_ddPushToggle(\\''+esc(d._id)+'\\',1)\""), '목록 이름 옆 스위치');
 });
 test('수집기: --backfill 은 90일까지', () => {
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'bm-live-fetch', 'fetch.js'), 'utf8').includes('Math.min(90, +bfM[1])'));
@@ -254,4 +254,18 @@ test('대리점: 전체 기간은 달마다 읽어 모으고, 고친 건수는 �
     assert.deepStrictEqual(R.list.map(o => [o.n, o.done, o.auto, o.adj || 0]), [['박진수', 350, 50, 300], ['김다른', 70, 70, 0]]);
     assert.strictEqual(R.tot.done, 420);
   } finally { Date.now = realNow; }
+});
+
+// 주별 기록 > 기사별 보기에 기사 앱과 같은 총 건수 + 고치기 (사용자 2026-12-17 '여기가 아니고?')
+test('주별 기록 기사별 보기: 자동 수집 줄을 키·이름으로 맞춰 총 건수(고친 건수 포함)를 붙임', () => {
+  const a = src.indexOf('function _blAdjKey('), a2 = src.indexOf('function _blAdjLoad(');
+  const b = src.indexOf('function _bsTotMatch('), b2 = src.indexOf('window._bsTotEdit=');
+  const f = new Function(src.slice(a, a2) + src.slice(b, b2) + '\nreturn _bsTotMatch;')();
+  const ord = [{ nm: '박진수', wk: [{ x: { k: 'ME01' } }] }, { nm: '김다른', wk: [{ x: { k: 'zz' } }] }, { nm: '없는이', wk: [{ x: { k: 'q' } }] }];
+  const list = [{ k: 'me01', n: '박진수', done: 800 }, { k: '박진수', n: '박진수', done: 54 }, { k: 'other', n: '김다른', done: 70 }];
+  f(ord, list, { me01: 100, 박진수: 5 });
+  assert.deepStrictEqual(ord[0].tot, { k: 'me01', auto: 854, adj: 105, n: 959, base: 859 });
+  assert.deepStrictEqual(ord[1].tot, { k: 'other', auto: 70, adj: 0, n: 70, base: 70 });
+  assert.strictEqual(ord[2].tot, null);
+  assert.ok(src.includes('<th>총 건수</th><th>엑셀 주 합계</th>'));
 });

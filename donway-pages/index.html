@@ -18969,18 +18969,26 @@ function _bsHistHtml(){
     var by={},ord=[];
     ws.forEach(function(w){pick(A.weeks[w].rows).forEach(function(x){var o=by[x.id];if(!o){o=by[x.id]={nm:x.nm,c:x.c,wk:[]};ord.push(o);}o.wk.push({w:w,x:x});});});
     ord.forEach(function(o){o.T=_bsHistSum(o.wk.map(function(q){return q.x;}));});
-    ord.sort(function(a,b){return b.T.n-a.T.n||String(a.nm).localeCompare(String(b.nm),'ko');});
+    _bsTotLoad();var TL=window._bsTot&&window._bsTot.list;_bsTotMatch(ord,TL,window._blAdj);
+    var tv=function(o){return o.tot?o.tot.n:o.T.n;};
+    ord.sort(function(a,b){return tv(b)-tv(a)||String(a.nm).localeCompare(String(b.nm),'ko');});
     if(!ord.length)return h+'<div class="bs-empty">이 거점에 쌓인 기록이 없어요.</div>';
     // 기사별 = 쌓인 주 전체 합계를 한 표로 (사용자 2026-12-17 "기사별로는 데이타 쌓이는 총건수로 볼수있게해"). 이름을 누르면 주별 내역이 아래로 펼쳐짐
     var per=10,pages=Math.max(1,Math.ceil(ord.length/per));if(S.pg>=pages)S.pg=pages-1;
     var G=_bsHistSum([].concat.apply([],ord.map(function(o){return o.wk.map(function(q){return q.x;});}))),op=S.open||(S.open={});
-    h+='<div class="bs-tiles"><div class="bs-tile key"><span>쌓인 총 건수 ('+ord.length+'명 · '+ws.length+'주)</span><b>'+_bsW(G.n)+'건</b></div><div class="bs-tile"><span>거절</span><b>'+(G.has?_bsW(G.rj):'-')+'</b></div><div class="bs-tile"><span>취소</span><b>'+_bsW(G.cn)+'</b></div><div class="bs-tile"><span>수락률</span><b>'+(G.ac==null?'-':G.ac+'%')+'</b></div></div>'
-      +'<div class="bs-sub">기사마다 지금까지 쌓인 주를 모두 더한 숫자예요. 이름을 누르면 주별 내역이 펼쳐져요.</div>'
-      +'<div class="bs-box"><table><thead><tr><th>기사</th><th>총 건수</th><th>거절</th><th>취소</th><th>수락률</th><th>쌓인 주</th></tr></thead><tbody>'
+    var totCell=function(o,id){
+      if(!TL)return '<span class="bs-sub">불러오는 중</span>';
+      if(!o.tot)return dash;
+      var q=esc(String(o.tot.k)).replace(/'/g,''),t=o.tot;
+      if(S.ed===id)return '<div style="display:flex;gap:4px;justify-content:flex-end;align-items:center;flex-wrap:wrap" onclick="event.stopPropagation()"><input id="bs-tot-in" inputmode="numeric" maxlength="7" aria-label="'+esc(o.nm)+' 총 건수" value="'+t.n+'" onkeydown="if(event.key===\'Enter\')_bsTotSave(\''+q+'\','+t.base+',0,event)" style="width:84px;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 8px;font-size:16px;text-align:right"><button type="button" class="bs-btn" style="min-height:44px" onclick="_bsTotSave(\''+q+'\','+t.base+',0,event)">저장</button>'+(t.adj?'<button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_bsTotSave(\''+q+'\','+t.base+',1,event)">자동 값으로</button>':'')+'<button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_bsTotEdit(\'\',event)">취소</button></div>';
+      return '<b>'+N(t.n)+'</b>'+(t.adj?'<div style="font-size:10px;color:#92400e;font-weight:700">직접 고침 · 자동 '+N(t.auto)+'</div>':'')+' <button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px" onclick="_bsTotEdit(this.getAttribute(\'data-id\'),event)" data-id="'+esc(id)+'">고치기</button>';};
+    h+='<div class="bs-tiles"><div class="bs-tile key"><span>엑셀 주 합계 ('+ord.length+'명 · '+ws.length+'주)</span><b>'+_bsW(G.n)+'건</b></div><div class="bs-tile"><span>거절</span><b>'+(G.has?_bsW(G.rj):'-')+'</b></div><div class="bs-tile"><span>취소</span><b>'+_bsW(G.cn)+'</b></div><div class="bs-tile"><span>수락률</span><b>'+(G.ac==null?'-':G.ac+'%')+'</b></div></div>'
+      +'<div class="bs-sub"><b>총 건수</b>는 기사 앱 이름 옆 숫자와 같아요(배민에서 자동으로 가져온 날짜별 완료 건수를 모두 더한 값). <b>고치기</b>로 직접 바꿀 수 있고, 고치면 기사 앱에도 반영돼요. <b>엑셀 주 합계</b>는 엑셀을 올린 주만 더한 숫자예요. 이름을 누르면 주별 내역이 펼쳐져요.</div>'
+      +'<div class="bs-box"><table><thead><tr><th>기사</th><th>총 건수</th><th>엑셀 주 합계</th><th>거절</th><th>취소</th><th>수락률</th><th>쌓인 주</th></tr></thead><tbody>'
       +ord.slice(S.pg*per,S.pg*per+per).map(function(o,i){var id=o.wk[0].x.id,on=!!op[id];
-        return '<tr style="cursor:pointer" onclick="_bsHistTog(this.getAttribute(\'data-id\'))" data-id="'+esc(id)+'"><td class="nm"><button type="button" aria-expanded="'+on+'" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:700"><span style="color:var(--text3);font-size:11px">'+(on?'▼':'▶')+'</span>'+(S.pg*per+i+1)+'. '+esc(o.nm)+'</button>'+(hubsOn&&!cur&&o.c?' <span class="bs-plat">'+esc(o.c)+'</span>':'')+'</td><td><b>'+N(o.T.n)+'</b></td><td>'+(o.T.has?N(o.T.rj):dash)+'</td><td>'+N(o.T.cn)+'</td><td>'+P(o.T.ac)+'</td><td>'+o.wk.length+'주</td></tr>'
-          +(on?o.wk.map(function(q){var x=q.x;return '<tr style="background:var(--bg3)"><td style="padding-left:26px;font-size:11px;color:var(--text2)">'+_bsHistWk(q.w)+tag(x)+'</td><td>'+N(x.n)+'</td><td>'+N(x.rj)+'</td><td>'+N(x.cn)+'</td><td>'+P(x.ac)+'</td><td></td></tr>';}).join(''):'');}).join('')
-      +'<tr class="sum"><td>합계 ('+ord.length+'명)</td><td>'+N(G.n)+'</td><td>'+(G.has?N(G.rj):dash)+'</td><td>'+N(G.cn)+'</td><td>'+P(G.ac)+'</td><td></td></tr></tbody></table></div>'+nav(pages);
+        return '<tr style="cursor:pointer" onclick="_bsHistTog(this.getAttribute(\'data-id\'))" data-id="'+esc(id)+'"><td class="nm"><button type="button" aria-expanded="'+on+'" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:700"><span style="color:var(--text3);font-size:11px">'+(on?'▼':'▶')+'</span>'+(S.pg*per+i+1)+'. '+esc(o.nm)+'</button>'+(hubsOn&&!cur&&o.c?' <span class="bs-plat">'+esc(o.c)+'</span>':'')+'</td><td>'+totCell(o,id)+'</td><td>'+N(o.T.n)+'</td><td>'+(o.T.has?N(o.T.rj):dash)+'</td><td>'+N(o.T.cn)+'</td><td>'+P(o.T.ac)+'</td><td>'+o.wk.length+'주</td></tr>'
+          +(on?o.wk.map(function(q){var x=q.x;return '<tr style="background:var(--bg3)"><td style="padding-left:26px;font-size:11px;color:var(--text2)">'+_bsHistWk(q.w)+tag(x)+'</td><td></td><td>'+N(x.n)+'</td><td>'+N(x.rj)+'</td><td>'+N(x.cn)+'</td><td>'+P(x.ac)+'</td><td></td></tr>';}).join(''):'');}).join('')
+      +'<tr class="sum"><td>합계 ('+ord.length+'명)</td><td>'+(TL?N(ord.reduce(function(t,o){return t+(o.tot?o.tot.n:0);},0)):dash)+'</td><td>'+N(G.n)+'</td><td>'+(G.has?N(G.rj):dash)+'</td><td>'+N(G.cn)+'</td><td>'+P(G.ac)+'</td><td></td></tr></tbody></table></div>'+nav(pages);
     return h;
   }
   var wl=ws.filter(function(w){return pick(A.weeks[w].rows).length>0;});
@@ -18995,6 +19003,27 @@ function _bsHistHtml(){
       +(T.has<T.p?'<div class="bs-sub">거절 자료가 있는 기사 '+T.has+'명 / '+T.p+'명. 합계 수락률은 자료가 있는 기사만 계산했어요.</div>':'')+'</div></details>';}).join('')+'</div>'+nav(pages2);
   return h;
 }
+// 기사별 보기의 '총 건수' = 기사 앱 이름 옆 숫자와 같은 재직 중 총 건수 (사용자 2026-12-17 '여기가 아니고?' — 주별 기록 기사별 보기에서 보고 고치게)
+//  자동 수집 날짜별 완료를 전부 더한 값(_blMonAll) + 대리점이 직접 고친 건수(_blAdj). 엑셀 올린 주 합계는 옆 칸에 따로 둠
+function _bsTotLoad(){
+  var did=window._bsDid,T=window._bsTot;if(!did||(T&&T.did===did))return;
+  window._bsTot={did:did,list:null};
+  Promise.all([_blMonAll(did),_blAdjLoad(did)]).then(function(r){if(!window._bsTot||window._bsTot.did!==did)return;window._bsTot.list=_blMonSum(r[0],'').list;_bsHistFill();}).catch(function(){window._bsTot=null;});
+}
+// 주별 기록의 기사(o.nm, 엑셀 키들) ↔ 자동 수집 줄(키·이름) 맞추기. 자동 수집 줄 하나는 기사 한 명에게만 붙임
+function _bsTotMatch(ord,list,adj){
+  var used={};
+  ord.forEach(function(o){var ks={};o.wk.forEach(function(q){if(q.x.k!=null)ks[_blAdjKey(q.x.k)]=1;});
+    var hit=(list||[]).filter(function(e,i){if(used[i])return false;if(ks[_blAdjKey(e.k)]||(e.n&&e.n===o.nm)){used[i]=1;return true;}return false;});
+    if(!hit.length){o.tot=null;return;}
+    hit.sort(function(a,b){return b.done-a.done;});
+    var auto=0,a=0;hit.forEach(function(e){auto+=+e.done||0;a+=Math.round(+(adj||{})[_blAdjKey(e.k)]||0);});
+    o.tot={k:hit[0].k,auto:auto,adj:a,n:Math.max(0,auto+a),base:auto+a-Math.round(+(adj||{})[_blAdjKey(hit[0].k)]||0)};});
+  return ord;
+}
+window._bsTotEdit=function(id,ev){if(ev&&ev.stopPropagation)ev.stopPropagation();var S=window._bsHistSt;if(!S)return;S.ed=id==null?'':String(id);_bsHistFill();var i=document.getElementById('bs-tot-in');if(i){i.focus();i.select();}};
+window._bsTotSave=function(k,auto,reset,ev){if(ev&&ev.stopPropagation)ev.stopPropagation();
+  _blAdjSave(k,auto,reset,'bs-tot-in',function(){var S=window._bsHistSt;if(S)S.ed='';_bsHistFill();});};
 function _bsHistFill(){var el=document.getElementById('bs-hist');if(el)el.innerHTML=_bsHistHtml();}
 window._bsHistTog=function(id){var S=window._bsHistSt||(window._bsHistSt={v:'drv',pg:0});var o=S.open||(S.open={});o[id]=!o[id];_bsHistFill();};
 window._bsHistGo=function(v,pg){var S=window._bsHistSt||(window._bsHistSt={v:'week',pg:0});if(v)S.v=v;if(pg!=null)S.pg=Math.max(0,pg|0);_bsHistFill();};
@@ -20183,15 +20212,15 @@ function _blAdjApply(R,adj){
   R.list.sort(function(a,b){return b.done-a.done||String(a.n).localeCompare(String(b.n));});return R;
 }
 window._blAdjEdit=function(k){var S=window._blMonSt;if(!S)return;S.ed=k==null?'':String(k);_blMonRender();var i=document.getElementById('bl-adj-in');if(i){i.focus();i.select();}};
-window._blAdjSave=function(k,auto,reset){
+window._blAdjSave=function(k,auto,reset,inId,after){
   if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
   if(!window._blAdjOk){toast('고친 값을 아직 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.');return;}
-  var i=document.getElementById('bl-adj-in'),v=reset?auto:Math.round(+String(i?i.value:'').replace(/[^0-9]/g,''));
+  var i=document.getElementById(inId||'bl-adj-in'),v=reset?auto:Math.round(+String(i?i.value:'').replace(/[^0-9]/g,''));
   if(!reset&&(!i||!/\d/.test(i.value)||!isFinite(v)||v>999999)){toast('총 건수를 숫자로 넣어 주세요.');return;}
   var adj=Object.assign({},window._blAdj||{}),key=_blAdjKey(k);if(v===auto)delete adj[key];else adj[key]=v-auto;
   var did=window._bsDid;
   _db.collection('delivery_sessions').doc(did+'_bmtotadj').set({dealerId:did,type:'bm_tot_adj',adj:JSON.stringify(adj),updatedAt:new Date().toISOString()}).then(function(){
-    window._blAdj=adj;window._blMonSt.ed='';toast(reset?'자동 값으로 되돌렸어요.':'총 건수를 고쳤어요. 기사 앱에도 5분 안에 반영돼요.');_blMonRender();
+    window._blAdj=adj;if(window._blMonSt)window._blMonSt.ed='';toast(reset?'자동 값으로 되돌렸어요.':'총 건수를 고쳤어요. 기사 앱에도 5분 안에 반영돼요.');if(after)after();else _blMonRender();
   }).catch(function(e){toast('저장하지 못했어요: '+(e&&e.message||''));});
 };
 window._blMonLoad=function(mon){
@@ -21411,11 +21440,13 @@ function _ddRenderList(list){
   var PS=10,pages=Math.max(1,Math.ceil(list.length/PS)),pg=Math.min(S.page,pages-1);
   if(!list.length){box.innerHTML='<div class="bs-empty">'+((window._ddAll||[]).length||S.q?'조건에 맞는 기사가 없어요.':'아직 가입한 배달 기사가 없어요. 위 가입 링크를 기사에게 보내거나 기사 직접 등록으로 넣어 주세요.')+'</div>';return;}
   box.innerHTML='<div style="display:grid;gap:8px">'+list.slice(pg*PS,pg*PS+PS).map(function(d){var p=_ddPlatOf(d),acc=d.accountNumber||d.bankAccount||'';
-    return '<button type="button" class="bs-card" style="text-align:left;cursor:pointer;color:var(--text);font:inherit;width:100%" onclick="_ddEdit(\''+esc(d._id)+'\')">'
-      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'<span class="bs-badge '+(_ddPayCycle(d)==='day'?'chk':'na')+'" style="margin-left:6px">'+_DD_PC[_ddPayCycle(d)]+'</span>'+(d.pushOff===true?'<span class="bs-badge na" style="margin-left:6px">알림 꺼짐</span>':'')+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
+    // 이름 옆 알림 스위치 (사용자 2026-12-17 '알림은? 이름 옆에다가'): 목록에서 바로 켜고 끔. 카드(버튼) 안에 버튼을 넣을 수 없어 카드 위에 겹쳐 둠
+    var off=_ddPushOff(d),sw=S.tab==='off'?'':'<button type="button" role="switch" aria-checked="'+(!off)+'" aria-label="'+esc(d.name||'기사')+' 알림" onclick="_ddPushToggle(\''+esc(d._id)+'\',1)" style="position:absolute;top:4px;right:10px;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--text);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer"><span>알림 '+(off?'OFF':'ON')+'</span><span style="position:relative;width:40px;height:22px;border-radius:999px;background:'+(off?'#9ca3af':'#16a34a')+'"><span style="position:absolute;top:2px;left:'+(off?'2px':'20px')+';width:18px;height:18px;border-radius:50%;background:#fff"></span></span></button>';
+    return '<div style="position:relative"><button type="button" class="bs-card" style="text-align:left;cursor:pointer;color:var(--text);font:inherit;width:100%" onclick="_ddEdit(\''+esc(d._id)+'\')">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap'+(sw?';padding-right:104px':'')+'"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'<span class="bs-badge '+(_ddPayCycle(d)==='day'?'chk':'na')+'" style="margin-left:6px">'+_DD_PC[_ddPayCycle(d)]+'</span>'+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
       +'<div class="bs-sub">'+[d.phone?String(d.phone).replace(/^(\d{3})(\d{3,4})(\d{4})$/,'$1-$2-$3'):'연락처 없음',d.ssn?'주민 '+_bsSsnMask(d.ssn):'주민번호 미입력',d.bmUserId?'배민 '+esc(d.bmUserId):''].filter(Boolean).map(esc).join(' · ')+'</div>'
       +'<div class="bs-sub">'+(acc?'계좌 '+esc([d.bankName||'',acc,d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' ')):'<span style="color:#92400e;font-weight:700">계좌 미입력</span>')+'</div>'
-      +'</button>';}).join('')+'</div>'
+      +'</button>'+sw+'</div>';}).join('')+'</div>'
     +(pages>1?'<div class="bs-pg" style="margin-top:8px"><button type="button" class="bs-btn ghost"'+(pg?'':' disabled')+' onclick="window._ddState.page--;_ddRender()">이전</button><span>'+(pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost"'+(pg<pages-1?'':' disabled')+' onclick="window._ddState.page++;_ddRender()">다음</button></div>':'');
 }
 // ── 거점 (2026-12-06): 대리점이 거점 목록을 정하고(companies.dlvHubs), 기사 가입·수정 때 목록에서 고름. 기사 문서의 camp 칸에 저장 ──
@@ -21640,7 +21671,7 @@ function _ddPushCard(id,d){
       :has?'이 기사에게 알림이 가고 있어요. 끄면 다시 켤 때까지 알림이 가지 않아요.'
       :'켜져 있지만 아직 알림을 허용한 폰이 없어요. 기사가 앱을 열고 알림을 허용하면 그때부터 가요.')+'</div></div>';
 }
-window._ddPushToggle=function(id){
+window._ddPushToggle=function(id,inList){
   if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
   var d=(window._ddAll||[]).filter(function(x){return x._id===id;})[0];if(!d||window._ddPushBusy)return;
   var toOff=!_ddPushOff(d),now=new Date().toISOString(),del=firebase.firestore.FieldValue.delete();
@@ -21649,7 +21680,7 @@ window._ddPushToggle=function(id){
   _db.collection('drivers').doc(id).update(upd).then(function(){
     d.pushOff=toOff;if(toOff){d.fcmToken='';d.fcmTokens=[];}
     toast((d.name||'기사')+' 기사 알림을 '+(toOff?'껐어요':'켰어요. 기사가 앱을 열면 그때부터 알림이 가요'));
-    _ddEdit(id);
+    if(inList){if(document.getElementById('dd-list')&&!window._ddEditing)_ddRender();}else _ddEdit(id);
   }).catch(function(e){toast('알림을 바꾸지 못했어요: '+(e&&e.message||''));}).then(function(){window._ddPushBusy=false;});
 };
 window._ddPushReset=function(id){
