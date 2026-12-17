@@ -108,7 +108,7 @@ test('자동 수집 시간 09:00~24:00 (2026-12-07)', () => {
 
 test('월 누적: 날짜마다 마지막 값을 더함, 거점 필터 (2026-12-07)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
-  const i = src.indexOf('function _blMonSum('), j = src.indexOf('window._blMonLoad=', i);
+  const i = src.indexOf('function _blMonSum('), j = src.indexOf('function _blMonNow(', i);
   const sum = new Function(src.slice(i, j) + '\nreturn _blMonSum;')();
   const days = { '2026-12-01': { 서원A: [['kmg', '김민규', 30, 2, 1], ['lee', '이영희', 10, 0, 0]], 상당A: [['kmg', '김민규', 5, 1, 0]] },
     '2026-12-02': { 서원A: [['kmg', '김민규', 20, 0, 1]] } };
