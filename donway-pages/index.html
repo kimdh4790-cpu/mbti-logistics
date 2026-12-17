@@ -20149,17 +20149,56 @@ function _blMonSum(days,site){
   var M={},nd=0;
   Object.keys(days||{}).sort().forEach(function(d){var D=days[d]||{},any=false;
     Object.keys(D).forEach(function(st){if(site&&st!==site)return;(D[st]||[]).forEach(function(r){if(!Array.isArray(r))return;any=true;
-      var k=(site?st+'|':'')+r[0],o=M[k]||(M[k]={n:r[1]||r[0],site:st,done:0,rej:0,can:0,days:0,_d:{}});o.done+=(+r[2]||0);o.rej+=(+r[3]||0);o.can+=(+r[4]||0);if(!o._d[d]){o._d[d]=1;o.days++;}if(o.site.split(' · ').indexOf(st)<0)o.site+=' · '+st;});}); // 전체 보기: 두 거점 기사는 한 사람으로 합산 (2026-12-08)
+      var k=(site?st+'|':'')+r[0],o=M[k]||(M[k]={k:r[0],n:r[1]||r[0],site:st,done:0,rej:0,can:0,days:0,_d:{}});o.done+=(+r[2]||0);o.rej+=(+r[3]||0);o.can+=(+r[4]||0);if(!o._d[d]){o._d[d]=1;o.days++;}if(o.site.split(' · ').indexOf(st)<0)o.site+=' · '+st;});}); // 전체 보기: 두 거점 기사는 한 사람으로 합산 (2026-12-08)
     if(any)nd++;});
   var L=Object.keys(M).map(function(k){var o=M[k];o.acc=(o.done+o.rej)?Math.round(o.done/(o.done+o.rej)*1000)/10:null;return o;}).sort(function(a,b){return b.done-a.done||String(a.n).localeCompare(String(b.n));});
   var T=L.reduce(function(t,o){t.done+=o.done;t.rej+=o.rej;t.can+=o.can;return t;},{done:0,rej:0,can:0});
   T.acc=(T.done+T.rej)?Math.round(T.done/(T.done+T.rej)*1000)/10:null;
   return {list:L,tot:T,nd:nd};
 }
+// 전체 기간 (사용자 2026-12-17 '대리점 화면에도 기사 앱과 같은 재직 중 총 건수'): 이번 달부터 거꾸로 달마다 읽어 한데 모음.
+//  기록 없는 달이 두 번 이어지면 멈춤(최대 24달) — 기사 앱 이름 옆 '총 n건'과 같은 자료·같은 방식
+function _blMonNow(){var k=new Date(Date.now()+9*3600e3);return new Date(k.getTime()-(k.getUTCHours()<6?864e5:0)).toISOString().slice(0,7);}
+function _blMonAll(did){
+  var all={},y=+_blMonNow().slice(0,4),m=+_blMonNow().slice(5,7);
+  var step=function(i,miss){
+    if(i>=24||miss>=2)return Promise.resolve(all);
+    var mon=new Date(Date.UTC(y,m-1-i,1)).toISOString().slice(0,7);
+    return _db.collection('delivery_sessions').doc(did+'_bmmonth_'+mon).get().then(function(d){
+      var days=null;try{days=d.exists?JSON.parse(d.data().days||'{}'):null;}catch(e){days=null;}
+      if(days&&Object.keys(days).length){Object.keys(days).forEach(function(k){all[k]=days[k];});return step(i+1,0);}
+      return step(i+1,miss+1);
+    },function(){return step(i+1,miss+1);});
+  };
+  return step(0,0);
+}
+// 총 건수 직접 고치기 (사용자 2026-12-17 '대리점에서 나온 데이터는 수동으로 조작할 수 있게'): 자동 합계에 더하거나 빼는 건수만 따로 적어 둠
+//  delivery_sessions/{did}_bmtotadj.adj = {기사 키(소문자): 더할 건수}. 자동 수집 값은 그대로 두고, 그 뒤 새로 쌓이는 건수는 계속 더해짐. 기사 앱 '총 n건'에도 같이 반영(서버가 읽음)
+function _blAdjKey(k){return String(k==null?'':k).trim().toLowerCase();}
+function _blAdjLoad(did){
+  return _db.collection('delivery_sessions').doc(did+'_bmtotadj').get().then(function(d){var a={};try{a=d.exists?JSON.parse(d.data().adj||'{}')||{}:{};}catch(e){a={};}window._blAdj=a;window._blAdjOk=true;return a;},function(){window._blAdj={};window._blAdjOk=false;return {};});
+}
+function _blAdjApply(R,adj){
+  var T=R.tot;R.list.forEach(function(o){o.auto=o.done;var a=Math.round(+(adj||{})[_blAdjKey(o.k)]||0);if(a){o.adj=a;o.done=Math.max(0,o.done+a);T.done+=o.done-o.auto;}});
+  R.list.sort(function(a,b){return b.done-a.done||String(a.n).localeCompare(String(b.n));});return R;
+}
+window._blAdjEdit=function(k){var S=window._blMonSt;if(!S)return;S.ed=k==null?'':String(k);_blMonRender();var i=document.getElementById('bl-adj-in');if(i){i.focus();i.select();}};
+window._blAdjSave=function(k,auto,reset){
+  if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
+  if(!window._blAdjOk){toast('고친 값을 아직 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.');return;}
+  var i=document.getElementById('bl-adj-in'),v=reset?auto:Math.round(+String(i?i.value:'').replace(/[^0-9]/g,''));
+  if(!reset&&(!i||!/\d/.test(i.value)||!isFinite(v)||v>999999)){toast('총 건수를 숫자로 넣어 주세요.');return;}
+  var adj=Object.assign({},window._blAdj||{}),key=_blAdjKey(k);if(v===auto)delete adj[key];else adj[key]=v-auto;
+  var did=window._bsDid;
+  _db.collection('delivery_sessions').doc(did+'_bmtotadj').set({dealerId:did,type:'bm_tot_adj',adj:JSON.stringify(adj),updatedAt:new Date().toISOString()}).then(function(){
+    window._blAdj=adj;window._blMonSt.ed='';toast(reset?'자동 값으로 되돌렸어요.':'총 건수를 고쳤어요. 기사 앱에도 5분 안에 반영돼요.');_blMonRender();
+  }).catch(function(e){toast('저장하지 못했어요: '+(e&&e.message||''));});
+};
 window._blMonLoad=function(mon){
   var S=window._blMonSt||(window._blMonSt={mon:'',site:'',pg:0});
   if(mon)S.mon=mon;if(!S.mon){var k=new Date(Date.now()+9*3600e3-(new Date(Date.now()+9*3600e3).getUTCHours()<6?864e5:0));S.mon=k.toISOString().slice(0,7);}
   var el=document.getElementById('bl-month');if(!el)return;
+  if(S.mon==='all'){Promise.all([_blMonAll(window._bsDid),_blAdjLoad(window._bsDid)]).then(function(r){if(S.mon!=='all')return;window._blMonDays=r[0];S.pg=0;S.ed='';_blMonRender();});return;}
   _db.collection('delivery_sessions').doc(window._bsDid+'_bmmonth_'+S.mon).get().then(function(d){
     var days={};try{days=d.exists?JSON.parse(d.data().days||'{}')||{}:{};}catch(e){days={};}
     window._blMonDays=days;S.pg=0;_blMonRender();
@@ -20171,19 +20210,28 @@ function _blMonRender(){
   var sites={};Object.keys(days).forEach(function(d){Object.keys(days[d]||{}).forEach(function(x){sites[x]=1;});});
   var hubs=Array.isArray(window._ddHubs)&&window._ddHubs.length?window._ddHubs:null,names=Object.keys(sites).filter(function(n){return !hubs||hubs.indexOf(n)>=0;});
   if(S.site&&names.indexOf(S.site)<0)S.site='';
-  var R=_blMonSum(days,S.site),L=R.list,per=10,pages=Math.max(1,Math.ceil(L.length/per));if(S.pg>=pages)S.pg=pages-1;
-  var y=+S.mon.slice(0,4),m=+S.mon.slice(5,7),mv=function(dm){var t=new Date(Date.UTC(y,m-1+dm,1));return t.toISOString().slice(0,7);};
+  var canAdj=S.mon==='all'&&!S.site;
+  var R=_blMonSum(days,S.site);if(canAdj)_blAdjApply(R,window._blAdj);
+  var L=R.list,per=10,pages=Math.max(1,Math.ceil(L.length/per));if(S.pg>=pages)S.pg=pages-1;
+  var isAll=S.mon==='all',cur=isAll?_blMonNow():S.mon;
+  var y=+cur.slice(0,4),m=+cur.slice(5,7),mv=function(dm){var t=new Date(Date.UTC(y,m-1+dm,1));return t.toISOString().slice(0,7);};
   var pill=function(on,lab,js){return '<button type="button" onclick="'+js+'" style="min-height:44px;padding:0 14px;border-radius:999px;border:1px solid '+(on?'#08101f':'var(--border)')+';background:'+(on?'#08101f':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">'+lab+'</button>';};
   var f=function(x){return x==null?'-':Number(x).toLocaleString();};
-  var h='<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blMonLoad(\''+mv(-1)+'\')">이전 달</button><b style="font-size:15px">'+y+'년 '+m+'월</b><button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blMonLoad(\''+mv(1)+'\')">다음 달</button></div>';
+  var dk=Object.keys(days).sort(),md=function(d){return +d.slice(5,7)+'.'+(+d.slice(8,10));};
+  var h='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+pill(!isAll,'달별','_blMonLoad(\''+cur+'\')')+pill(isAll,'전체 기간 (총 건수)','_blMonLoad(\'all\')')+'</div>'
+    +(isAll?'<div style="margin-bottom:8px"><b style="font-size:15px">전체 기간'+(dk.length?' · '+dk[0].slice(0,4)+'.'+md(dk[0])+' ~ '+md(dk[dk.length-1]):'')+'</b><div style="font-size:12px;color:var(--text3)">기사 앱 이름 옆 \'총 n건\'과 같은 숫자예요 (배민에서 자동으로 가져온 날짜별 완료 건수 합계).</div></div>'
+    :'<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blMonLoad(\''+mv(-1)+'\')">이전 달</button><b style="font-size:15px">'+y+'년 '+m+'월</b><button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blMonLoad(\''+mv(1)+'\')">다음 달</button></div>');
   if(names.length>1)h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+pill(!S.site,'전체','_blMonGo(\'\')')+names.map(function(n){return pill(S.site===n,esc(n),'_blMonGo(\''+esc(n).replace(/'/g,'')+'\')');}).join('')+'</div>';
-  if(!L.length){el.innerHTML=h+'<div class="bs-st">이 달에 쌓인 기록이 없어요. 자동 수집이 돌면 날마다 마지막 값이 쌓여요.</div>';return;}
+  if(!L.length){el.innerHTML=h+'<div class="bs-st">'+(isAll?'아직 쌓인 기록이 없어요.':'이 달에 쌓인 기록이 없어요.')+' 자동 수집이 돌면 날마다 마지막 값이 쌓여요.</div>';return;}
   var T=R.tot,box=function(lab,v,c){return '<div style="flex:1;min-width:0;background:var(--bg2);border-radius:12px;padding:10px;text-align:center"><div style="font-size:12px;color:var(--text3)">'+lab+'</div><div style="font-size:20px;font-weight:800;'+(c||'')+'">'+v+'</div></div>';};
-  h+='<div style="display:flex;gap:8px;margin-bottom:8px">'+box('완료',f(T.done))+box('거절',f(T.rej))+box('취소',f(T.can))+box('수락률',T.acc==null?'-':T.acc+'%','color:'+_accCol(T.acc,'bm'))+'</div>'
-    +'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+R.nd+'일 기록 · '+L.length+'명 · 날짜마다 그날 마지막 수집값을 더함</div>';
-  var rows=L.slice(S.pg*per,S.pg*per+per).map(function(o){return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+(names.length>1&&!S.site?'<div style="font-size:11px;color:var(--text3);font-weight:400">'+esc(o.site)+'</div>':'')+'</td><td>'+f(o.done)+'</td><td>'+f(o.rej)+'</td><td>'+f(o.can)+'</td><td style="font-weight:700;color:'+_accCol(o.acc,'bm')+'">'+(o.acc==null?'-':o.acc+'%')+'</td><td>'+o.days+'일</td></tr>';}).join('');
+  h+='<div style="display:flex;gap:8px;margin-bottom:8px">'+box(isAll?'총 건수':'완료',f(T.done))+box('거절',f(T.rej))+box('취소',f(T.can))+box('수락률',T.acc==null?'-':T.acc+'%','color:'+_accCol(T.acc,'bm'))+'</div>'
+    +'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+R.nd+'일 기록 · '+L.length+'명 · 날짜마다 그날 마지막 수집값을 더함'+(isAll?(canAdj?' · 총 건수는 <b>고치기</b>로 직접 바꿀 수 있어요':' · 직접 고친 값은 \'전체\' 보기에서만 보여요'):'')+'</div>';
+  var aj=function(o){var q=esc(String(o.k)).replace(/'/g,'');
+    if(S.ed===String(o.k))return '<div style="display:flex;gap:4px;justify-content:center;align-items:center;flex-wrap:wrap"><input id="bl-adj-in" inputmode="numeric" maxlength="7" aria-label="'+esc(o.n)+' 총 건수" value="'+o.done+'" onkeydown="if(event.key===\'Enter\')_blAdjSave(\''+q+'\','+o.auto+')" style="width:84px;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 8px;font-size:16px;text-align:right"><button type="button" class="bs-btn" style="min-height:44px" onclick="_blAdjSave(\''+q+'\','+o.auto+')">저장</button>'+(o.adj?'<button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blAdjSave(\''+q+'\','+o.auto+',1)">자동 값으로</button>':'')+'<button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_blAdjEdit(\'\')">취소</button></div>';
+    return '<b>'+f(o.done)+'</b>'+(o.adj?'<div style="font-size:11px;color:#92400e;font-weight:700">직접 고침 · 자동 '+f(o.auto)+'</div>':'')+'<div><button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px" onclick="_blAdjEdit(\''+q+'\')">고치기</button></div>';};
+  var rows=L.slice(S.pg*per,S.pg*per+per).map(function(o){return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+(names.length>1&&!S.site?'<div style="font-size:11px;color:var(--text3);font-weight:400">'+esc(o.site)+'</div>':'')+'</td><td>'+(canAdj?aj(o):f(o.done))+'</td><td>'+f(o.rej)+'</td><td>'+f(o.can)+'</td><td style="font-weight:700;color:'+_accCol(o.acc,'bm')+'">'+(o.acc==null?'-':o.acc+'%')+'</td><td>'+o.days+'일</td></tr>';}).join('');
   var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg?'':'disabled')+' onclick="_blMonGo(null,'+(S.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(S.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(S.pg<pages-1?'':'disabled')+' onclick="_blMonGo(null,'+(S.pg+1)+')">다음</button></div>':'';
-  el.innerHTML=h+'<div style="overflow-x:auto"><table class="bl-rt" style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums"><thead><tr><th style="text-align:left">이름</th><th>완료</th><th>거절</th><th>취소</th><th>수락률</th><th>일수</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
+  el.innerHTML=h+'<div style="overflow-x:auto"><table class="bl-rt" style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;font-variant-numeric:tabular-nums"><thead><tr><th style="text-align:left">이름</th><th>'+(isAll?'총 건수':'완료')+'</th><th>거절</th><th>취소</th><th>수락률</th><th>일수</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
 }
 // ── 자동 수집 (2026-12-07): 오라클 서버가 30분마다 배민 화면을 읽어 /api/bm-live-push 로 보냄. 여기선 상태 표시 + 연결 키 만들기
 function _blHm(iso){var t=new Date(iso);if(isNaN(t))return '';return (t.getMonth()+1)+'.'+t.getDate()+' '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');}

@@ -7500,6 +7500,7 @@ service cloud.firestore {
             else { let m = _bdPm(_bdMon); for (let i = 0; i < 24; i++) { if (!_bdMs.includes(m)) _bdMs.push(m); m = _bdPm(m); } }
             _bdMs.sort().reverse(); // 최근 달부터, 기록이 끊기는 달에서 멈춤
             let _bdGap = 0, _bdFail = false;
+            const _bdKeys = Object.assign({}, _bdIds); // 이 기사 줄의 키 — 대리점이 직접 고친 건수(bmtotadj)를 찾는 데 씀
             for (const m of _bdMs) {
               if (_bdGap >= 2 && m < _bdFrom.slice(0,7)) break;
               const r = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmmonth_${m}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_blTok}`}});
@@ -7525,6 +7526,7 @@ service cloud.firestore {
                     }
                   }
                   mine.forEach(x => {
+                    _bdKeys[String(x[0]).trim().toLowerCase()] = 1;
                     if (_bdInM) { _bdMonN += +x[2]||0; _bdAny = true; }
                     if (_bdInP) { _bdPrevN += +x[2]||0; _bdAny = true; }
                     if (!_bdInR) return;
@@ -7542,7 +7544,14 @@ service cloud.firestore {
             if (!_bdPcOk && !_bdFail && /\/drivers\/[^\/]+$/.test(_blMeName)) {
               try { await fetch(`https://firestore.googleapis.com/v1/${_blMeName}?updateMask.fieldPaths=bmTotPrev&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{bmTotPrev:{stringValue:JSON.stringify({m:_bdPm(_bdMon), n:_bdPrevN, d:_bdPrevD, at:new Date().toISOString()})}}})}); } catch(e) {}
             }
-            _blMon = ['all', _bdPrevN + _bdMonN, _bdPrevD + _bdMonD];
+            // 대리점이 총 건수를 직접 고친 경우 (사용자 2026-12-17 '대리점에서 나온 데이터는 수동으로 조작할 수 있게'):
+            // delivery_sessions/{did}_bmtotadj.adj {기사 키(소문자): 더할 건수} 를 자동 합계에 더함. 자동 수집 값 자체는 안 바꿈
+            let _bdAdj = 0;
+            try {
+              const r = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmtotadj?mask.fieldPaths=adj`,{headers:{'Authorization':`Bearer ${_blTok}`}});
+              if (r.ok) { const a = JSON.parse(((await r.json()).fields||{}).adj?.stringValue||'{}') || {}; Object.keys(_bdKeys).forEach(k => { const v = Math.round(+a[k]); if (isFinite(v)) _bdAdj += v; }); }
+            } catch(e) { _bdAdj = 0; }
+            _blMon = ['all', Math.max(0, _bdPrevN + _bdMonN + _bdAdj), _bdPrevD + _bdMonD];
             _blDays =Object.keys(_bdOut).sort().map(d => [d, _bdOut[d].done, _bdOut[d].rej, _bdOut[d].can, _bdOut[d].det || null]);
           } catch(e) { _blDays = null; }
         }
