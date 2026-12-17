@@ -17987,14 +17987,15 @@ function _dwCpeSettleTab(s){
 }
 // 기사 정산서 익일/주 나눠 보기 (사용자 2026-12-10 "정산도 익일과 주급 나누고 일자별과 주별로 볼 수 있게"): 화면에서 숨김/보임만 (다시 그리지 않음)
 window._cpeSel=function(el,k,v){var box=el.closest('[data-cpe]');if(!box)return;
-  if(k==='kind'){box.querySelectorAll('[data-cpk]').forEach(function(x){x.style.display=x.getAttribute('data-cpk')===v?'':'none';});box.querySelectorAll('[data-cpkb]').forEach(function(b){var on=b.getAttribute('data-cpkb')===v;b.style.background=on?'var(--text)':'var(--bg)';b.style.color=on?'var(--bg)':'var(--text)';});return;}
+  if(k==='kind'){window._cpeKind=v; // 고른 탭 기억: 화면이 자동으로 다시 그려져도 익일로 돌아가지 않게 (사용자 2026-12-17 "주정산 보고 있는데 익일정산으로 넘어가네")
+    box.querySelectorAll('[data-cpk]').forEach(function(x){x.style.display=x.getAttribute('data-cpk')===v?'':'none';});box.querySelectorAll('[data-cpkb]').forEach(function(b){var on=b.getAttribute('data-cpkb')===v;b.style.background=on?'var(--text)':'var(--bg)';b.style.color=on?'var(--bg)':'var(--text)';});return;}
   box.querySelectorAll('[data-'+k+']').forEach(function(x){var a=x.getAttribute('data-'+k);x.style.display=(k==='wsum'?a===v:(!v||a===v))?'':'none';});};
 function _cpeSelHtml(k,opts,all){return '<select aria-label="'+(k==='d'?'날짜':'주')+' 고르기" onchange="_cpeSel(this,\''+k+'\',this.value);if(\''+k+'\'===\'w\')_cpeSel(this,\'wsum\',this.value)" style="min-height:44px;width:100%;border:1px solid var(--border);border-radius:8px;padding:0 10px;background:var(--bg);color:var(--text);font-weight:700;margin-bottom:8px"><option value="">'+all+'</option>'+opts.map(function(o){return '<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('')+'</select>';}
 function _cpeDayPane(c){return _cpeSelHtml('d',(c.daily||[]).map(function(x){return [x.date,_cpDayLbl(x.date)+' 근무분'];}),'모든 날짜')+_dwCpeDailyHtml(c);}
 function _dwCpeDriverCard(c){
   var _box='<div data-cpe="1" style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px;font-variant-numeric:tabular-nums">';
   if(c&&c.dailyOnly&&c.daily&&c.daily.length)return _box+_cpeDayPane(c)+'</div>'; // 주 정산서 보내기 전: 익일·주말 정산서만
-  var _hasD=!!(c.daily&&c.daily.length),_kb=function(v,t){var on=v==='day';return '<button type="button" data-cpkb="'+v+'" onclick="_cpeSel(this,\'kind\',\''+v+'\')" style="flex:1;min-height:44px;border:1px solid var(--border);border-radius:10px;font-weight:800;font-size:14px;cursor:pointer;background:'+(on?'var(--text)':'var(--bg)')+';color:'+(on?'var(--bg)':'var(--text)')+'">'+t+'</button>';};
+  var _hasD=!!(c.daily&&c.daily.length),_kd=(typeof window!=='undefined'&&window._cpeKind==='wk')?'wk':'day',_kb=function(v,t){var on=v===_kd;return '<button type="button" data-cpkb="'+v+'" onclick="_cpeSel(this,\'kind\',\''+v+'\')" style="flex:1;min-height:44px;border:1px solid var(--border);border-radius:10px;font-weight:800;font-size:14px;cursor:pointer;background:'+(on?'var(--text)':'var(--bg)')+';color:'+(on?'var(--bg)':'var(--text)')+'">'+t+'</button>';};
   var W=function(n){return Math.round(+n||0).toLocaleString();};
   var R=function(a,v,st){return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;'+(st||'')+'"><span>'+a+'</span><span style="white-space:nowrap;font-variant-numeric:tabular-nums">'+v+'</span></div>';};
   var q=c.rates||{},ym=String(c.ym||'');
@@ -18024,7 +18025,7 @@ function _dwCpeDriverCard(c){
     :R('원천징수 ('+q.wh+'%)','−'+W(c.tax)+'원','color:var(--text3)')+R('고용보험 ('+q.emp+'%)','−'+W(c.emp)+'원','color:var(--text3)')+R('산재보험 ('+q.ind+'%)','−'+W(c.ind)+'원','color:var(--text3)');
   return _box
     +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;gap:8px"><span style="font-size:14px;font-weight:800"><span style="display:inline-block;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:800;background:#1d4ed8;color:#fff;margin-right:6px;vertical-align:middle">쿠팡이츠</span>'+(c.wk?esc(_cpWkLbl(c.wk,c.wkEnd))+' 주':esc(ym.slice(0,4))+'년 '+(+ym.slice(5,7)||'')+'월')+' 정산서</span><span style="font-size:11px;color:var(--text3)">'+esc(c.name||'')+'</span></div>'
-    +(_hasD?'<div style="display:flex;gap:8px;margin-bottom:10px">'+_kb('day','익일 정산')+_kb('wk','주 정산')+'</div><div data-cpk="day">'+_cpeDayPane(c)+'</div><div data-cpk="wk" style="display:none">':'<div>')
+    +(_hasD?'<div style="display:flex;gap:8px;margin-bottom:10px">'+_kb('day','익일 정산')+_kb('wk','주 정산')+'</div><div data-cpk="day"'+(_kd==='day'?'':' style="display:none"')+'>'+_cpeDayPane(c)+'</div><div data-cpk="wk"'+(_kd==='wk'?'':' style="display:none"')+'>':'<div>')
     +(_wl.length>1?_cpeSelHtml('w',_wl.map(function(w){return [w.week,w.week.slice(5).replace('-','.')+' ~ '+String(w.weekEnd||'').slice(5).replace('-','.')+' 주'];}),'이번 달 전체'):'')
     +(c.hubs&&c.hubs.length?R('거점'+(c.hubs.length>1?' (합산)':''),'<b>'+_hubTxt(c.hubs)+'</b>','padding:0 0 8px'):'')
     +'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px">'
