@@ -18983,7 +18983,7 @@ function _bsHistHtml(){
       if(S.ed===id)return '<div style="display:flex;gap:4px;justify-content:flex-end;align-items:center;flex-wrap:wrap" onclick="event.stopPropagation()"><input id="bs-tot-in" inputmode="numeric" maxlength="7" aria-label="'+esc(o.nm)+' 총 건수" value="'+t.n+'" onkeydown="if(event.key===\'Enter\')_bsTotSave(\''+q+'\','+t.base+',0,event)" style="width:84px;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:0 8px;font-size:16px;text-align:right"><button type="button" class="bs-btn" style="min-height:44px" onclick="_bsTotSave(\''+q+'\','+t.base+',0,event)">저장</button>'+(t.adj?'<button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_bsTotSave(\''+q+'\','+t.base+',1,event)">자동 값으로</button>':'')+'<button type="button" class="bs-btn ghost" style="min-height:44px" onclick="_bsTotEdit(\'\',event)">취소</button></div>';
       return '<b>'+N(t.n)+'</b>'+(t.adj?'<div style="font-size:10px;color:#92400e;font-weight:700">직접 고침 · 자동 '+N(t.auto)+'</div>':'')+' <button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px" onclick="_bsTotEdit(this.getAttribute(\'data-id\'),event)" data-id="'+esc(id)+'">고치기</button>';};
     h+='<div class="bs-tiles"><div class="bs-tile key"><span>엑셀 주 합계 ('+ord.length+'명 · '+ws.length+'주)</span><b>'+_bsW(G.n)+'건</b></div><div class="bs-tile"><span>거절</span><b>'+(G.has?_bsW(G.rj):'-')+'</b></div><div class="bs-tile"><span>취소</span><b>'+_bsW(G.cn)+'</b></div><div class="bs-tile"><span>수락률</span><b>'+(G.ac==null?'-':G.ac+'%')+'</b></div></div>'
-      +'<div class="bs-sub"><b>총 건수</b>는 기사 앱 이름 옆 숫자와 같아요(배민에서 자동으로 가져온 날짜별 완료 건수를 모두 더한 값). <b>고치기</b>로 직접 바꿀 수 있고, 고치면 기사 앱에도 반영돼요. <b>엑셀 주 합계</b>는 엑셀을 올린 주만 더한 숫자예요. 이름을 누르면 주별 내역이 펼쳐져요.</div>'
+      +'<div class="bs-sub"><b>총 건수</b>는 기사 앱 이름 옆 숫자와 같아요(주 정산 파일을 처음 올린 주'+(window._blTotFrom?' '+(+window._blTotFrom.slice(5,7))+'.'+(+window._blTotFrom.slice(8,10)):'')+'부터, 배민에서 자동으로 가져온 날짜별 완료 건수를 모두 더한 값). <b>고치기</b>로 직접 바꿀 수 있고, 고치면 기사 앱에도 반영돼요. <b>엑셀 주 합계</b>는 엑셀을 올린 주만 더한 숫자예요. 이름을 누르면 주별 내역이 펼쳐져요.</div>'
       +'<div class="bs-box"><table><thead><tr><th>기사</th><th>총 건수</th><th>엑셀 주 합계</th><th>거절</th><th>취소</th><th>수락률</th><th>쌓인 주</th></tr></thead><tbody>'
       +ord.slice(S.pg*per,S.pg*per+per).map(function(o,i){var id=o.wk[0].x.id,on=!!op[id];
         return '<tr style="cursor:pointer" onclick="_bsHistTog(this.getAttribute(\'data-id\'))" data-id="'+esc(id)+'"><td class="nm"><button type="button" aria-expanded="'+on+'" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:700"><span style="color:var(--text3);font-size:11px">'+(on?'▼':'▶')+'</span>'+(S.pg*per+i+1)+'. '+esc(o.nm)+'</button>'+(hubsOn&&!cur&&o.c?' <span class="bs-plat">'+esc(o.c)+'</span>':'')+'</td><td>'+totCell(o,id)+'</td><td>'+N(o.T.n)+'</td><td>'+(o.T.has?N(o.T.rj):dash)+'</td><td>'+N(o.T.cn)+'</td><td>'+P(o.T.ac)+'</td><td>'+o.wk.length+'주</td></tr>'
@@ -19008,7 +19008,11 @@ function _bsHistHtml(){
 function _bsTotLoad(){
   var did=window._bsDid,T=window._bsTot;if(!did||(T&&T.did===did))return;
   window._bsTot={did:did,list:null};
-  Promise.all([_blMonAll(did),_blAdjLoad(did)]).then(function(r){if(!window._bsTot||window._bsTot.did!==did)return;window._bsTot.list=_blMonSum(r[0],'').list;_bsHistFill();}).catch(function(){window._bsTot=null;});
+  Promise.all([_blMonAll(did),_blAdjLoad(did)]).then(function(r){if(!window._bsTot||window._bsTot.did!==did)return;
+    // 처음 올린 주 정산 파일의 주 시작일을 적어 둠(기사 앱도 같은 날부터 셈)
+    var f=Object.keys((window._bsAcc||{}).weeks||{}).filter(function(w){return /^\d{4}-\d{2}-\d{2}$/.test(w);}).sort()[0]||'';
+    if(f&&f!==window._blTotFrom&&window._blAdjOk&&!(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())){window._blTotFrom=f;_db.collection('delivery_sessions').doc(did+'_bmlive').set({totFrom:f},{merge:true}).catch(function(){});}
+    window._bsTot.list=_blMonSum(_blTotDays(r[0]),'').list;_bsHistFill();}).catch(function(){window._bsTot=null;});
 }
 // 주별 기록의 기사(o.nm, 엑셀 키들) ↔ 자동 수집 줄(키·이름) 맞추기. 자동 수집 줄 하나는 기사 한 명에게만 붙임
 function _bsTotMatch(ord,list,adj){
@@ -20202,11 +20206,15 @@ function _blMonAll(did){
   return step(0,0);
 }
 // 총 건수 직접 고치기 (사용자 2026-12-17 '대리점에서 나온 데이터는 수동으로 조작할 수 있게'): 자동 합계에 더하거나 빼는 건수만 따로 적어 둠
-//  delivery_sessions/{did}_bmtotadj.adj = {기사 키(소문자): 더할 건수}. 자동 수집 값은 그대로 두고, 그 뒤 새로 쌓이는 건수는 계속 더해짐. 기사 앱 '총 n건'에도 같이 반영(서버가 읽음)
+//  delivery_sessions/{did}_bmlive.totAdj = {기사 키(소문자): 더할 건수}. 자동 수집 값은 그대로 두고, 그 뒤 새로 쌓이는 건수는 계속 더해짐. 기사 앱 '총 n건'에도 같이 반영(서버가 읽음)
 function _blAdjKey(k){return String(k==null?'':k).trim().toLowerCase();}
 function _blAdjLoad(did){
-  return _db.collection('delivery_sessions').doc(did+'_bmtotadj').get().then(function(d){var a={};try{a=d.exists?JSON.parse(d.data().adj||'{}')||{}:{};}catch(e){a={};}window._blAdj=a;window._blAdjOk=true;return a;},function(){window._blAdj={};window._blAdjOk=false;return {};});
+  // 늘 있는 실시간 문서(_bmlive)의 totAdj 칸에 둠 — 따로 둔 문서는 아직 없을 때 읽기가 막혀 '불러오지 못했어요'가 떴음(2026-12-17)
+  return _db.collection('delivery_sessions').doc(did+'_bmlive').get().then(function(d){var a={};try{a=d.exists?JSON.parse(d.data().totAdj||'{}')||{}:{};}catch(e){a={};}window._blAdj=a;window._blAdjOk=d.exists;window._blTotFrom=d.exists&&/^\d{4}-\d{2}-\d{2}$/.test(d.data().totFrom||'')?d.data().totFrom:'';return a;},function(){window._blAdj={};window._blAdjOk=false;return {};});
 }
+// 총 건수를 세기 시작하는 날 (사용자 2026-12-17 '대리점 주 정산 파일 등록된 시점부터 쌓이게'): 처음 올린 주 정산 파일의 주 시작일(_bmlive.totFrom).
+//  그 앞 날짜의 자동 수집 기록은 총 건수에 안 넣음. 기사 앱(서버)도 같은 값을 읽어 같은 숫자가 됨
+function _blTotDays(days){var f=window._blTotFrom||'',o={};Object.keys(days||{}).forEach(function(d){if(!f||d>=f)o[d]=days[d];});return o;}
 function _blAdjApply(R,adj){
   var T=R.tot;R.list.forEach(function(o){o.auto=o.done;var a=Math.round(+(adj||{})[_blAdjKey(o.k)]||0);if(a){o.adj=a;o.done=Math.max(0,o.done+a);T.done+=o.done-o.auto;}});
   R.list.sort(function(a,b){return b.done-a.done||String(a.n).localeCompare(String(b.n));});return R;
@@ -20214,12 +20222,12 @@ function _blAdjApply(R,adj){
 window._blAdjEdit=function(k){var S=window._blMonSt;if(!S)return;S.ed=k==null?'':String(k);_blMonRender();var i=document.getElementById('bl-adj-in');if(i){i.focus();i.select();}};
 window._blAdjSave=function(k,auto,reset,inId,after){
   if(typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct())return;
-  if(!window._blAdjOk){toast('고친 값을 아직 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.');return;}
+  if(!window._blAdjOk){toast('배민 자동 수집 기록을 읽지 못해 고칠 수 없어요. 새로 고침한 뒤 다시 눌러 주세요.');_blAdjLoad(window._bsDid);return;}
   var i=document.getElementById(inId||'bl-adj-in'),v=reset?auto:Math.round(+String(i?i.value:'').replace(/[^0-9]/g,''));
   if(!reset&&(!i||!/\d/.test(i.value)||!isFinite(v)||v>999999)){toast('총 건수를 숫자로 넣어 주세요.');return;}
   var adj=Object.assign({},window._blAdj||{}),key=_blAdjKey(k);if(v===auto)delete adj[key];else adj[key]=v-auto;
   var did=window._bsDid;
-  _db.collection('delivery_sessions').doc(did+'_bmtotadj').set({dealerId:did,type:'bm_tot_adj',adj:JSON.stringify(adj),updatedAt:new Date().toISOString()}).then(function(){
+  _db.collection('delivery_sessions').doc(did+'_bmlive').set({totAdj:JSON.stringify(adj)},{merge:true}).then(function(){
     window._blAdj=adj;if(window._blMonSt)window._blMonSt.ed='';toast(reset?'자동 값으로 되돌렸어요.':'총 건수를 고쳤어요. 기사 앱에도 5분 안에 반영돼요.');if(after)after();else _blMonRender();
   }).catch(function(e){toast('저장하지 못했어요: '+(e&&e.message||''));});
 };
@@ -20227,7 +20235,7 @@ window._blMonLoad=function(mon){
   var S=window._blMonSt||(window._blMonSt={mon:'',site:'',pg:0});
   if(mon)S.mon=mon;if(!S.mon){var k=new Date(Date.now()+9*3600e3-(new Date(Date.now()+9*3600e3).getUTCHours()<6?864e5:0));S.mon=k.toISOString().slice(0,7);}
   var el=document.getElementById('bl-month');if(!el)return;
-  if(S.mon==='all'){Promise.all([_blMonAll(window._bsDid),_blAdjLoad(window._bsDid)]).then(function(r){if(S.mon!=='all')return;window._blMonDays=r[0];S.pg=0;S.ed='';_blMonRender();});return;}
+  if(S.mon==='all'){Promise.all([_blMonAll(window._bsDid),_blAdjLoad(window._bsDid)]).then(function(r){if(S.mon!=='all')return;window._blMonDays=_blTotDays(r[0]);S.pg=0;S.ed='';_blMonRender();});return;}
   _db.collection('delivery_sessions').doc(window._bsDid+'_bmmonth_'+S.mon).get().then(function(d){
     var days={};try{days=d.exists?JSON.parse(d.data().days||'{}')||{}:{};}catch(e){days={};}
     window._blMonDays=days;S.pg=0;_blMonRender();
