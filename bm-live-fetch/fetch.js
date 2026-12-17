@@ -38,9 +38,20 @@ async function headText(page) {
   const i = t.indexOf('실시간 운영 현황');
   return i > 0 ? t.slice(0, i) : t.slice(0, 400);
 }
+// 배민 공지 팝업 닫기 (2026-12-17: '협력사의 의견을 들려주세요' 공지가 화면을 가려 거점 전환이 안 됨)
+// '오늘 그만 보기'를 누름. 공지가 여러 장이면 없어질 때까지 몇 번 반복
+async function closeNotice(page) {
+  for (let i = 0; i < 5; i++) {
+    const b = page.getByText('오늘 그만 보기', { exact: false }).first();
+    if (!(await b.isVisible().catch(() => false))) break;
+    await b.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(700);
+  }
+}
 async function switchSite(page, name) {
   if ((await headText(page)).indexOf(name) >= 0) return true;
   try {
+    await closeNotice(page);
     await page.getByText('협력사 변경', { exact: false }).first().click({ timeout: 10000 });
     await page.waitForTimeout(1500);
     const opts = page.getByText(name, { exact: false });
@@ -60,6 +71,7 @@ async function switchSite(page, name) {
     await page.goto(URL_LIVE, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(() => /수락률[^%]{0,20}?\d[\d.,]*\s*%/.test(document.body.innerText.replace(/\s+/g, ' ')), null, { timeout: 45000 });
     await page.waitForTimeout(1500);
+    await closeNotice(page);
   } catch (e) { return false; }
   return (await headText(page)).indexOf(name) >= 0;
 }
@@ -240,6 +252,7 @@ async function main(quiet) {
       await page.waitForFunction(() => /수락률[^%]{0,20}?\d[\d.,]*\s*%/.test(document.body.innerText.replace(/\s+/g, ' ')), null, { timeout: 45000 });
     } catch (e) { ok = false; }
     await page.waitForTimeout(1500);
+    await closeNotice(page);
     const text = await page.evaluate(() => document.body.innerText);
     fs.writeFileSync(path.join(DIR, 'last-page.txt'), page.url() + '\n\n' + text);
 
