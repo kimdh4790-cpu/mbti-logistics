@@ -18639,7 +18639,7 @@ function _bsTier(n,c){var cur=null,i=-1;c.tiers.forEach(function(t,k){if(n>=t.mi
 // 라이더 1명 주간 정산. rd={name,userId,days:{date:{done,cancel,fee,fb,pt,...}}}, sla={done,rej,flag}
 // 초과분을 실지급에 더함 (사용자 2026-12-17 "초과분 금액을 실지급에 녹여야 돼, 기사는 플러스 대리점은 마이너스"):
 //   보장 단가보다 비싼 건의 초과분은 메꿈에 쓰지 않고 기사 세전에 더함 → 회사마진은 그만큼 줄어듦. 이 날짜부터 시작하는 주(수~화)에만 적용, 지난 주 정산은 그대로
-var _BS_OVIN_FROM='2026-12-09';
+var _BS_OVIN_FROM='2026-12-02'; // 사용자 2026-12-17 "지난주 것도 바꿔": 12/02 주부터 (처음엔 12/09)
 function _bsCalc(rd,sla,c,nOv,wk){
   c=c||_bsC();
   var n=0,fee=0,can=0,fb={},pt={},days=[];

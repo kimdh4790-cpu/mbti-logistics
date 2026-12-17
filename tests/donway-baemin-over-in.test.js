@@ -14,8 +14,8 @@ const fb = { 3500: 265, 3600: 99, 3280: 1, 5400: 53, 7180: 1 };
 const rd = { name: '예시', userId: 'x1', days: { '2026-12-10': { done: 419, cancel: 0, fee: 1580560, fb } } };
 const OK = { done: 419, rej: 0 };
 
-test('새 주(12/09~): 세전 = 건수 × 단가 + 초과분, 회사마진은 그만큼 줄어듦', () => {
-  const c = api._bsC(), r = api._bsCalc(rd, OK, c, null, '2026-12-09');
+test('새 규칙 주(12/02~): 세전 = 건수 × 단가 + 초과분, 회사마진은 그만큼 줄어듦', () => {
+  const c = api._bsC(), r = api._bsCalc(rd, OK, c, null, '2026-12-02');
   assert.strictEqual(r.over, 23380);
   assert.strictEqual(r.ovIn, 23380);
   assert.strictEqual(r.extra, 514440);
@@ -25,9 +25,9 @@ test('새 주(12/09~): 세전 = 건수 × 단가 + 초과분, 회사마진은 �
   r.mission = 289500; api._bsDed(r, c);
   assert.strictEqual(r.net, 2287968);
 });
-test('지난 주(12/02~)와 주 정보 없는 계산은 예전 그대로', () => {
+test('그 전 주(11/25~)와 주 정보 없는 계산은 예전 그대로', () => {
   const c = api._bsC();
-  [api._bsCalc(rd, OK, c, null, '2026-12-02'), api._bsCalc(rd, OK, c)].forEach((r) => {
+  [api._bsCalc(rd, OK, c, null, '2026-11-25'), api._bsCalc(rd, OK, c)].forEach((r) => {
     assert.strictEqual(r.ovIn, 0);
     assert.strictEqual(r.gross, 2095000);
     assert.strictEqual(r.extra, 514440);
@@ -44,12 +44,12 @@ test('수락률 미달·미입력이면 초과분도 안 더함 (배달처리비
   });
 });
 test('지난 주 확인용: 금액은 그대로 두고 초과분을 더했다면 늘어날 실지급만 알려 줌', () => {
-  const c = api._bsC(), r = api._bsCalc(rd, OK, c, null, '2026-12-02');
+  const c = api._bsC(), r = api._bsCalc(rd, OK, c, null, '2026-11-25');
   r.mission = 289500; api._bsDed(r, c);
   assert.strictEqual(r.ovRef, 23380);
   assert.strictEqual(r.net, 2265751);
   assert.strictEqual(api._bsOvRefNet(r), 2287968 - 2265751);
-  const n = api._bsCalc(rd, OK, c, null, '2026-12-09');
+  const n = api._bsCalc(rd, OK, c, null, '2026-12-02');
   assert.strictEqual(n.ovRef, 0);
   assert.strictEqual(api._bsOvRefNet(n), 0);
 });
