@@ -17992,7 +17992,10 @@ window._cpeSel=function(el,k,v){var box=el.closest('[data-cpe]');if(!box)return;
   box.querySelectorAll('[data-'+k+']').forEach(function(x){var a=x.getAttribute('data-'+k);x.style.display=(k==='wsum'?a===v:(!v||a===v))?'':'none';});};
 function _cpeSelHtml(k,opts,all){return '<select aria-label="'+(k==='d'?'날짜':'주')+' 고르기" onchange="_cpeSel(this,\''+k+'\',this.value);if(\''+k+'\'===\'w\')_cpeSel(this,\'wsum\',this.value)" style="min-height:44px;width:100%;border:1px solid var(--border);border-radius:8px;padding:0 10px;background:var(--bg);color:var(--text);font-weight:700;margin-bottom:8px"><option value="">'+all+'</option>'+opts.map(function(o){return '<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('')+'</select>';}
 function _cpeDayPane(c){return _cpeSelHtml('d',(c.daily||[]).map(function(x){return [x.date,_cpDayLbl(x.date)+' 근무분'];}),'모든 날짜')+_dwCpeDailyHtml(c);}
+// 새 주 정산서를 받으면 그 전 주 날짜는 익일 탭에서 안 보이게 (사용자 2026-12-17 "차주 주정산배포시 기사 이전 주 정산 안보이게"). 화면에서만 숨기고 저장된 자료는 그대로 둠 (사용자 "안보이는거랑 데이타쌓이는거랑은 별개다")
+function _cpeDailyCut(daily,wk){return wk?(daily||[]).filter(function(x){return x&&String(x.date||'')>=wk;}):(daily||[]);}
 function _dwCpeDriverCard(c){
+  if(c&&c.wk&&!c.dailyOnly&&c.daily)c=Object.assign({},c,{daily:_cpeDailyCut(c.daily,c.wk)});
   var _box='<div data-cpe="1" style="background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:14px;font-variant-numeric:tabular-nums">';
   if(c&&c.dailyOnly&&c.daily&&c.daily.length)return _box+_cpeDayPane(c)+'</div>'; // 주 정산서 보내기 전: 익일·주말 정산서만
   var _hasD=!!(c.daily&&c.daily.length),_kd=(typeof window!=='undefined'&&window._cpeKind==='wk')?'wk':'day',_kb=function(v,t){var on=v===_kd;return '<button type="button" data-cpkb="'+v+'" onclick="_cpeSel(this,\'kind\',\''+v+'\')" style="flex:1;min-height:44px;border:1px solid var(--border);border-radius:10px;font-weight:800;font-size:14px;cursor:pointer;background:'+(on?'var(--text)':'var(--bg)')+';color:'+(on?'var(--bg)':'var(--text)')+'">'+t+'</button>';};
