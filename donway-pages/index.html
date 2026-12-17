@@ -18285,12 +18285,11 @@ function _bmParseRows(rows){
     var st=String(cSt>=0?row[cSt]:'전달완료');
     var svc=String(cSvc>=0?row[cSvc]:'');
     var ch=(svc.indexOf('B마트')>=0||svc.indexOf('비마트')>=0)?'mart':(svc.indexOf('스토어')>=0?'store':'food');
-    // 취소 건인데 배달처리비가 적힌 건 = 배민이 배달료를 주는 건(배민 정산서 을지: "라이더 귀책이 아닌 배달취소 건도 배달료 지급대상으로 포함") → 완료 건처럼 건수·금액에 넣음.
-    // 예전엔 빼서 배민 정산서의 처리건수·배달료보다 적게 나왔음 (2026-12-17 배민 대리점 '총 배달처리비 불일치'). xf=그렇게 넣은 건수·금액(확인용)
-    var _isC=st.indexOf('취소')>=0,_cv=_isC?Math.round(_bmNum(cFee>=0?row[cFee]:0)):0;
-    if(_isC&&!(_cv>0)){a.cancel++;a['c'+ch.charAt(0).toUpperCase()+ch.slice(1)]++;}
-    else if(_isC||st.indexOf('완료')>=0){
-      if(_isC){a.xf=a.xf||{n:0,v:0};a.xf.n++;a.xf.v+=_cv;}
+    // 취소 건은 배달처리비가 적혀 있어도 건수·합계에 넣지 않음 (배민 대리점 대표 2026-12-17 "지금이 맞습니다" — 넣었다가 바로 되돌림).
+    // 배민 정산서는 그 금액을 배달료에 넣으므로, 금액만 따로 적어 두고(xf) '배민 정산서와 맞춰 보기' 카드에 보여 줌
+    if(st.indexOf('취소')>=0){a.cancel++;a['c'+ch.charAt(0).toUpperCase()+ch.slice(1)]++;
+      var _cv=Math.round(_bmNum(cFee>=0?row[cFee]:0));if(_cv){a.xf=a.xf||{n:0,v:0};a.xf.n++;a.xf.v+=_cv;}}
+    else if(st.indexOf('완료')>=0){
       a.done++;a[ch]++;
       var h=_bmHour(cDone>=0?row[cDone]:'');if(h<0)h=_bmHour(cAssign>=0?row[cAssign]:'');
       a[h<0?'etc':_bmSlotOf(h)]++;
@@ -18723,7 +18722,7 @@ function _bsCommonWarn(rows){
 function _bsFeeCheck(doc,list,cur,keyTo,none){
   var HF=_bmHubFees(doc),hs=Object.keys(HF.hubs),named=hs.filter(function(h){return h;}).sort(),unk=HF.hubs['']||null;
   var W=function(v){return Math.round(v).toLocaleString();},L=function(a,b,st){return '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;'+(st||'')+'"><span>'+a+'</span><b style="white-space:nowrap">'+b+'</b></div>';};
-  var xf=HF.xf.v?'<div class="bs-sub">취소됐지만 배민이 배달료를 주는 '+W(HF.xf.n)+'건 '+W(HF.xf.v)+'원도 건수와 합계에 넣었어요 (배민 정산서와 같은 기준).</div>':'';
+  var xf=HF.xf.v?'<div class="bs-sub">취소 건 중 배달료가 적힌 '+W(HF.xf.n)+'건 '+W(HF.xf.v)+'원은 건수와 합계에 넣지 않았어요. 배민 정산서의 배달료는 이만큼 더 많아요.</div>':'';
   var S=0;list.forEach(function(r){S+=r.fee;});
   var body='';
   if(!cur){
