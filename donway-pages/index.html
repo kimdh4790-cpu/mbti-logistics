@@ -18609,6 +18609,8 @@ function _bsHubOwn(h){var H=(window._bsCfg||{}).hubs;return !!(h&&H&&H[h]);}
 function _bsC(hub){
   var c0=window._bsCfg||{},c=c0,ho=hub&&c0.hubs&&c0.hubs[hub];
   if(ho){c=Object.assign({},c0);_BS_HUB_KEYS.forEach(function(k){if(ho[k]!==undefined)c[k]=ho[k];});}
+  // 거점 전용 설정에 이벤트가 하나도 없으면 공통 설정의 이벤트를 그대로 씀 (사용자 2026-12-17: 공통에 넣은 201·301건 수당이 서원A 정산서에 안 나옴)
+  if(ho&&!(Array.isArray(ho.events)&&ho.events.length)&&!(Array.isArray(ho.evSets)&&ho.evSets.length)){c.events=c0.events;c.evSets=c0.evSets;c.evAcc=c0.evAcc;c.evAvg=c0.evAvg;}
   var t=(c.tiers&&c.tiers.length?c.tiers:_BS_DEF.tiers).map(function(x){return {min:+x.min||1,rate:+x.rate||0};}).sort(function(a,b){return a.min-b.min;});
   var nv=function(k){return c[k]!=null&&c[k]!==''&&!isNaN(+c[k])?+c[k]:_BS_DEF[k];};
   // 정산 방식 (사용자 2026-12-07 "1~200건 주는 방식과 201건부터 추가지급하는 방식 2가지"): tier=도달 구간 보장 단가 × 전체 건수 / over=배달처리비 + ovMin건 넘는 건마다 ovAmt원
