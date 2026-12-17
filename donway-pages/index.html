@@ -18958,12 +18958,16 @@ function _bsHistHtml(){
     ord.forEach(function(o){o.T=_bsHistSum(o.wk.map(function(q){return q.x;}));});
     ord.sort(function(a,b){return b.T.n-a.T.n||String(a.nm).localeCompare(String(b.nm),'ko');});
     if(!ord.length)return h+'<div class="bs-empty">이 거점에 쌓인 기록이 없어요.</div>';
+    // 기사별 = 쌓인 주 전체 합계를 한 표로 (사용자 2026-12-17 "기사별로는 데이타 쌓이는 총건수로 볼수있게해"). 이름을 누르면 주별 내역이 아래로 펼쳐짐
     var per=10,pages=Math.max(1,Math.ceil(ord.length/per));if(S.pg>=pages)S.pg=pages-1;
-    h+='<div style="display:grid;gap:10px">'+ord.slice(S.pg*per,S.pg*per+per).map(function(o){
-      return '<details class="st"><summary><div><b>'+esc(o.nm)+'</b>'+(hubsOn&&!cur&&o.c?' <span class="bs-plat">'+esc(o.c)+'</span>':'')+'<div class="bs-sub">'+o.wk.length+'주 · '+sumLine(o.T)+'</div></div></summary>'
-        +'<div class="bs-sb"><div class="bs-box"><table><thead><tr><th>주</th><th>건수</th><th>거절</th><th>취소</th><th>수락률</th></tr></thead><tbody>'
-        +o.wk.map(function(q){var x=q.x;return '<tr><td class="nm">'+_bsHistWk(q.w)+tag(x)+'</td><td>'+N(x.n)+'</td><td>'+N(x.rj)+'</td><td>'+N(x.cn)+'</td><td>'+P(x.ac)+'</td></tr>';}).join('')
-        +'<tr class="sum"><td>합계</td><td>'+N(o.T.n)+'</td><td>'+(o.T.has?N(o.T.rj):dash)+'</td><td>'+N(o.T.cn)+'</td><td>'+P(o.T.ac)+'</td></tr></tbody></table></div></div></details>';}).join('')+'</div>'+nav(pages);
+    var G=_bsHistSum([].concat.apply([],ord.map(function(o){return o.wk.map(function(q){return q.x;});}))),op=S.open||(S.open={});
+    h+='<div class="bs-tiles"><div class="bs-tile key"><span>쌓인 총 건수 ('+ord.length+'명 · '+ws.length+'주)</span><b>'+_bsW(G.n)+'건</b></div><div class="bs-tile"><span>거절</span><b>'+(G.has?_bsW(G.rj):'-')+'</b></div><div class="bs-tile"><span>취소</span><b>'+_bsW(G.cn)+'</b></div><div class="bs-tile"><span>수락률</span><b>'+(G.ac==null?'-':G.ac+'%')+'</b></div></div>'
+      +'<div class="bs-sub">기사마다 지금까지 쌓인 주를 모두 더한 숫자예요. 이름을 누르면 주별 내역이 펼쳐져요.</div>'
+      +'<div class="bs-box"><table><thead><tr><th>기사</th><th>총 건수</th><th>거절</th><th>취소</th><th>수락률</th><th>쌓인 주</th></tr></thead><tbody>'
+      +ord.slice(S.pg*per,S.pg*per+per).map(function(o,i){var id=o.wk[0].x.id,on=!!op[id];
+        return '<tr style="cursor:pointer" onclick="_bsHistTog(this.getAttribute(\'data-id\'))" data-id="'+esc(id)+'"><td class="nm"><button type="button" aria-expanded="'+on+'" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:700"><span style="color:var(--text3);font-size:11px">'+(on?'▼':'▶')+'</span>'+(S.pg*per+i+1)+'. '+esc(o.nm)+'</button>'+(hubsOn&&!cur&&o.c?' <span class="bs-plat">'+esc(o.c)+'</span>':'')+'</td><td><b>'+N(o.T.n)+'</b></td><td>'+(o.T.has?N(o.T.rj):dash)+'</td><td>'+N(o.T.cn)+'</td><td>'+P(o.T.ac)+'</td><td>'+o.wk.length+'주</td></tr>'
+          +(on?o.wk.map(function(q){var x=q.x;return '<tr style="background:var(--bg3)"><td style="padding-left:26px;font-size:11px;color:var(--text2)">'+_bsHistWk(q.w)+tag(x)+'</td><td>'+N(x.n)+'</td><td>'+N(x.rj)+'</td><td>'+N(x.cn)+'</td><td>'+P(x.ac)+'</td><td></td></tr>';}).join(''):'');}).join('')
+      +'<tr class="sum"><td>합계 ('+ord.length+'명)</td><td>'+N(G.n)+'</td><td>'+(G.has?N(G.rj):dash)+'</td><td>'+N(G.cn)+'</td><td>'+P(G.ac)+'</td><td></td></tr></tbody></table></div>'+nav(pages);
     return h;
   }
   var wl=ws.filter(function(w){return pick(A.weeks[w].rows).length>0;});
@@ -18979,6 +18983,7 @@ function _bsHistHtml(){
   return h;
 }
 function _bsHistFill(){var el=document.getElementById('bs-hist');if(el)el.innerHTML=_bsHistHtml();}
+window._bsHistTog=function(id){var S=window._bsHistSt||(window._bsHistSt={v:'drv',pg:0});var o=S.open||(S.open={});o[id]=!o[id];_bsHistFill();};
 window._bsHistGo=function(v,pg){var S=window._bsHistSt||(window._bsHistSt={v:'week',pg:0});if(v)S.v=v;if(pg!=null)S.pg=Math.max(0,pg|0);_bsHistFill();};
 // ── 세무사 신고용 엑셀 (대리점 전용, 2026-11-25) — AI정산 '세무사 자료 > 직원(원천세3.3%)' 양식을 따라 배달 기사용으로 만듦
 //   주 단위(선택한 주) 또는 월 단위(시작일 수요일이 그 달인 주를 합산). 주민번호는 drivers 원본에서 전체로 넣음
