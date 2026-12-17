@@ -7363,7 +7363,8 @@ service cloud.firestore {
           const _bnFcm = String(_bnBody.token||'');
           // 알림 켜고 끄기 (사용자 2026-12-17 '알림 ON,OFF 기능'): 기사가 끄면 drivers.pushOff=true + 토큰 비움 → 모든 기사 알림(30분 현황·정산서 도착)이 안 감.
           // 꺼 둔 동안에는 앱이 자동으로 다시 등록하는 토큰을 받지 않고, 기사가 직접 켤 때(on:true)만 다시 저장. state:true 는 지금 상태만 돌려줌
-          const _bnMode = _bnBody.off === true ? 'off' : _bnBody.state === true ? 'state' : _bnBody.on === true ? 'on' : '';
+          // detach:true (사용자 2026-12-17 '로그인 로그아웃했는데도 또 뜨네'): 로그아웃하는 기기의 토큰이 지금 저장된 토큰과 같을 때만 비움. pushOff 는 안 바꿈
+          const _bnMode = _bnBody.off === true ? 'off' : _bnBody.state === true ? 'state' : _bnBody.detach === true ? 'detach' : _bnBody.on === true ? 'on' : '';
           if (_bnMode !== 'off' && _bnMode !== 'state' && _bnFcm.length < 20) return new Response(JSON.stringify({ok:false,error:'token'}),{status:400,headers:_bnH});
           const _bnTok = await getAccessToken(env);
           const _bnQ = await fetch(`${_bnBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_bnU.uid}}},limit:5}})});
@@ -7371,6 +7372,15 @@ service cloud.firestore {
           const _bnDocs = (Array.isArray(_bnRows)?_bnRows:[]).filter(r => r.document);
           const _bnWasOff = _bnDocs.some(r => r.document.fields?.pushOff?.booleanValue === true);
           if (_bnMode === 'state') return new Response(JSON.stringify({ok:true,off:_bnWasOff,has:_bnDocs.some(r => (r.document.fields?.fcmToken?.stringValue||'').length >= 20)}),{headers:_bnH});
+          if (_bnMode === 'detach') {
+            let _bnDn = 0;
+            for (const _bnRow of _bnDocs) {
+              if ((_bnRow.document.fields?.fcmToken?.stringValue||'') !== _bnFcm) continue;
+              await fetch(`https://firestore.googleapis.com/v1/${_bnRow.document.name}?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=fcmUpdatedAt`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{fcmToken:{stringValue:''},fcmUpdatedAt:{stringValue:new Date().toISOString()}}})});
+              _bnDn++;
+            }
+            return new Response(JSON.stringify({ok:true,detached:_bnDn}),{headers:_bnH});
+          }
           if (_bnMode === 'off' || _bnMode === 'on') {
             for (const _bnRow of _bnDocs) {
               await fetch(`https://firestore.googleapis.com/v1/${_bnRow.document.name}?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=fcmUpdatedAt&updateMask.fieldPaths=pushOff`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{fcmToken:{stringValue:_bnMode === 'on' ? _bnFcm : ''},fcmUpdatedAt:{stringValue:new Date().toISOString()},pushOff:{booleanValue:_bnMode === 'off'}}})});

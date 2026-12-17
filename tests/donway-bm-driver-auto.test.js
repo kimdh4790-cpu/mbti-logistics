@@ -188,6 +188,12 @@ test('서버: 알림 끄면 토큰을 비우고, 꺼 둔 동안 자동 재등록
   assert.strictEqual(doc.fields.fcmToken.stringValue, T2); assert.strictEqual(doc.fields.pushOff.booleanValue, false);
   assert.strictEqual((await call({ token: 'x'.repeat(30) })).updated, 1); // 켜져 있으면 예전처럼 저장
   assert.strictEqual((await call({ on: true, token: 'short' })).ok, false);
+  // 로그아웃하는 기기 토큰 떼기: 저장된 토큰과 같을 때만 비우고, 알림 켜짐 상태는 그대로
+  const T3 = 'x'.repeat(30);
+  assert.deepStrictEqual(await call({ detach: true, token: 'o'.repeat(30) }), { ok: true, detached: 0 });
+  assert.strictEqual(doc.fields.fcmToken.stringValue, T3, '다른 기기 토큰이면 안 건드림');
+  assert.deepStrictEqual(await call({ detach: true, token: T3 }), { ok: true, detached: 1 });
+  assert.strictEqual(doc.fields.fcmToken.stringValue, ''); assert.strictEqual(doc.fields.pushOff.booleanValue, false);
 });
 test('서버: 알림은 drivers.fcmToken 이 있는 기사에게만 감(끄면 비워지므로 안 감)', () => {
   assert.ok(worker.includes("const t = f.fcmToken?.stringValue||'';\n    if (!t || seen.has(t)) continue;"));
