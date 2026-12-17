@@ -20565,17 +20565,36 @@ function _clOtpSend(){
     .then(function(j){if(j&&j.ok){if(el)el.value='';toast('보냈어요. 1분 안에 수집 폰이 넣어요');}else toast((j&&j.error)||'못 보냈어요');})
     .catch(function(){toast('못 보냈어요. 다시 눌러 주세요');});
 }
+// 로그인 풀림 알림 받을 폰 (사용자 2026-12-17 알림 "아니"): 이 기기를 알림 받는 폰으로 등록 + 바로 시험
+function _clPushRes(r){r=String(r||'');if(/^ok/.test(r))return '알림을 폰 '+(parseInt(r.slice(3),10)||1)+'대로 보냈어요.';if(r==='none')return '알림 받을 폰이 등록돼 있지 않아 알림을 못 보냈어요. 아래 [이 폰으로 알림 받기]를 눌러 주세요.';if(/^fail/.test(r))return '알림을 보냈지만 폰에 닿지 않았어요 (알림이 꺼졌거나 등록이 오래됨). 아래 [이 폰으로 알림 받기]를 다시 눌러 주세요.';return '';}
+function _clPushTest(quiet){
+  var u=firebase.auth().currentUser;if(!u){toast('다시 로그인해 주세요');return;}
+  u.getIdToken().then(function(tok){return fetch('/api/cp-push-test',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({dealerId:window._clA.did})}).then(function(r){return r.json();});})
+    .then(function(j){var r=String((j&&j.res)||'');if(/^ok/.test(r))toast('시험 알림을 보냈어요. 곧 이 폰에 알림이 떠야 해요');else if(r==='none')toast('알림 받을 폰이 없어요. [이 폰으로 알림 받기]를 먼저 눌러 주세요');else toast((j&&j.error)||'알림이 폰에 닿지 않았어요. [이 폰으로 알림 받기]를 다시 눌러 주세요');})
+    .catch(function(){toast('시험 알림을 못 보냈어요. 다시 눌러 주세요');});
+}
+function _clPushHere(){
+  if(!('Notification' in window)||typeof firebase==='undefined'||!firebase.messaging){toast('이 브라우저는 알림을 못 받아요. 크롬으로 열거나 홈 화면에 추가해 주세요');return;}
+  if(Notification.permission==='denied'){toast('알림이 막혀 있어요. 브라우저 설정 > 사이트 설정 > 알림에서 donway.ai.kr을 허용해 주세요');return;}
+  toast('알림 등록 중...');
+  try{_fcmRegFailed=false;}catch(e){}
+  Promise.resolve(_registerFCM()).then(function(){
+    if(Notification.permission!=='granted'){toast('알림 허용을 눌러 주셔야 해요');return;}
+    setTimeout(function(){_clPushTest();},1500);
+  }).catch(function(){toast('알림 등록에 실패했어요. 다시 눌러 주세요');});
+}
 function _clAutoHtml(){
   var A=window._clA,d=A.doc||{},k=A.keyDoc||{},h='<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:6px">'
     +'<div style="font-weight:700;font-size:13px">자동 수집</div>'
     +'<div class="bs-sub" style="margin:0">연결 키는 <b>배민과 같은 키 하나</b>를 써요. 한국 PC에서 <b>이츠로그인.bat</b>로 쿠팡이츠 파트너에 한 번 로그인한 뒤 <b>이츠수집시험.bat</b>를 실행하면 들어와요. 컴퓨터를 꺼 둬도 도는 30분 자동 수집은 배민과 같이 공유기 방식으로 붙일 예정이에요.</div>';
   if(d.needLogin)h+='<div style="background:rgba(220,38,38,.1);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.5">쿠팡이츠 로그인이 풀렸어요'+(d.needLoginAt?' ('+_blHm(d.needLoginAt)+')':'')+'.<br><span style="font-weight:400">'+(d.autoErr==='otp'?'수집 폰이 [로그인]까지 눌렀어요. <b>메일로 온 쿠팡 인증번호</b>를 아래에 넣으면 집에 있는 수집 폰이 받아서 넣어요 (5분 안에).':'수집 폰의 파이어폭스에서 쿠팡이츠 파트너에 다시 로그인해 주세요. 인증번호 화면이 뜨면 아래에 넣어도 돼요.')+'</span>'
     +'<div style="display:flex;gap:6px;margin-top:6px"><input id="cl-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="인증번호" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;padding:0 10px;font-size:16px;background:var(--bg);color:var(--text)">'
-    +'<button class="bs-btn" type="button" onclick="_clOtpSend()">수집 폰으로 보내기</button></div></div>';
+    +'<button class="bs-btn" type="button" onclick="_clOtpSend()">수집 폰으로 보내기</button></div>'+(_clPushRes(d.pushRes)?'<div style="font-weight:400;font-size:12px;margin-top:6px">'+_clPushRes(d.pushRes)+'</div>':'')+'</div>';
   if(d.autoAt)h+='<div class="bs-sub" style="margin:0">마지막 수집: <b>'+_blHm(d.autoAt)+'</b></div>';
   else h+='<div class="bs-sub" style="margin:0">'+(k.pushKeyHash?'연결 키는 배민 쪽에서 이미 만들어져 있어요. 이츠 수집을 한 번 실행하면 여기에 마지막 수집 시각이 떠요.':'아직 연결 키가 없어요. 아래 버튼으로 만들어 PC 로그인 도구에 붙여넣어 주세요 (배민 수집에도 같이 쓰여요).')+'</div>';
   if(A.newKey)h+='<div style="display:flex;gap:6px"><input readonly value="'+esc(A.newKey)+'" onclick="this.select()" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;padding:0 8px;font-size:12px;background:var(--bg);color:var(--text)">'
     +'<button class="bs-btn" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(window._clA.newKey).then(function(){toast(\'복사했어요\');})">복사</button></div><div class="bs-sub" style="margin:0;color:#92400e">이 키는 지금 한 번만 보여요. 남에게 보내지 마세요.</div>';
+  h+='<div class="bs-sub" style="margin:0">쿠팡이츠 로그인이 풀리면 <b>알림 받을 폰</b>으로 알려 드려요. 늘 들고 다니는 폰에서 아래 버튼을 한 번 눌러 주세요.</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="bs-btn" type="button" onclick="_clPushHere()">이 폰으로 알림 받기</button><button class="bs-btn ghost" type="button" onclick="_clPushTest()">알림 시험</button></div>';
   return h+'<div><button class="bs-btn ghost" type="button" onclick="_clMakeKey()">'+(k.pushKeyHash?'연결 키 다시 만들기':'자동 수집 연결 키 만들기')+'</button></div></div>';
 }
 window._clMakeKey=function(){
