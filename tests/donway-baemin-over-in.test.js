@@ -6,8 +6,8 @@ const path = require('path');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
 const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error('not found ' + a); return src.slice(i, j); };
-const code = cut('var _BS_DEF=', 'function _bsMatch(');
-const api = new Function('window', code + '\nreturn {_bsC,_bsCalc,_bsDed};')({});
+const code = cut('var _BS_DEF=', 'function _bsMatch(') + cut('function _bsOvRefNet(', '// 정산서 본문 (관리자·기사 공용)');
+const api = new Function('window', code + '\nreturn {_bsC,_bsCalc,_bsDed,_bsOvRefNet};')({});
 
 // 419건 · 처리비 1,580,560원 · 5,000원 넘는 54건 초과분 23,380원 (올려 주신 정산서와 같은 숫자)
 const fb = { 3500: 265, 3600: 99, 3280: 1, 5400: 53, 7180: 1 };
@@ -42,4 +42,14 @@ test('수락률 미달·미입력이면 초과분도 안 더함 (배달처리비
     assert.strictEqual(r.ovIn, 0);
     assert.strictEqual(r.gross, 1580560);
   });
+});
+test('지난 주 확인용: 금액은 그대로 두고 초과분을 더했다면 늘어날 실지급만 알려 줌', () => {
+  const c = api._bsC(), r = api._bsCalc(rd, OK, c, null, '2026-12-02');
+  r.mission = 289500; api._bsDed(r, c);
+  assert.strictEqual(r.ovRef, 23380);
+  assert.strictEqual(r.net, 2265751);
+  assert.strictEqual(api._bsOvRefNet(r), 2287968 - 2265751);
+  const n = api._bsCalc(rd, OK, c, null, '2026-12-09');
+  assert.strictEqual(n.ovRef, 0);
+  assert.strictEqual(api._bsOvRefNet(n), 0);
 });

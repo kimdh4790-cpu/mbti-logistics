@@ -18669,7 +18669,7 @@ function _bsCalc(rd,sla,c,nOv,wk){
   if(!OV)Object.keys(fb).forEach(function(k){var f=+k,m=fb[k];if(f<rate){gap+=(rate-f)*m;low+=m;}else if(f>rate){over+=(f-rate)*m;high+=m;}else eq+=m;});
   days.forEach(function(D){D.gap=0;D.over=0;D.low=0;Object.keys(D.fb||{}).forEach(function(k){var f=+k,m=D.fb[k];if(f<rate){D.gap+=(rate-f)*m;D.low+=m;}else if(f>rate)D.over+=(f-rate)*m;});delete D.fb;});
   var ovIn=(!OV&&on&&wk&&String(wk)>=_BS_OVIN_FROM)?over:0;gross+=ovIn;
-  var r={name:rd.name,userId:rd.userId||'',n:n,can:can,fee:fee,rate:rate,ovIn:ovIn,tierMin:T.t?T.t.min:0,next:T.next,on:on,off:off,na:na,flag:flag,acc:acc,sla:hasS?{done:+sla.done,rej:+sla.rej,can:sla.can!=null&&sla.can!==''?+sla.can:null}:null,accMin:c.acc,
+  var r={name:rd.name,userId:rd.userId||'',n:n,can:can,fee:fee,rate:rate,ovIn:ovIn,ovRef:(!OV&&on&&wk&&!ovIn)?over:0,tierMin:T.t?T.t.min:0,next:T.next,on:on,off:off,na:na,flag:flag,acc:acc,sla:hasS?{done:+sla.done,rej:+sla.rej,can:sla.can!=null&&sla.can!==''?+sla.can:null}:null,accMin:c.acc,
     gross:gross,extra:on?gross-ovIn-fee:0,gap:on?gap:0,over:on?over:0,low:low,high:high,eq:eq,hasFb:OV?false:hasFb,fb:fb,pt:pt,days:days,
     margin:fee-gross,noG:noG,n0:n0,nMan:nMan,mode:OV?'over':'tier',ovMin:c.ovMin,ovAmt:c.ovAmt,ovN:ovN};
   _bsDed(r,c);
@@ -18957,6 +18957,7 @@ function _bsRender(){
       +(S.mis?'<div class="bs-tile"><span>본사 미션 합계</span><b>+'+_bsW(S.mis)+'원</b></div>':'')
       +(_dwEvAll(c).length?'<div class="bs-tile"><span>이벤트 지급 합계</span><b>+'+_bsW(S.ev)+'원</b></div>':'')
       +(S.dp?'<div class="bs-tile"><span>일정산 선지급 (달력)</span><b>−'+_bsW(S.dp)+'원</b></div><div class="bs-tile"><span>남은 지급액 합계</span><b>'+_bsW(S.pay)+'원</b></div>':'')
+      +(function(){var a=0,b=0;list.forEach(function(r){a+=r.ovRef||0;b+=_bsOvRefNet(r);});return a?'<div class="bs-tile"><span>참고: 초과분 '+_bsW(a)+'원을 더했다면 (이 주는 미적용)</span><b>실지급 +'+_bsW(b)+'원</b></div>':'';})()
       +'<div class="bs-tile"><span>회사마진 (처리비 − 세전'+(_dwEvAll(c).length?' − 이벤트':'')+(c.dfV?' + 대리점 수수료':'')+')</span><b class="'+(S.margin>=0?'pos':'neg')+'">'+(S.margin>=0?'+':'−')+_bsW(Math.abs(S.margin))+'원</b></div>'
     +'</div>'
     +'<div data-s="setup">'+_bsLinkHtml(full)+_bsHubAssign()+_bsMergeHtml()+'</div>'
@@ -19069,6 +19070,8 @@ function _bsDedRows(r,R){
   if(r.df)h+=R('대리점 수수료 ('+(q.dfT==='pct'?'세전의 '+q.dfV+'%':'건당 '+_bsW(q.dfV)+'원 × '+_bsW(r.n)+'건')+')','−'+_bsW(r.df)+'원','m');
   return h;
 }
+// 지난 주 확인용 (사용자 2026-12-17 "지난주도 확인할 수 있게 해"): 초과분을 더했다면 실지급이 얼마 늘었을지. 보여 주기만 하고 지난 주 정산 금액은 그대로
+function _bsOvRefNet(r){if(!r.ovRef||!r.rates||r.rates.wh==null)return 0;var q=Object.assign({},r,{gross:r.gross+r.ovRef});_bsDed(q,r.rates);return q.net-r.net;}
 // 정산서 본문 (관리자·기사 공용)
 function _bsStmtHtml(r,doc,forDriver){
   if(_dwIsDriverAcct())forDriver=true; // 기사 계정에서는 관리자 보기 불가
@@ -19094,7 +19097,8 @@ function _bsStmtHtml(r,doc,forDriver){
     +_bsEvRows(r,R,forDriver)
     +((r.mission||r.ev)?R('<b>세전 총액 ('+(r.mission&&r.ev?'미션·이벤트':r.ev?'이벤트':'미션')+' 포함)</b>','<b>'+_bsW(r.gross+(r.mission||0)+(r.ev||0))+'원</b>'):'')
     +_bsDedRows(r,R)
-    +R('실지급액',_bsW(r.net)+'원','t')+_dpRows(r,R)+(forDriver?'':_dpSkipRows(r,R))+'</div>';
+    +R('실지급액',_bsW(r.net)+'원','t')+_dpRows(r,R)+(forDriver?'':_dpSkipRows(r,R))
+    +(!forDriver&&r.ovRef?R('참고: 초과분 '+_bsW(r.ovRef)+'원을 더했다면 실지급 '+_bsW(r.net+_bsOvRefNet(r))+'원 <span class="bs-badge na">관리자만</span>','+'+_bsW(_bsOvRefNet(r))+'원','s'):'')+'</div>';
   var _sc=r.sla&&r.sla.can!=null;
   h+='<div style="display:grid;gap:8px"><h4>수락률 (SLA 기준)</h4><div class="bs-g4 bs-g5">'
     +'<div><span>SLA 배달완료</span><b>'+(r.sla?_bsW(r.sla.done)+'건':'-')+'</b></div>'
