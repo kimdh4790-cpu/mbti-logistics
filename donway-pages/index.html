@@ -43945,7 +43945,7 @@ function openAdminPanel(){
       else if(item.trialStart||item.trialEnd){
         var expColor=isExpired?'var(--red)':'var(--green)';
         dateHtml='<span style="font-size:10px;color:var(--text3)">'+(item.trialStart||'-')+'</span><br>'
-          +'<span style="font-size:10px;color:'+expColor+';font-weight:700">'+(isExpired?'❌ 만료 ':'⏳ ~')+(item.trialEnd||'-')+'</span>';
+          +'<span style="font-size:10px;color:'+expColor+';font-weight:700">'+((item.trialEnd||'')>='9999'?'무료 회원':(isExpired?'❌ 만료 ':'⏳ ~')+(item.trialEnd||'-'))+'</span>';
       } else {dateHtml='<span style="font-size:10px;color:var(--text3)">-</span>';}
       tr.innerHTML='<td style="padding:8px 10px"><a href="javascript:void(0)" class="dl-detail-link" data-id="'+esc(item.id)+'" style="color:inherit;text-decoration:underline dotted;cursor:pointer"><strong>'+esc(item.name||item.id)+'</strong></a>'
         +(item.nameIssue?'<br><span style="font-size:10px;color:var(--red);font-weight:700">'+esc(item.nameIssue)+'</span>':'')
@@ -44071,6 +44071,41 @@ function openAdminPanel(){
           }).catch(function(e){toast('❌ '+e.message);});
         };})(item.id, item.name||item.email);
         td.appendChild(extBtn);
+      }
+
+      // 2026-12-18: 무료 회원으로 바꾸기 — 체험 만료·연장 신청 안내 없이 계속 무료 (trialEnd 9999-12-31)
+      if(item.plan==='trial'||isExpired){
+        var isFreeMember=(item.trialEnd||'')>='9999';
+        if(isFreeMember&&extBtn){extBtn.textContent='무료 회원 (기한 없음)';}
+        var freeBtn=document.createElement('button');
+        freeBtn.className='btn btn-sm';
+        freeBtn.style.cssText='background:#08101f;color:#c9a84c;margin-left:4px;font-size:10px'+(isFreeMember?';display:none':'');
+        freeBtn.textContent='무료 회원으로';
+        freeBtn.onclick=(function(id,nm,btn,badge){return function(e){
+          if(e)e.stopPropagation();
+          if(!confirm(nm+'\n\n무료 회원으로 바꿀까요?\n체험 만료·연장 신청 안내가 더 이상 나오지 않고 계속 무료로 씁니다.'))return;
+          btn.disabled=true;
+          Promise.all([
+            _db.collection('companies').doc(id).update({
+              plan:'trial',
+              trialEnd:'9999-12-31',
+              trialExpiry:firebase.firestore.FieldValue.delete(),
+              freeMember:true,
+              freeMemberAt:new Date().toISOString()
+            }),
+            _db.collection('subscriptions').doc(id).set({
+              status:'trial',
+              expireDate:firebase.firestore.Timestamp.fromDate(new Date('9999-12-31T00:00:00Z')),
+              extendedAt:new Date().toISOString(),
+              extendedBy:'superadmin'
+            },{merge:true})
+          ]).then(function(){
+            toast(nm+' 무료 회원으로 바꿨어요');
+            btn.style.display='none';
+            if(badge){badge.textContent='무료 회원 (기한 없음)';badge.style.background='#059669';badge.onclick=function(ev){ev.stopPropagation();};}
+          }).catch(function(err){btn.disabled=false;toast('❌ '+err.message);});
+        };})(item.id, item.name||item.email, freeBtn, extBtn);
+        td.appendChild(freeBtn);
       }
 
       tr.appendChild(td);tbody.appendChild(tr);
