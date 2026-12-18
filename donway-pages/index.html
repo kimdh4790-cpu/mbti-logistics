@@ -20738,13 +20738,57 @@ function _clPushHere(){
     setTimeout(function(){_clPushTest();},1500);
   }).catch(function(){toast('알림 등록에 실패했어요. 다시 눌러 주세요');});
 }
+// 수집 폰 다시 로그인 시작 (사용자 2026-12-19 "알림을 그때 안 보면 끝? 버튼 누르면 로그인 할 수 있게"): 누르면 서버에 요청만 남김 → 수집 폰 확장(1.1.18~)이 1분 안에 받아 로그인 화면을 새로 열고 [로그인]을 누름
+function _clLgSt(d){
+  var q=null,r=null;try{q=JSON.parse((d&&d.loginReq)||'null');}catch(e){}try{r=JSON.parse((d&&d.loginRes)||'null');}catch(e){}
+  if(!q||!q.at||Date.now()-q.at>30*60e3)return '';
+  if(r&&r.at>=q.at){
+    if(r.r==='otp')return '수집 폰이 인증번호 화면까지 갔어요. 메일로 온 새 인증번호를 위 칸에 넣어 주세요.';
+    if(r.r==='clicked')return '수집 폰이 [로그인]을 눌렀어요. 곧 메일로 새 인증번호가 와요.';
+    if(r.r==='empty')return '수집 폰 로그인 화면에 아이디·비밀번호가 비어 있어서 못 눌렀어요. 수집 폰에서 한 번 직접 로그인하고, 파이어폭스가 물어보면 [비밀번호 저장]을 눌러 주세요.';
+    if(r.r==='in')return '수집 폰은 이미 로그인돼 있어요. 다음 수집 때 이 칸이 사라져요.';
+    return '수집 폰이 로그인 화면을 못 찾았어요. 수집 폰을 한 번 봐 주세요.';
+  }
+  if(q.got)return '수집 폰이 받았어요. 로그인 화면을 여는 중이에요.';
+  if(Date.now()-q.at>3*60e3)return '수집 폰이 3분 넘게 답이 없어요. 폰이 꺼졌거나 파이어폭스가 닫혔을 수 있어요 (확장 1.1.18부터 돼요).';
+  return '수집 폰에 요청을 보냈어요. 1~2분 기다려 주세요.';
+}
+function _clLgPoll(n){
+  var A=window._clA;if(!A||!A.did||n>20)return;
+  clearTimeout(window._clLgT);
+  window._clLgT=setTimeout(function(){
+    var el=document.getElementById('cl-lg-st');if(!el||window._clA!==A)return;
+    _db.collection('delivery_sessions').where('dealerId','==',A.did).where('type','==','cp_live').get().then(function(qs){
+      var d=null;qs.forEach(function(x){d=x.data();});if(!d||window._clA!==A)return;
+      if(!d.needLogin){A.doc=d;_clAdminRender();toast('수집 폰 로그인이 됐어요');return;}
+      var ch=(A.doc||{}).autoErr!==d.autoErr;
+      A.doc=Object.assign({},A.doc||{},{loginReq:d.loginReq||'',loginRes:d.loginRes||'',autoErr:d.autoErr||'',needLoginAt:d.needLoginAt||'',pushRes:d.pushRes||''});
+      var o=document.getElementById('cl-otp');
+      if(ch&&!(o&&o.value))_clAdminRender();else{var e2=document.getElementById('cl-lg-st');if(e2)e2.textContent=_clLgSt(A.doc);}
+      _clLgPoll(n+1);
+    }).catch(function(){_clLgPoll(n+1);});
+  },15000);
+}
+function _clRelogin(){
+  var A=window._clA,u=firebase.auth().currentUser;if(!A||!u){toast('다시 로그인해 주세요');return;}
+  u.getIdToken().then(function(tok){return fetch('/api/cp-relogin',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({dealerId:A.did})}).then(function(r){return r.json();});})
+    .then(function(j){
+      if(!(j&&j.ok)){toast((j&&j.error)||'못 보냈어요');return;}
+      A.doc=Object.assign({},A.doc||{},{loginReq:JSON.stringify({at:j.at||Date.now()}),loginRes:''});
+      var el=document.getElementById('cl-lg-st');if(el)el.textContent=_clLgSt(A.doc);
+      toast('수집 폰에 보냈어요. 1~2분 기다려 주세요');_clLgPoll(0);
+    }).catch(function(){toast('못 보냈어요. 다시 눌러 주세요');});
+}
 // 수집 폰 로그인 칸 (2026-12-17): 자동 수집 카드가 12/10에 빠지면서 인증번호 넣기·알림 버튼이 화면에 안 나오던 것 → 작은 칸으로 따로
 function _clLoginHtml(){
   var A=window._clA,d=(A&&A.doc)||{};if(!d.needLogin)return '';
   return '<div class="bs-card" style="display:grid;gap:8px;margin-bottom:12px"><div class="bs-h">수집 폰 로그인</div>'
     +'<div style="background:rgba(220,38,38,.1);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.5">쿠팡이츠 로그인이 풀렸어요'+(d.needLoginAt?' ('+_blHm(d.needLoginAt)+')':'')+'.<br><span style="font-weight:400">'+(d.autoErr==='otp'?'<b>메일로 온 쿠팡 인증번호</b>를 아래에 넣으면 집에 있는 수집 폰이 받아서 넣어요 (5분 안에).':'수집 폰의 파이어폭스에서 쿠팡이츠 파트너에 다시 로그인해 주세요. 인증번호 화면이 뜨면 아래에 넣어도 돼요.')+'</span>'
     +'<div style="display:flex;gap:6px;margin-top:6px"><input id="cl-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="인증번호" style="flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:8px;padding:0 10px;font-size:16px;background:var(--bg);color:var(--text)">'
-    +'<button class="bs-btn" type="button" onclick="_clOtpSend()">수집 폰으로 보내기</button></div>'+(_clPushRes(d.pushRes)?'<div style="font-weight:400;font-size:12px;margin-top:6px">'+_clPushRes(d.pushRes)+'</div>':'')+'</div>'
+    +'<button class="bs-btn" type="button" onclick="_clOtpSend()">수집 폰으로 보내기</button></div>'
+    +'<div style="font-weight:400;font-size:12px;margin-top:8px">알림을 놓쳤거나 인증번호 시간이 지났으면 아래 버튼을 눌러 주세요. 수집 폰이 로그인을 처음부터 다시 해서 새 인증번호 메일이 와요.</div>'
+    +'<button class="bs-btn" type="button" style="margin-top:6px;width:100%" onclick="_clRelogin()">수집 폰 다시 로그인 시작</button>'
+    +'<div id="cl-lg-st" style="font-weight:700;font-size:12px;margin-top:6px">'+_clLgSt(d)+'</div>'+(_clPushRes(d.pushRes)?'<div style="font-weight:400;font-size:12px;margin-top:6px">'+_clPushRes(d.pushRes)+'</div>':'')+'</div>'
     +'<div class="bs-sub" style="margin:0">알림 받을 폰은 왼쪽 메뉴 <b>회사 정보 수정</b>에서 등록해요.</div></div>';
 }
 function _clAutoHtml(){
