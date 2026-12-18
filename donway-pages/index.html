@@ -15859,6 +15859,7 @@ function _dpEatsSplit(r,c){
   var pb=Math.min(pg,(r.base!=null?r.base:r.preTax)||0),pnet=pb-Math.round(pb*(+c.taxRate||0))-Math.round(pb*(+c.empRate||0))-Math.round(pb*(+c.indRate||0))-_dwBk(c,pb,pn)-_dwDf(c,pb,pn);
   var paidSum=days.reduce(function(s2,b){return s2+b.amt;},0);
   r.ds={diff:paidSum-pnet,days:days,paidSum:days.reduce(function(s2,b){return s2+b.amt;},0),base:base,over:r.over||0,ev:r.ev||0,g:g,n:n,tax:tax,emp:emp,ind:ind,bk:bk,df:df,net:g-tax-emp-ind-bk-df};
+  r.ds.wh=days.reduce(function(s2,b){return s2+Math.max(0,back(b.amt,b.n)-b.amt);},0)+tax+emp+ind+bk+df; // 실제로 뗀 공제 합(익일 보낸 돈에서 되돌린 공제 + 주 공제) — 표시용(통장 주 정산 요약), 계산에 안 씀
   r.pay=r.ds.net;
   return r;
 }
@@ -16219,7 +16220,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
   // 통장 관리 '주 정산 요약'용: 주마다 기사별 실제 보내는 돈·프로모션을 남김 (모이담 이츠만, 보기 전용 — 정산 계산·화면은 그대로)
   if(EATS&&typeof _bkWkSnapSave==='function'&&_dwIsMoidam()&&!_dwIsDriverAcct()){try{var bsn={};WKS.forEach(function(k){
     var L=dpAll(drivers.map(function(d){return calcOne(d,k);}).filter(function(r){return (r.days||[]).length||r.orders;}));
-    var rows=L.map(function(r){var wp=Math.round(r.pay!=null?+r.pay:+r.net||0),dp=Math.round(+r.dpSum||0);return {n:r.name,o:Math.round(+r.orders||0),e:Math.round((+r.ev||0)+Math.max(0,+r.over||0)),d:dp,w:wp,t:wp+dp,g:Math.round(+r.preTax||0),v:Math.round(+r.vat||0),c:Math.round(+r.coupang||0)};}).filter(function(x){return x.t||x.o;});
+    var rows=L.map(function(r){var wp=Math.round(r.pay!=null?+r.pay:+r.net||0),dp=Math.round(+r.dpSum||0);return {n:r.name,o:Math.round(+r.orders||0),e:Math.round((+r.ev||0)+Math.max(0,+r.over||0)),d:dp,w:wp,t:wp+dp,g:Math.round(+r.preTax||0),x:Math.round(r.ds&&r.ds.wh!=null?r.ds.wh:Math.max(0,(+r.preTax||0)-wp-dp)),v:Math.round(+r.vat||0),c:Math.round(+r.coupang||0)};}).filter(function(x){return x.t||x.o;});
     if(rows.length)bsn[k]={end:wkl[k],rows:rows};});_bkWkSnapSave(did,bsn);}catch(e){}}
   if(!document.getElementById('bs-root')&&document.getElementById('bk-wrap'))return; // 통장 관리가 숫자만 새로 맞추려고 부른 경우(화면 없음) — 여기서 끝
   if(sel)results=dpAll(drivers.map(function(d){return calcOne(d,sel);}).filter(function(r){return (r.days||[]).length||r.orders;}).sort(byN));
@@ -28215,7 +28216,7 @@ function _bkWkSumHtml(){
   var done=ks.filter(function(k){return (S[k].end||k)<today;}),sel=window._bkWkPick&&S[window._bkWkPick]?window._bkWkPick:(done.length?done[done.length-1]:ks[ks.length-1]);
   var R=(S[sel].rows||[]).slice().sort(function(a,b){return (+b.t||0)-(+a.t||0);}),tot=R.reduce(function(s,x){return s+(+x.t||0);},0),ev=R.reduce(function(s,x){return s+(+x.e||0);},0);
   var inE=(window._bkAll||[]).filter(function(x){return x.akey==='cpeTax|'+sel;})[0],rcv=inE?inE.amount:null,mg=rcv!=null?rcv-tot:null,o=!!window._bkWkOpen;
-  var hasTx=R.length&&R.every(function(x){return x.g!=null;}),G=function(x){return x.g!=null?Math.max(+x.g||0,+x.t||0):(+x.t||0);},gT=R.reduce(function(s,x){return s+G(x);},0),txD=gT-tot,evA=R.reduce(function(s,x){var g=G(x);return s+(g>0?Math.round((+x.e||0)*(+x.t||0)/g):0);},0); // 위(대리점) = 세금 뗀 금액(프로모션 세금은 기사별 같은 비율로 나눔), 아래(기사별) = 세금 떼기 전 + 세금 + 세금 뗀 금액
+  var hasTx=R.length&&R.every(function(x){return x.g!=null;}),G=function(x){return x.g!=null?Math.max(+x.g||0,+x.t||0):(+x.t||0);},gT=R.reduce(function(s,x){return s+G(x);},0),X=function(x){var d=G(x)-(+x.t||0);return x.x!=null&&Math.abs(d-(+x.x||0))>=10?(+x.x||0):d;},txD=R.reduce(function(s,x){return s+X(x);},0),evA=R.reduce(function(s,x){var g=G(x);return s+(g>0?Math.round((+x.e||0)*(+x.t||0)/g):0);},0); // 위(대리점) = 세금 뗀 금액(프로모션 세금은 기사별 같은 비율로 나눔), 아래(기사별) = 세금 떼기 전 + 세금 + 세금 뗀 금액
   // 기사별 손익 = 본사에서 받는 돈을 기사별 쿠팡 지급액 비율로 나눈 몫 − 그 기사에게 보낸 돈(프로모션 포함). 받는 돈 파일이 없으면 쿠팡 지급액×1.1
   var cSum=R.reduce(function(s,x){return s+(+x.c||0);},0),pf=function(x){if(x.c==null||!cSum)return null;return (rcv!=null?rcv*(+x.c||0)/cSum:(+x.c||0)*1.1)-(+x.t||0);};
   var td='padding:5px 0 5px 6px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums',tl='padding:5px 8px 5px 0;text-align:left;color:var(--text3)',pc='color:#b8860b';
@@ -28240,7 +28241,7 @@ function _bkWkSumHtml(){
       +R.map(function(x){var op=!!(window._bkWkDrvO||{})[sel+'|'+x.n],dr=function(l,v,st){return '<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px;color:var(--text3);'+(st||'')+'"><span>'+l+'</span><span style="font-variant-numeric:tabular-nums">'+v+'</span></div>';};
         return '<details'+(op?' open':'')+' ontoggle="(window._bkWkDrvO=window._bkWkDrvO||{})[\''+sel+'|'+String(x.n||'').replace(/[\\'"<>&]/g,'')+'\']=this.open" style="border-bottom:1px solid var(--border)"><summary style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:6px 0;cursor:pointer;list-style:none;font-size:14px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'+(pf(x)!=null?';font-weight:800;color:'+(pf(x)<0?'#dc2626':'#059669'):'')+'">'+esc(x.n||'')+(pf(x)!=null?'<span style="display:block;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums">'+(pf(x)<0?'적자 − ':'흑자 + ')+W(Math.abs(Math.round(pf(x))))+'원</span>':'')+'</span><b style="white-space:nowrap;font-variant-numeric:tabular-nums">'+W(G(x))+'원 <span style="color:var(--text3);font-weight:500">▾</span></b></summary>'
           +'<div style="padding:0 0 8px 12px">'
-          +(x.g!=null?dr('기본',W(G(x)-(+x.e||0))+'원')+dr('프로모션','+ '+W(x.e)+'원',pc)+dr('뗀 세금','− '+W(G(x)-(+x.t||0))+'원'):dr('프로모션',W(x.e)+'원',pc))
+          +(x.g!=null?dr('기본',W(G(x)-(+x.e||0))+'원')+dr('프로모션','+ '+W(x.e)+'원',pc)+dr('뗀 세금','− '+W(X(x))+'원')+(function(a){return a?dr(a>0?'익일로 더 나간 금액':'익일로 덜 나간 금액',(a>0?'+ ':'− ')+W(Math.abs(a))+'원'):'';})((+x.t||0)-(G(x)-X(x))):dr('프로모션',W(x.e)+'원',pc))
           +dr('이체한 금액',W(x.t)+'원','color:var(--text);font-weight:800')+(x.d!=null?dr('','익일 '+W(x.d)+' + 주 '+W(x.w)):'')
           +'</div></details>';}).join('')
       +'<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-size:14px;font-weight:800"><span>합계</span><span style="font-variant-numeric:tabular-nums">'+W(gT)+'원</span></div>'
