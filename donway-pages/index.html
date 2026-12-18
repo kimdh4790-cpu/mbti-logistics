@@ -16219,7 +16219,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
   // 통장 관리 '주 정산 요약'용: 주마다 기사별 실제 보내는 돈·프로모션을 남김 (모이담 이츠만, 보기 전용 — 정산 계산·화면은 그대로)
   if(EATS&&typeof _bkWkSnapSave==='function'&&_dwIsMoidam()&&!_dwIsDriverAcct()){try{var bsn={};WKS.forEach(function(k){
     var L=dpAll(drivers.map(function(d){return calcOne(d,k);}).filter(function(r){return (r.days||[]).length||r.orders;}));
-    var rows=L.map(function(r){var wp=Math.round(r.pay!=null?+r.pay:+r.net||0),dp=Math.round(+r.dpSum||0);return {n:r.name,o:Math.round(+r.orders||0),e:Math.round((+r.ev||0)+Math.max(0,+r.over||0)),d:dp,w:wp,t:wp+dp};}).filter(function(x){return x.t||x.o;});
+    var rows=L.map(function(r){var wp=Math.round(r.pay!=null?+r.pay:+r.net||0),dp=Math.round(+r.dpSum||0);return {n:r.name,o:Math.round(+r.orders||0),e:Math.round((+r.ev||0)+Math.max(0,+r.over||0)),d:dp,w:wp,t:wp+dp,g:Math.round(+r.preTax||0),v:Math.round(+r.vat||0)};}).filter(function(x){return x.t||x.o;});
     if(rows.length)bsn[k]={end:wkl[k],rows:rows};});_bkWkSnapSave(did,bsn);}catch(e){}}
   if(!document.getElementById('bs-root')&&document.getElementById('bk-wrap'))return; // 통장 관리가 숫자만 새로 맞추려고 부른 경우(화면 없음) — 여기서 끝
   if(sel)results=dpAll(drivers.map(function(d){return calcOne(d,sel);}).filter(function(r){return (r.days||[]).length||r.orders;}).sort(byN));
@@ -28215,9 +28215,10 @@ function _bkWkSumHtml(){
   var done=ks.filter(function(k){return (S[k].end||k)<today;}),sel=window._bkWkPick&&S[window._bkWkPick]?window._bkWkPick:(done.length?done[done.length-1]:ks[ks.length-1]);
   var R=(S[sel].rows||[]).slice().sort(function(a,b){return (+b.t||0)-(+a.t||0);}),tot=R.reduce(function(s,x){return s+(+x.t||0);},0),ev=R.reduce(function(s,x){return s+(+x.e||0);},0);
   var inE=(window._bkAll||[]).filter(function(x){return x.akey==='cpeTax|'+sel;})[0],rcv=inE?inE.amount:null,mg=rcv!=null?rcv-tot:null,o=!!window._bkWkOpen;
+  var hasTx=R.length&&R.every(function(x){return x.g!=null;}),txD=R.reduce(function(s,x){return s+Math.max(0,(+x.g||0)-(+x.t||0));},0),txV=R.reduce(function(s,x){return s+(+x.v||0);},0);
   var td='padding:5px 0 5px 8px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums',tl='padding:5px 8px 5px 0;text-align:left;color:var(--text3)',pc='color:#b8860b';
   var h='<div class="card" style="margin-bottom:16px;padding:8px 16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
-    +'<label style="display:flex;align-items:center;gap:6px;font-size:14px;min-width:0;white-space:nowrap">주 정산 <select aria-label="주 고르기" onchange="window._bkWkPick=this.value;_bkRender()" style="min-height:44px;max-width:150px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;padding:0 6px">'
+    +'<label style="display:flex;align-items:center;gap:6px;font-size:14px;min-width:0;white-space:nowrap">주 정산 <select aria-label="주 고르기" onchange="window._bkWkPick=this.value;_bkRender()" style="min-height:44px;max-width:124px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;padding:0 4px">'
       +ks.slice().reverse().map(function(k){return '<option value="'+k+'"'+(k===sel?' selected':'')+'>'+f(k)+'~'+f(S[k].end)+'</option>';}).join('')+'</select></label>'
     +'<button type="button" aria-expanded="'+o+'" onclick="_bkWkTog(this)" style="min-height:44px;border:none;background:none;color:var(--text);font-size:14px;cursor:pointer;white-space:nowrap;font-family:inherit;padding:0">마진 <b style="font-variant-numeric:tabular-nums">'+(mg!=null?W(mg)+'원':'받는 돈 없음')+'</b> <span data-arr style="color:var(--text3)">'+(o?'▴':'▾')+'</span></button></div>'
     +'<div id="bk-wk-body" style="display:'+(o?'block':'none')+';padding-bottom:8px">'
@@ -28226,13 +28227,17 @@ function _bkWkSumHtml(){
       +'<tr><td style="'+tl+'">기사 기본 지급</td><td style="'+td+'">− '+W(tot-ev)+'원</td></tr>'
       +(rcv!=null?'<tr><td style="'+tl+'">프로모션 전 마진</td><td style="'+td+'">'+W(rcv-(tot-ev))+'원</td></tr>':'')
       +'<tr><td style="'+tl+';'+pc+'">프로모션 지급</td><td style="'+td+';'+pc+'">− '+W(ev)+'원</td></tr>'
-      +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">회사 마진</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+(mg!=null?W(mg)+'원':'—')+'</td></tr></table>'
+      +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">회사 마진</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+(mg!=null?W(mg)+'원':'—')+'</td></tr>'
+      +(hasTx?'<tr><td style="'+tl+'">기사에게서 뗀 세금 (대신 낼 돈)</td><td style="'+td+'">− '+W(txD)+'원</td></tr>'
+        +'<tr><td style="'+tl+'">부가세 (낼 돈)</td><td style="'+td+'">− '+W(txV)+'원</td></tr>'
+        +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">세금 낸 뒤 마진</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+(mg!=null?W(mg-txD-txV)+'원':'—')+'</td></tr>':'')
+      +'</table>'
     +'<div style="font-size:12px;font-weight:800;color:var(--text3);margin-top:10px">기사별 ('+R.length+'명)</div><table style="width:100%;border-collapse:collapse;font-size:12px;border-top:1px solid var(--border)">'
       +'<tr><th style="'+tl+';font-weight:500">이름</th><th style="'+td+';font-weight:500;color:var(--text3)">기본</th><th style="'+td+';font-weight:500;'+pc+'">프로모션</th><th style="'+td+';font-weight:500;color:var(--text3)">합계</th></tr>'
       +R.map(function(x){return '<tr><td style="'+tl+'">'+esc(x.n||'')+'</td><td style="'+td+'">'+W((+x.t||0)-(+x.e||0))+'</td><td style="'+td+';'+pc+'">'+W(x.e)+'</td><td style="'+td+'">'+W(x.t)+'</td></tr>'
-        +(x.d!=null?'<tr><td colspan="4" style="padding:0 0 6px;text-align:right;font-size:12px;color:var(--text3);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">익일 '+W(x.d)+' + 주 '+W(x.w)+'</td></tr>':'');}).join('')
+        +(x.d!=null?'<tr><td colspan="4" style="padding:0 0 6px;text-align:right;font-size:12px;color:var(--text3);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">익일 '+W(x.d)+' + 주 '+W(x.w)+(x.g!=null?' · 뗀 세금 '+W(Math.max(0,x.g-x.t)):'')+'</td></tr>':'');}).join('')
       +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">합계</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+W(tot-ev)+'</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border);'+pc+'">'+W(ev)+'</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+W(tot)+'</td></tr></table>'
-    +'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">합계 = 그 주에 기사에게 보내는 돈 전부(익일로 먼저 준 돈 + 주 정산 지급액, 세금 뗀 뒤). 프로모션 = 추가지급 + 이벤트. 쿠팡이츠 정산 화면을 열 때마다 새로 맞춰져요.</div>'
+    +'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">합계 = 그 주에 기사에게 보내는 돈 전부(익일로 먼저 준 돈 + 주 정산 지급액, 세금 뗀 뒤). 프로모션 = 추가지급 + 이벤트(세금 떼기 전). 뗀 세금 = 원천징수·고용·산재 등 공제. 부가세 = 쿠팡 지급액의 10%.</div>'
     +'</div></div>';
   return h;
 }
