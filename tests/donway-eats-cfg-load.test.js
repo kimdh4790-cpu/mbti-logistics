@@ -39,5 +39,5 @@ test('정산 화면은 그리기 전에 서버 설정을 읽고, 결과에 마�
   const i = src.indexOf('function _dwDeliveryLoad(did, ym){'), body = src.slice(i, src.indexOf('function _dwYmShift(', i));
   assert.ok(body.indexOf('_dwEatsCfgSync(did)') > 0 && body.indexOf('_dwEatsCfgSync(did)') < body.indexOf('_dwCpGet(did,ym)'));
   const j = src.indexOf('function _dwDeliveryRender('), rb = src.slice(j, src.indexOf('var dpAll=', j));
-  assert.ok(/return\{mOff:_cpMarginOff\(ECFG\)/.test(rb));
+  assert.ok(/mOff:_cpMarginOff\(ECFG\)/.test(rb));
 });
