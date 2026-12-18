@@ -16221,6 +16221,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     var L=dpAll(drivers.map(function(d){return calcOne(d,k);}).filter(function(r){return (r.days||[]).length||r.orders;}));
     var rows=L.map(function(r){var wp=Math.round(r.pay!=null?+r.pay:+r.net||0),dp=Math.round(+r.dpSum||0);return {n:r.name,o:Math.round(+r.orders||0),e:Math.round((+r.ev||0)+Math.max(0,+r.over||0)),d:dp,w:wp,t:wp+dp};}).filter(function(x){return x.t||x.o;});
     if(rows.length)bsn[k]={end:wkl[k],rows:rows};});_bkWkSnapSave(did,bsn);}catch(e){}}
+  if(!document.getElementById('bs-root')&&document.getElementById('bk-wrap'))return; // 통장 관리가 숫자만 새로 맞추려고 부른 경우(화면 없음) — 여기서 끝
   if(sel)results=dpAll(drivers.map(function(d){return calcOne(d,sel);}).filter(function(r){return (r.days||[]).length||r.orders;}).sort(byN));
   window._dwCpeSent=sel?((window._cpSentW||{})[sel]||null):null; // 월 전체 보기에서는 보내기·자동 다시 반영 안 함
   window._dwDeliveryResults=results;
@@ -28202,6 +28203,7 @@ window._bkDayTog=function(dt,btn){var o=window._bkOpenDays=window._bkOpenDays||{
 //  회사 마진 = 본사에서 받는 돈(주 정산 파일 '총 실지급액', akey cpeTax|주시작일) − 기사 합계.  기사 합계 = 실지급(세금 뗀 뒤) + 익일로 먼저 준 돈, 프로모션(세전 이벤트 금액)은 그 안에서 따로 표시
 function _bkWkSnapSave(did,snaps){
   try{if(!_db||!did||!_dwIsMoidam()||_dwIsDriverAcct())return;var ks=Object.keys(snaps||{});if(!ks.length)return;
+    window._bkWkFresh=Object.assign(window._bkWkFresh||{},snaps);window._bkWkS=Object.assign({},window._bkWkS||{},window._bkWkFresh);if(document.getElementById('bk-wrap')&&window._bkAll)_bkRender(); // 통장 화면이 열려 있으면 바로 새 숫자로
     var C=window._bkWkSnapJ=window._bkWkSnapJ||{},put={};ks.forEach(function(k){var j=JSON.stringify(snaps[k]);if(C[k]!==j){C[k]=j;put[k]=Object.assign({at:Date.now()},snaps[k]);}});
     if(!Object.keys(put).length)return;
     _db.collection('delivery_sessions').doc(did+'_bank_wk').set({dealerId:did,type:'bank',wk:put},{merge:true}).catch(function(){Object.keys(put).forEach(function(k){delete C[k];});});
@@ -28213,9 +28215,9 @@ function _bkWkSumHtml(){
   var done=ks.filter(function(k){return (S[k].end||k)<today;}),sel=window._bkWkPick&&S[window._bkWkPick]?window._bkWkPick:(done.length?done[done.length-1]:ks[ks.length-1]);
   var R=(S[sel].rows||[]).slice().sort(function(a,b){return (+b.t||0)-(+a.t||0);}),tot=R.reduce(function(s,x){return s+(+x.t||0);},0),ev=R.reduce(function(s,x){return s+(+x.e||0);},0);
   var inE=(window._bkAll||[]).filter(function(x){return x.akey==='cpeTax|'+sel;})[0],rcv=inE?inE.amount:null,mg=rcv!=null?rcv-tot:null,o=!!window._bkWkOpen;
-  var td='padding:5px 0;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums',tl='padding:5px 8px 5px 0;text-align:left;color:var(--text3)',pc='color:#b8860b';
+  var td='padding:5px 0 5px 8px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums',tl='padding:5px 8px 5px 0;text-align:left;color:var(--text3)',pc='color:#b8860b';
   var h='<div class="card" style="margin-bottom:16px;padding:8px 16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
-    +'<label style="display:flex;align-items:center;gap:6px;font-size:14px;min-width:0">주 정산 <select aria-label="주 고르기" onchange="window._bkWkPick=this.value;_bkRender()" style="min-height:44px;max-width:150px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;padding:0 6px">'
+    +'<label style="display:flex;align-items:center;gap:6px;font-size:14px;min-width:0;white-space:nowrap">주 정산 <select aria-label="주 고르기" onchange="window._bkWkPick=this.value;_bkRender()" style="min-height:44px;max-width:150px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;padding:0 6px">'
       +ks.slice().reverse().map(function(k){return '<option value="'+k+'"'+(k===sel?' selected':'')+'>'+f(k)+'~'+f(S[k].end)+'</option>';}).join('')+'</select></label>'
     +'<button type="button" aria-expanded="'+o+'" onclick="_bkWkTog(this)" style="min-height:44px;border:none;background:none;color:var(--text);font-size:14px;cursor:pointer;white-space:nowrap;font-family:inherit;padding:0">마진 <b style="font-variant-numeric:tabular-nums">'+(mg!=null?W(mg)+'원':'받는 돈 없음')+'</b> <span data-arr style="color:var(--text3)">'+(o?'▴':'▾')+'</span></button></div>'
     +'<div id="bk-wk-body" style="display:'+(o?'block':'none')+';padding-bottom:8px">'
@@ -28227,7 +28229,8 @@ function _bkWkSumHtml(){
       +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">회사 마진</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+(mg!=null?W(mg)+'원':'—')+'</td></tr></table>'
     +'<div style="font-size:12px;font-weight:800;color:var(--text3);margin-top:10px">기사별 ('+R.length+'명)</div><table style="width:100%;border-collapse:collapse;font-size:12px;border-top:1px solid var(--border)">'
       +'<tr><th style="'+tl+';font-weight:500">이름</th><th style="'+td+';font-weight:500;color:var(--text3)">기본</th><th style="'+td+';font-weight:500;'+pc+'">프로모션</th><th style="'+td+';font-weight:500;color:var(--text3)">합계</th></tr>'
-      +R.map(function(x){return '<tr><td style="'+tl+'">'+esc(x.n||'')+(x.d!=null?'<div style="font-size:12px;white-space:nowrap">익일 '+W(x.d)+' + 주 '+W(x.w)+'</div>':'')+'</td><td style="'+td+'">'+W((+x.t||0)-(+x.e||0))+'</td><td style="'+td+';'+pc+'">'+W(x.e)+'</td><td style="'+td+'">'+W(x.t)+'</td></tr>';}).join('')
+      +R.map(function(x){return '<tr><td style="'+tl+'">'+esc(x.n||'')+'</td><td style="'+td+'">'+W((+x.t||0)-(+x.e||0))+'</td><td style="'+td+';'+pc+'">'+W(x.e)+'</td><td style="'+td+'">'+W(x.t)+'</td></tr>'
+        +(x.d!=null?'<tr><td colspan="4" style="padding:0 0 6px;text-align:right;font-size:12px;color:var(--text3);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">익일 '+W(x.d)+' + 주 '+W(x.w)+'</td></tr>':'');}).join('')
       +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">합계</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+W(tot-ev)+'</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border);'+pc+'">'+W(ev)+'</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+W(tot)+'</td></tr></table>'
     +'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">합계 = 그 주에 기사에게 보내는 돈 전부(익일로 먼저 준 돈 + 주 정산 지급액, 세금 뗀 뒤). 프로모션 = 추가지급 + 이벤트. 쿠팡이츠 정산 화면을 열 때마다 새로 맞춰져요.</div>'
     +'</div></div>';
@@ -28238,12 +28241,14 @@ window._bkWkTog=function(btn){window._bkWkOpen=!window._bkWkOpen;var b=document.
 function pageBankBook(){
   if(_dwIsDriverAcct()||!_bkOn()){document.getElementById('content').innerHTML='<div class="card">대리점 계정에서만 볼 수 있어요</div>';return;}
   var now=_bkKst();window._bkYm=window._bkYm||now.slice(0,7);window._bkTaxTried=0;
-  document.getElementById('content').innerHTML='<div id="bk-wrap" style="max-width:640px;margin:0 auto;padding:16px"><div style="font-size:14px;color:var(--text3)">불러오는 중…</div></div>';
+  document.getElementById('content').innerHTML='<div id="bk-wrap" style="max-width:640px;margin:0 auto;padding:16px"><div style="font-size:14px;color:var(--text3)">불러오는 중…</div></div><div id="dw-settle-results" style="display:none"></div>';
   _bkRefresh();
+  // 주 정산 요약 숫자를 이츠 정산 계산으로 새로 맞춤 (화면 없이 계산만, 사용자 2026-12-18 — 정산 화면을 따로 안 열어도 맞게). 모이담만
+  try{if(_dwIsMoidam()&&typeof _dwDeliveryLoad==='function'){var bdid=_CU.dealerId||_CU.uid;(typeof _cpPrevDayLoadDrvs==='function'?_cpPrevDayLoadDrvs(bdid).catch(function(){}):Promise.resolve()).then(function(){if(document.getElementById('bk-wrap'))_dwDeliveryLoad(bdid,now.slice(0,7));});}}catch(e){}
 }
 function _bkRefresh(){
   var did=_CU&&(_CU.dealerId||_CU.uid);if(!_db||!did)return;
-  _bkDocs(did).then(function(D){window._bkWkS=((D[did+'_bank_wk']||{}).wk)||{};if(window._bkAll)_bkRender();}).catch(function(){});
+  _bkDocs(did).then(function(D){window._bkWkS=Object.assign({},((D[did+'_bank_wk']||{}).wk)||{},window._bkWkFresh||{});if(window._bkAll)_bkRender();}).catch(function(){});
   _bkLoad(did).then(function(all){window._bkAll=all;_bkRender();if(!window._bkTaxTried){window._bkTaxTried=1;_bkTaxAuto(did).then(function(n){if(n)_bkRefresh();});}}).catch(function(e){var w=document.getElementById('bk-wrap');if(w)w.innerHTML='<div class="card" style="color:var(--red)">통장 내역을 불러오지 못했어요: '+esc(e.message||'')+'</div>';});
 }
 function _bkRender(){
