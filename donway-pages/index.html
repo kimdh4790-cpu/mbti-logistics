@@ -28224,7 +28224,7 @@ function _bkWkSumHtml(){
       +ks.slice().reverse().map(function(k){return '<option value="'+k+'"'+(k===sel?' selected':'')+'>'+f(k)+'~'+f(S[k].end)+'</option>';}).join('')+'</select></label>'
     +'<button type="button" aria-expanded="'+o+'" onclick="_bkWkTog(this)" style="min-height:44px;border:none;background:none;color:var(--text);font-size:14px;cursor:pointer;white-space:nowrap;font-family:inherit;padding:0">마진 <b style="font-variant-numeric:tabular-nums">'+(mg!=null?W(mg)+'원':'받는 돈 없음')+'</b> <span data-arr style="color:var(--text3)">'+(o?'▴':'▾')+'</span></button></div>'
     +'<div id="bk-wk-body" style="display:'+(o?'block':'none')+';padding-bottom:8px">'
-    +'<div style="font-size:12px;font-weight:800;color:var(--text3);margin-top:6px">대리점 <span style="font-weight:500">· 세금 뗀 금액 (실제 나간 돈)</span></div><table style="width:100%;border-collapse:collapse;font-size:12px;border-top:1px solid var(--border)">'
+    +'<div style="font-size:12px;font-weight:800;color:var(--text3);margin-top:6px">대리점 <span style="font-weight:500">· 이체한 금액 (세금 뗀 뒤)</span></div><table style="width:100%;border-collapse:collapse;font-size:12px;border-top:1px solid var(--border)">'
       +'<tr><td style="'+tl+'">본사에서 받는 돈</td><td style="'+td+'">'+(rcv!=null?W(rcv)+'원':'주 정산 파일 아직 없음')+'</td></tr>'
       +(hasTx
         ?'<tr><td style="'+tl+'">기사 기본 지급</td><td style="'+td+'">− '+W(tot-evA)+'원</td></tr>'
@@ -28236,15 +28236,15 @@ function _bkWkSumHtml(){
         :'<tr><td style="'+tl+'">기사에게 보낸 돈</td><td style="'+td+'">− '+W(tot)+'원</td></tr>'
           +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">회사 마진</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+(mg!=null?W(mg)+'원':'—')+'</td></tr>')
       +'</table>'
-    +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:var(--text3);margin-top:10px;padding-bottom:4px;border-bottom:1px solid var(--border)"><span>기사별 ('+R.length+'명)</span><span style="font-weight:500">보낸 돈 (세금 뗀 금액)</span></div>'
+    +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:var(--text3);margin-top:10px;padding-bottom:4px;border-bottom:1px solid var(--border)"><span>기사별 ('+R.length+'명)</span><span style="font-weight:500">세금 떼기 전 금액</span></div>'
       +R.map(function(x){var op=!!(window._bkWkDrvO||{})[sel+'|'+x.n],dr=function(l,v,st){return '<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px;color:var(--text3);'+(st||'')+'"><span>'+l+'</span><span style="font-variant-numeric:tabular-nums">'+v+'</span></div>';};
-        return '<details'+(op?' open':'')+' ontoggle="(window._bkWkDrvO=window._bkWkDrvO||{})[\''+sel+'|'+String(x.n||'').replace(/[\\'"<>&]/g,'')+'\']=this.open" style="border-bottom:1px solid var(--border)"><summary style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;font-size:14px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'+(pf(x)!=null?';font-weight:800;color:'+(pf(x)<0?'#dc2626':'#059669'):'')+'">'+esc(x.n||'')+'</span><b style="white-space:nowrap;font-variant-numeric:tabular-nums">'+W(x.t)+'원 <span style="color:var(--text3);font-weight:500">▾</span></b></summary>'
+        return '<details'+(op?' open':'')+' ontoggle="(window._bkWkDrvO=window._bkWkDrvO||{})[\''+sel+'|'+String(x.n||'').replace(/[\\'"<>&]/g,'')+'\']=this.open" style="border-bottom:1px solid var(--border)"><summary style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;font-size:14px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'+(pf(x)!=null?';font-weight:800;color:'+(pf(x)<0?'#dc2626':'#059669'):'')+'">'+esc(x.n||'')+'</span><b style="white-space:nowrap;font-variant-numeric:tabular-nums">'+W(G(x))+'원 <span style="color:var(--text3);font-weight:500">▾</span></b></summary>'
           +'<div style="padding:0 0 8px 12px">'
-          +(x.g!=null?dr('기본 (세금 떼기 전)',W(G(x)-(+x.e||0))+'원')+dr('프로모션 (세금 떼기 전)','+ '+W(x.e)+'원',pc)+dr('뗀 세금','− '+W(G(x)-(+x.t||0))+'원'):dr('프로모션',W(x.e)+'원',pc))
-          +(x.d!=null?dr('익일로 먼저 준 돈',W(x.d)+'원')+dr('주 정산 지급액',W(x.w)+'원'):'')
+          +(x.g!=null?dr('기본',W(G(x)-(+x.e||0))+'원')+dr('프로모션','+ '+W(x.e)+'원',pc)+dr('뗀 세금','− '+W(G(x)-(+x.t||0))+'원'):dr('프로모션',W(x.e)+'원',pc))
+          +dr('이체한 금액',W(x.t)+'원','color:var(--text);font-weight:800')+(x.d!=null?dr('','익일 '+W(x.d)+' + 주 '+W(x.w)):'')
           +'</div></details>';}).join('')
-      +'<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-size:14px;font-weight:800"><span>합계</span><span style="font-variant-numeric:tabular-nums">'+W(tot)+'원</span></div>'
-    +'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">이름을 누르면 기본·프로모션·세금이 펼쳐져요. 이름 색 <b style="color:#059669">초록</b> 흑자, <b style="color:#dc2626">빨강</b> 적자.</div>'
+      +'<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-size:14px;font-weight:800"><span>합계</span><span style="font-variant-numeric:tabular-nums">'+W(gT)+'원</span></div>'
+    +'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">이름을 누르면 기본·프로모션·뗀 세금·이체한 금액이 펼쳐져요. 이름 색 <b style="color:#059669">초록</b> 흑자, <b style="color:#dc2626">빨강</b> 적자.</div>'
     +'</div></div>';
   return h;
 }
