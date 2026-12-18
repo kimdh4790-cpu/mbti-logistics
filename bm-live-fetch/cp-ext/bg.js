@@ -17,7 +17,7 @@ const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
 // 20분마다 읽으면 그게 곧 새로고침이라, 따로 하던 20분 새로고침(touch)은 끔
-function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); }
+function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); quiet(st.get('needLogin').then(g => { if (g.needLogin) chrome.alarms.create('lreq', { periodInMinutes: 1 }); })); }
 
 // ── 로그인 오래 유지 (사용자 2026-12-16 "최대한 사람 손 없이"): 2단계 인증을 대신 넘기지는 않고, 정상 사용처럼 자주 들르기만 함
 // 1) 20분마다 열려 있는 실시간 현황 탭을 새로고침만 함 (읽기·누르기 없음). 쿠팡 로그인이 '안 쓰면 풀리는' 방식이면 이걸로 유지됨
@@ -94,6 +94,7 @@ async function loginLost() {
   badge('!', '#d64545');
   if (!was) { const { touchAt } = await st.get('touchAt'); await hist('로그인 풀림' + (touchAt ? ' (마지막 새로고침 ' + Math.round((Date.now() - touchAt) / 60e3) + '분 전)' : '')); }
   await st.set({ needLogin: true });
+  chrome.alarms.create('lreq', { periodInMinutes: 1 }); // 풀려 있는 동안 1분마다 DONWAY에 '다시 로그인' 요청이 있는지 물어봄
   if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
 }
 // 쿠팡 로그인 화면(xauth.coupang.com 2단계 인증 등)으로 넘어가면 우리 화면 읽기가 안 돌아서 풀린 줄 몰랐음 (2026-12-16 19:53 폰)
@@ -102,18 +103,50 @@ const isLoginUrl = u => /^https:\/\/(xauth|login|accounts?)\.coupang\.com\//.tes
 chrome.tabs.onUpdated.addListener((id, ch, tab) => { const u = ch.url || (ch.status === 'complete' && tab && tab.url); if (u && isLoginUrl(u)) { loginLost(); if (ch.status === 'complete') setTimeout(() => autoLogin(id), 4000); } });
 // 인증번호 원격 입력 (사용자 2026-12-17 "폰은 집에 두는데"): 사람이 자기 폰 DONWAY 화면에 넣은 번호를 서버에서 받아 쿠팡 인증 칸에 채움.
 // 메일은 읽지 않음. 10초마다 최대 8분 기다림. 번호는 저장하지 않음
-let otpBusy = false;
+// 서버에 묻기: 사람이 넣은 인증번호(code)·사람이 누른 '다시 로그인 시작'(relogin). res 를 주면 결과만 알려 줌
+async function pull(res) {
+  try {
+    const { key } = await st.get('key'); if (!key) return {};
+    const r = await fetch(API.replace('/api/cp-live-push', '/api/cp-otp-pull'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bm-Key': key }, body: JSON.stringify(res ? { res } : {}) });
+    return (await r.json()) || {};
+  } catch (e) { return {}; }
+}
+// 다시 로그인 시작 (사용자 2026-12-19 "알림을 그때 안 보면 끝? 버튼 누르면 로그인 할 수 있게"):
+// 사람이 DONWAY 화면에서 버튼을 누르면 → 로그인 화면을 처음부터 다시 열고, 파이어폭스가 채워 둔 아이디·비번으로 [로그인]을 한 번 누름
+// → 쿠팡이 새 인증번호 메일을 보냄 → 사람이 그 번호를 DONWAY 화면에 넣음. 아이디·비번·메일은 읽지 않음. 2분에 한 번만.
+async function relogin() {
+  const { reloginAt } = await st.get('reloginAt');
+  if (reloginAt && Date.now() - reloginAt < 2 * 60e3) return;
+  await st.set({ reloginAt: Date.now(), autoLoginAt: 0, otpSentAt: 0 });
+  await hist('DONWAY에서 다시 로그인 요청 받음');
+  let id = 0;
+  try {
+    const all = await chrome.tabs.query({});
+    const t = all.find(x => isLoginUrl(x.url)) || all.find(x => /^https:\/\/partner\.coupangeats\.com\//.test(x.url || ''));
+    if (t) { await chrome.tabs.update(t.id, { url: DASH }); id = t.id; }
+    else { const n = await chrome.tabs.create({ url: DASH, active: false }); id = n && n.id; }
+  } catch (e) {}
+  // 25초 뒤에도 로그인 화면이 아니면 이미 로그인된 것 → 알리고 바로 수집
+  setTimeout(async () => { try { const t = await chrome.tabs.get(id); if (t && t.url && !isLoginUrl(t.url) && /partner\.coupangeats\.com/.test(t.url)) { await pull('in'); await hist('이미 로그인돼 있음'); collect(false); } } catch (e) {} }, 25e3);
+}
+async function lreqTick() {
+  const { needLogin } = await st.get('needLogin');
+  if (!needLogin) { quiet(chrome.alarms.clear('lreq')); return; }
+  if (otpBusy) return; // 인증번호 기다리는 중엔 그쪽이 10초마다 같이 물어봄
+  const j = await pull(); if (j.relogin) await relogin();
+}
+let otpBusy = false, otpEnd = 0;
 async function otpWait(id) {
+  otpEnd = Date.now() + 8 * 60e3; // 다시 로그인하면 기다리는 시간도 다시 8분
   if (otpBusy) return; otpBusy = true;
   try {
     const { key } = await st.get('key'); if (!key) return;
-    const end = Date.now() + 8 * 60e3;
-    while (Date.now() < end) {
+    while (Date.now() < otpEnd) {
       await new Promise(r => setTimeout(r, 10e3));
       let t; try { t = await chrome.tabs.get(id); } catch (e) { return; }
       if (!t || !isLoginUrl(t.url)) return; // 이미 넘어감
-      let code = '';
-      try { const r = await fetch(API.replace('/api/cp-live-push', '/api/cp-otp-pull'), { method: 'POST', headers: { 'X-Bm-Key': key } }); const j = await r.json(); code = (j && j.code) || ''; } catch (e) {}
+      const j = await pull(); const code = j.code || '';
+      if (j.relogin) { otpBusy = false; await relogin(); return; }
       if (!/^\d{4,8}$/.test(code)) continue;
       const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [code], func: code => {
         const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -139,8 +172,9 @@ async function loginTabOpen() { try { const t = await chrome.tabs.query({}); ret
 // 1시간에 1번만(계정 잠김 방지), 인증번호(2단계) 화면이면 아무것도 안 하고 알림만.
 async function autoLogin(id) {
   try {
-    const { autoLoginAt, autoLoginOff, otpSentAt } = await st.get(['autoLoginAt', 'autoLoginOff', 'otpSentAt']);
-    const may = !autoLoginOff && !(autoLoginAt && Date.now() - autoLoginAt < 60 * 60e3);
+    const { autoLoginAt, autoLoginOff, otpSentAt, reloginAt } = await st.get(['autoLoginAt', 'autoLoginOff', 'otpSentAt', 'reloginAt']);
+    const asked = !!(reloginAt && Date.now() - reloginAt < 5 * 60e3); // 사람이 방금 DONWAY에서 '다시 로그인 시작'을 누름
+    const may = asked || (!autoLoginOff && !(autoLoginAt && Date.now() - autoLoginAt < 60 * 60e3));
     const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [may], func: may => {
       const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
       const t = (document.body && document.body.innerText) || '';
@@ -155,6 +189,7 @@ async function autoLogin(id) {
       b.click(); return 'clicked';
     } });
     const res = r && r.result;
+    if (asked && /^(clicked|otp|empty|nopw|nobtn)$/.test(res || '')) await pull(res); // DONWAY 화면에 어디까지 됐는지 보여 줌
     if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); setTimeout(() => autoLogin(id), 8000); }
     else if (res === 'otp') {
       // 인증번호는 사람이 넣음 → DONWAY 앱 알림으로 대리점 폰에 바로 알림 (1시간에 1번)
@@ -234,7 +269,7 @@ async function sendBody(body, tries) {
   const ok = r.status >= 200 && r.status < 300;
   const retry = !ok && r.status === 0 && tries < 2 && !/연결 키/.test(r.text);
   await hist(ok ? '보냄' + (body.riders ? ' · 기사 ' + body.riders.length + '명' : '') : '보내기 실패');
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, otpSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, otpSentAt: 0, reloginAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
   cookieInfo();
   badge(ok ? '' : '오류', '#d64545');
@@ -280,6 +315,7 @@ chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'check') check(false);
   if (a.name === 'check2') check(true);
   if (a.name === 'touch') touch();
+  if (a.name === 'lreq') lreqTick();
 });
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
