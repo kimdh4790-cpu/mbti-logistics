@@ -16219,7 +16219,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
   // 통장 관리 '주 정산 요약'용: 주마다 기사별 실제 보내는 돈·프로모션을 남김 (모이담 이츠만, 보기 전용 — 정산 계산·화면은 그대로)
   if(EATS&&typeof _bkWkSnapSave==='function'&&_dwIsMoidam()&&!_dwIsDriverAcct()){try{var bsn={};WKS.forEach(function(k){
     var L=dpAll(drivers.map(function(d){return calcOne(d,k);}).filter(function(r){return (r.days||[]).length||r.orders;}));
-    var rows=L.map(function(r){return {n:r.name,o:Math.round(+r.orders||0),e:Math.round(+r.ev||0),t:Math.round((r.pay!=null?+r.pay:+r.net||0)+(+r.dpSum||0))};}).filter(function(x){return x.t||x.o;});
+    var rows=L.map(function(r){var wp=Math.round(r.pay!=null?+r.pay:+r.net||0),dp=Math.round(+r.dpSum||0);return {n:r.name,o:Math.round(+r.orders||0),e:Math.round((+r.ev||0)+Math.max(0,+r.over||0)),d:dp,w:wp,t:wp+dp};}).filter(function(x){return x.t||x.o;});
     if(rows.length)bsn[k]={end:wkl[k],rows:rows};});_bkWkSnapSave(did,bsn);}catch(e){}}
   if(sel)results=dpAll(drivers.map(function(d){return calcOne(d,sel);}).filter(function(r){return (r.days||[]).length||r.orders;}).sort(byN));
   window._dwCpeSent=sel?((window._cpSentW||{})[sel]||null):null; // 월 전체 보기에서는 보내기·자동 다시 반영 안 함
@@ -28227,9 +28227,9 @@ function _bkWkSumHtml(){
       +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">회사 마진</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+(mg!=null?W(mg)+'원':'—')+'</td></tr></table>'
     +'<div style="font-size:12px;font-weight:800;color:var(--text3);margin-top:10px">기사별 ('+R.length+'명)</div><table style="width:100%;border-collapse:collapse;font-size:12px;border-top:1px solid var(--border)">'
       +'<tr><th style="'+tl+';font-weight:500">이름</th><th style="'+td+';font-weight:500;color:var(--text3)">기본</th><th style="'+td+';font-weight:500;'+pc+'">프로모션</th><th style="'+td+';font-weight:500;color:var(--text3)">합계</th></tr>'
-      +R.map(function(x){return '<tr><td style="'+tl+'">'+esc(x.n||'')+'</td><td style="'+td+'">'+W((+x.t||0)-(+x.e||0))+'</td><td style="'+td+';'+pc+'">'+W(x.e)+'</td><td style="'+td+'">'+W(x.t)+'</td></tr>';}).join('')
+      +R.map(function(x){return '<tr><td style="'+tl+'">'+esc(x.n||'')+(x.d!=null?'<div style="font-size:12px;white-space:nowrap">익일 '+W(x.d)+' + 주 '+W(x.w)+'</div>':'')+'</td><td style="'+td+'">'+W((+x.t||0)-(+x.e||0))+'</td><td style="'+td+';'+pc+'">'+W(x.e)+'</td><td style="'+td+'">'+W(x.t)+'</td></tr>';}).join('')
       +'<tr><td style="'+tl+';color:var(--text);font-weight:800;border-top:1px solid var(--border)">합계</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+W(tot-ev)+'</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border);'+pc+'">'+W(ev)+'</td><td style="'+td+';font-weight:800;border-top:1px solid var(--border)">'+W(tot)+'</td></tr></table>'
-    +'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">합계 = 기사에게 실제 보내는 돈(세금 뗀 뒤, 익일로 먼저 준 돈 포함). 쿠팡이츠 정산 화면을 열 때마다 새로 맞춰져요.</div>'
+    +'<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.5">합계 = 그 주에 기사에게 보내는 돈 전부(익일로 먼저 준 돈 + 주 정산 지급액, 세금 뗀 뒤). 프로모션 = 추가지급 + 이벤트. 쿠팡이츠 정산 화면을 열 때마다 새로 맞춰져요.</div>'
     +'</div></div>';
   return h;
 }
