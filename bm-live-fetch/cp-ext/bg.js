@@ -4,7 +4,7 @@
 'use strict';
 const DASH = 'https://partner.coupangeats.com/page/peak-dashboard';
 const API = 'https://donway.ai.kr/api/cp-live-push';
-const EVERY = 60;
+const EVERY = 20; // 사용자 2026-12-17 "한시간이 아닌 20분 단위로" (그전 60분)
 
 const st = {
   get: k => chrome.storage.local.get(k),
@@ -16,7 +16,40 @@ function inWindow() { // 지금은 안 씀(24시간)
 const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
-function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); }
+// 20분마다 읽으면 그게 곧 새로고침이라, 따로 하던 20분 새로고침(touch)은 끔
+function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); }
+
+// ── 로그인 오래 유지 (사용자 2026-12-16 "최대한 사람 손 없이"): 2단계 인증을 대신 넘기지는 않고, 정상 사용처럼 자주 들르기만 함
+// 1) 20분마다 열려 있는 실시간 현황 탭을 새로고침만 함 (읽기·누르기 없음). 쿠팡 로그인이 '안 쓰면 풀리는' 방식이면 이걸로 유지됨
+async function touch() {
+  try {
+    const { want, settleWant, scout } = await st.get(['want', 'settleWant', 'scout']);
+    if (want && Date.now() - want < 10 * 60e3) return; // 1시간 차례 진행 중
+    if (settleWant && Date.now() - (settleWant.busy || settleWant.at || 0) < 5 * 60e3) return;
+    if (scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
+    const tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' });
+    const t = tabs.find(x => /peak-dashboard/.test(x.url || ''));
+    if (!t) return;
+    await chrome.tabs.reload(t.id);
+    const { touchN } = await st.get('touchN');
+    await st.set({ touchAt: Date.now(), touchN: (touchN || 0) + 1 });
+    setTimeout(cookieInfo, 15000);
+  } catch (e) {}
+}
+// 2) 로그인 쿠키가 언제 끝나는지(이름·만료 시각만, 값은 읽지도 저장하지도 않음) → 팝업에 표시. 정해진 시간으로 끝나는지 알려고
+async function cookieInfo() {
+  try {
+    if (!chrome.cookies) return;
+    const L = [];
+    for (const d of ['coupangeats.com', 'coupang.com']) {
+      const cs = await chrome.cookies.getAll({ domain: d });
+      for (const c of cs) L.push({ d: c.domain, n: String(c.name).slice(0, 40), e: c.session ? 0 : Math.round((c.expirationDate || 0) * 1000) });
+    }
+    // 하루 안에 끝나는 것만 (보통 로그인 관련), 빨리 끝나는 순
+    const soon = L.filter(x => x.e && x.e - Date.now() < 36 * 3600e3).sort((a, b) => a.e - b.e).slice(0, 8);
+    await st.set({ ck: { at: Date.now(), n: L.length, sess: L.filter(x => !x.e).length, soon } });
+  } catch (e) {}
+}
 chrome.runtime.onInstalled.addListener(setup);
 chrome.runtime.onStartup.addListener(setup);
 
@@ -53,12 +86,95 @@ async function openDash(show) {
   return openOrReload(DASH, DASH + '*', show);
 }
 
+// 최근 기록 (2026-12-16: 밤새 로그인이 풀렸는데 언제·왜인지 알 수 없었음) — 시도·성공·로그인 풀림을 시각과 함께 24개까지
+async function hist(x) { try { const { hist: H } = await st.get('hist'); const L = (H || []).concat([[Date.now(), x]]).slice(-72); await st.set({ hist: L }); } catch (e) {} }
+// 로그인 풀림: 팝업 '!' + 최근 기록 + DONWAY 카드에 '로그인 풀림' (한 시간에 한 번만 보냄)
+async function loginLost() {
+  const { loginSentAt, needLogin: was } = await st.get(['loginSentAt', 'needLogin']);
+  badge('!', '#d64545');
+  if (!was) { const { touchAt } = await st.get('touchAt'); await hist('로그인 풀림' + (touchAt ? ' (마지막 새로고침 ' + Math.round((Date.now() - touchAt) / 60e3) + '분 전)' : '')); }
+  await st.set({ needLogin: true });
+  if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
+}
+// 쿠팡 로그인 화면(xauth.coupang.com 2단계 인증 등)으로 넘어가면 우리 화면 읽기가 안 돌아서 풀린 줄 몰랐음 (2026-12-16 19:53 폰)
+// → 탭 주소만 보고 알림. 로그인 화면에서는 아무것도 누르거나 넣지 않음
+const isLoginUrl = u => /^https:\/\/(xauth|login|accounts?)\.coupang\.com\//.test(u || '') || /^https:\/\/partner\.coupangeats\.com\/.*(login|signin)/i.test(u || '');
+chrome.tabs.onUpdated.addListener((id, ch, tab) => { const u = ch.url || (ch.status === 'complete' && tab && tab.url); if (u && isLoginUrl(u)) { loginLost(); if (ch.status === 'complete') setTimeout(() => autoLogin(id), 4000); } });
+// 인증번호 원격 입력 (사용자 2026-12-17 "폰은 집에 두는데"): 사람이 자기 폰 DONWAY 화면에 넣은 번호를 서버에서 받아 쿠팡 인증 칸에 채움.
+// 메일은 읽지 않음. 10초마다 최대 8분 기다림. 번호는 저장하지 않음
+let otpBusy = false;
+async function otpWait(id) {
+  if (otpBusy) return; otpBusy = true;
+  try {
+    const { key } = await st.get('key'); if (!key) return;
+    const end = Date.now() + 8 * 60e3;
+    while (Date.now() < end) {
+      await new Promise(r => setTimeout(r, 10e3));
+      let t; try { t = await chrome.tabs.get(id); } catch (e) { return; }
+      if (!t || !isLoginUrl(t.url)) return; // 이미 넘어감
+      let code = '';
+      try { const r = await fetch(API.replace('/api/cp-live-push', '/api/cp-otp-pull'), { method: 'POST', headers: { 'X-Bm-Key': key } }); const j = await r.json(); code = (j && j.code) || ''; } catch (e) {}
+      if (!/^\d{4,8}$/.test(code)) continue;
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [code], func: code => {
+        const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const ins = [...document.querySelectorAll('input')].filter(e => vis(e) && !/hidden|password|checkbox|radio|submit|button/.test(e.type || ''));
+        const inp = ins.find(e => /one-time-code/.test(e.autocomplete || '') || /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || ''))) || (ins.length === 1 ? ins[0] : null);
+        if (!inp) return 'noinput';
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(inp, code);
+        inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+        const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^(확인|인증|인증하기|다음|로그인|제출)$/.test((e.innerText || e.value || '').trim()));
+        if (!b) return 'nobtn';
+        setTimeout(() => b.click(), 300); return 'ok';
+      } });
+      const res = r && r.result;
+      await hist(res === 'ok' ? '인증번호 받아 넣음 (원격 입력)' : '인증번호 받았는데 못 넣음 (' + res + ')');
+      return;
+    }
+    await hist('인증번호 8분 기다렸는데 안 옴');
+  } catch (e) {} finally { otpBusy = false; }
+}
+async function loginTabOpen() { try { const t = await chrome.tabs.query({}); return t.some(x => isLoginUrl(x.url)); } catch (e) { return false; } }
+// 다시 로그인 (사용자 2026-12-17 00:53 카드 선택 "자동으로 누르기 (1시간 1번)"): 파이어폭스가 꺼졌다 켜지면 '브라우저 닫으면 끝' 쿠키가 사라져 로그인 화면이 뜸(12/17 00:5x 폰).
+// 파이어폭스가 이미 아이디·비밀번호를 채워 둔 경우에만 [로그인] 버튼을 한 번 누름. 우리는 아이디·비번을 읽거나 넣지 않음.
+// 1시간에 1번만(계정 잠김 방지), 인증번호(2단계) 화면이면 아무것도 안 하고 알림만.
+async function autoLogin(id) {
+  try {
+    const { autoLoginAt, autoLoginOff, otpSentAt } = await st.get(['autoLoginAt', 'autoLoginOff', 'otpSentAt']);
+    const may = !autoLoginOff && !(autoLoginAt && Date.now() - autoLoginAt < 60 * 60e3);
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [may], func: may => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const t = (document.body && document.body.innerText) || '';
+      if (/인증\s*번호|인증\s*코드|2단계|OTP/i.test(t)) return 'otp';
+      const pw = [...document.querySelectorAll('input[type=password]')].filter(vis);
+      if (pw.length !== 1) return 'nopw';
+      const id = [...document.querySelectorAll('input[type=text],input[type=email],input:not([type])')].filter(vis)[0];
+      if (!id || !id.value || !pw[0].value) return 'empty';
+      const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^로그인$/.test((e.innerText || e.value || '').trim()));
+      if (!b) return 'nobtn';
+      if (!may) return 'wait';
+      b.click(); return 'clicked';
+    } });
+    const res = r && r.result;
+    if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); setTimeout(() => autoLogin(id), 8000); }
+    else if (res === 'otp') {
+      // 인증번호는 사람이 넣음 → DONWAY 앱 알림으로 대리점 폰에 바로 알림 (1시간에 1번)
+      if (!otpSentAt || Date.now() - otpSentAt > 60 * 60e3) { await hist('인증번호 화면 · 사람 필요 (앱 알림 보냄)'); await post({ needLogin: true, reason: 'otp' }); await st.set({ otpSentAt: Date.now(), loginSentAt: Date.now() }); }
+      otpWait(id);
+    }
+    else if (res === 'empty') await hist('자동 로그인 못 함 (아이디·비번 비어 있음)');
+  } catch (e) {}
+}
 async function collect(force) {
-  const { key, riderUrl, scout } = await st.get(['key', 'riderUrl', 'scout']);
+  const { key, riderUrl, scout, settleWant } = await st.get(['key', 'riderUrl', 'scout', 'settleWant']);
   if (!key) { badge('키', '#c9a84c'); return; }
   // 하단 탭 읽는 중이면 이번 차례는 건너뜀 (화면을 옮기면 둘 다 망가짐)
   if (!force && scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
-  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0 });
+  // 정산서 읽는 중(5분 안)이면 이번 차례는 5분 뒤로 미룸
+  if (!force && settleWant && Date.now() - (settleWant.busy || settleWant.at) < 3 * 60e3) { chrome.alarms.create('cp2', { delayInMinutes: 4 }); return; }
+  await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0, touchAt: Date.now() });
+  await hist(force ? '시도(지금 보내기)' : '시도');
+  // 로그인 화면 탭만 남아 있으면 새 탭을 또 열지 않음 (열어도 로그인 화면으로 넘어감)
+  if (!force && await loginTabOpen()) { let p = []; try { p = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {} if (!p.length) { await loginLost(); try { const L = (await chrome.tabs.query({})).filter(x => isLoginUrl(x.url)); if (L[0]) { await chrome.tabs.reload(L[0].id); } } catch (e) {} return; } }
   // 라이더 현황은 이제 같은 화면 안 버튼으로 읽음 (따로 탭 안 엶)
   const how = await openDash(force);
   await st.set({ tryHow: how, injected: 0 });
@@ -117,8 +233,10 @@ async function sendBody(body, tries) {
   const r = await post(body);
   const ok = r.status >= 200 && r.status < 300;
   const retry = !ok && r.status === 0 && tries < 2 && !/연결 키/.test(r.text);
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
+  await hist(ok ? '보냄' + (body.riders ? ' · 기사 ' + body.riders.length + '명' : '') : '보내기 실패');
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, otpSentAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
+  cookieInfo();
   badge(ok ? '' : '오류', '#d64545');
 }
 // ── 정산서 파일 (사용자 2026-12-15 "정산서 하루치·일주일치 자동 등록, 하루치는 전날 것")
@@ -129,12 +247,15 @@ async function settleFetch(list) {
   const g = await st.get(['settleSent', 'key']);
   if (!g.key || !Array.isArray(list)) return;
   const sent = g.settleSent || {}, lines = [];
+  // 받는 중에도 팝업에 보이게 먼저 적어 둠 (끝까지 못 가도 어디서 멈췄는지 알 수 있게)
+  await st.set({ settleRes: { at: Date.now(), n: list.length, lines: list.length ? ['파일 ' + list.length + '개 받는 중…'] : ['화면에서 파일을 못 찾음'] } });
   for (const l of list.slice(0, 10)) {
     if (!l || !l.href || !/^https:\/\/3pl-settlement\.coupangeats\.com\//.test(l.href)) continue;
     const id = (l.kind || '') + '|' + (l.label || '') + '|' + (l.name || '');
     if (sent[id]) continue;
     try {
-      const f = await fetch(l.href, { credentials: 'include' });
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 40000);
+      const f = await fetch(l.href, { credentials: 'include', signal: ac.signal }).finally(() => clearTimeout(to));
       const b = new Uint8Array(await f.arrayBuffer());
       const host = (() => { try { return new URL(f.url).host; } catch (e) { return ''; } })();
       if (!f.ok) { lines.push(l.name + ' 받기 실패 ' + f.status + ' ' + host); continue; }
@@ -153,19 +274,29 @@ async function settleFetch(list) {
 async function retrySend() { const { pend } = await st.get('pend'); if (pend && pend.body) await sendBody(pend.body, pend.tries); }
 
 chrome.alarms.onAlarm.addListener(a => {
-  if (a.name === 'cp') collect(false);
+  if (a.name === 'cp' || a.name === 'cp2') collect(false);
   if (a.name === 'flush') flush();
   if (a.name === 'retry') retrySend();
   if (a.name === 'check') check(false);
   if (a.name === 'check2') check(true);
+  if (a.name === 'touch') touch();
 });
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
-    if (m && m.cmd === 'now') { await collect(true); reply({ ok: true }); return; }
+    // 1.1.2 폰(19:01): 하단 탭 읽기·정산서·1시간 차례가 겹쳐 서로 화면을 옮김 → 다른 일을 시키면 하단 탭 읽기는 끝냄
+    if (m && m.cmd === 'now') { await st.set({ scout: null, settleWant: null }); await collect(true); reply({ ok: true }); return; }
     // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
-    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > 60 * 60e3) { setup(); await collect(false); } return; }
+    if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > (EVERY - 3) * 60e3) { if (tryAt && Date.now() - tryAt > 90 * 60e3) await hist('쉬었다 깨어남 (' + Math.round((Date.now() - tryAt) / 36e5 * 10) / 10 + '시간 동안 시도 없음)'); setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
+    // 정산서만 지금 받기 (팝업 버튼, 2026-12-15 18:22 폰: 정산서 줄이 안 떠서 바로 시험할 길) — 정산서 화면을 열어 파일 주소만 읽음
+    if (m && m.cmd === 'settleNow') {
+      await st.set({ scout: null, settleWant: { at: Date.now() }, settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 여는 중…'] } });
+      const SD = 'https://partner.coupangeats.com/page/settlement-download';
+      let tabs = []; try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
+      if (tabs[0]) { await chrome.tabs.update(tabs[0].id, { url: SD, active: true }); } else await chrome.tabs.create({ url: SD, active: true });
+      reply({ ok: true }); return;
+    }
     if (m && m.cmd === 'scout') { await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 }); await openDash(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
     if (m.kind === 'hello') { await st.set({ helloAt: Date.now(), helloPath: String(m.path || '').slice(0, 60) }); return; }
@@ -191,11 +322,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       await st.set({ diag: Object.assign({ at: Date.now(), kind: m.kind }, m.diag || {}) });
       badge('?', '#c9a84c');
     } else if (m.kind === 'login') {
-      const { loginSentAt } = await st.get('loginSentAt');
-      badge('!', '#d64545');
-      await st.set({ needLogin: true });
-      if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
+      await loginLost();
     }
   })();
-  return !!(m && (m.cmd === 'now' || m.cmd === 'scout'));
+  return !!(m && (m.cmd === 'now' || m.cmd === 'scout' || m.cmd === 'settleNow'));
 });
