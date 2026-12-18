@@ -16221,6 +16221,7 @@ function _dwDeliveryRender(drivers, ym, did, savedAt){
     var L=dpAll(drivers.map(function(d){return calcOne(d,k);}).filter(function(r){return (r.days||[]).length||r.orders;}));
     var rows=L.map(function(r){var wp=Math.round(r.pay!=null?+r.pay:+r.net||0),dp=Math.round(+r.dpSum||0);return {n:r.name,o:Math.round(+r.orders||0),e:Math.round((+r.ev||0)+Math.max(0,+r.over||0)),d:dp,w:wp,t:wp+dp};}).filter(function(x){return x.t||x.o;});
     if(rows.length)bsn[k]={end:wkl[k],rows:rows};});_bkWkSnapSave(did,bsn);}catch(e){}}
+  if(!document.getElementById('bs-root')&&document.getElementById('bk-wrap'))return; // 통장 관리가 숫자만 새로 맞추려고 부른 경우(화면 없음) — 여기서 끝
   if(sel)results=dpAll(drivers.map(function(d){return calcOne(d,sel);}).filter(function(r){return (r.days||[]).length||r.orders;}).sort(byN));
   window._dwCpeSent=sel?((window._cpSentW||{})[sel]||null):null; // 월 전체 보기에서는 보내기·자동 다시 반영 안 함
   window._dwDeliveryResults=results;
@@ -28202,6 +28203,7 @@ window._bkDayTog=function(dt,btn){var o=window._bkOpenDays=window._bkOpenDays||{
 //  회사 마진 = 본사에서 받는 돈(주 정산 파일 '총 실지급액', akey cpeTax|주시작일) − 기사 합계.  기사 합계 = 실지급(세금 뗀 뒤) + 익일로 먼저 준 돈, 프로모션(세전 이벤트 금액)은 그 안에서 따로 표시
 function _bkWkSnapSave(did,snaps){
   try{if(!_db||!did||!_dwIsMoidam()||_dwIsDriverAcct())return;var ks=Object.keys(snaps||{});if(!ks.length)return;
+    window._bkWkFresh=Object.assign(window._bkWkFresh||{},snaps);window._bkWkS=Object.assign({},window._bkWkS||{},window._bkWkFresh);if(document.getElementById('bk-wrap')&&window._bkAll)_bkRender(); // 통장 화면이 열려 있으면 바로 새 숫자로
     var C=window._bkWkSnapJ=window._bkWkSnapJ||{},put={};ks.forEach(function(k){var j=JSON.stringify(snaps[k]);if(C[k]!==j){C[k]=j;put[k]=Object.assign({at:Date.now()},snaps[k]);}});
     if(!Object.keys(put).length)return;
     _db.collection('delivery_sessions').doc(did+'_bank_wk').set({dealerId:did,type:'bank',wk:put},{merge:true}).catch(function(){Object.keys(put).forEach(function(k){delete C[k];});});
@@ -28238,12 +28240,14 @@ window._bkWkTog=function(btn){window._bkWkOpen=!window._bkWkOpen;var b=document.
 function pageBankBook(){
   if(_dwIsDriverAcct()||!_bkOn()){document.getElementById('content').innerHTML='<div class="card">대리점 계정에서만 볼 수 있어요</div>';return;}
   var now=_bkKst();window._bkYm=window._bkYm||now.slice(0,7);window._bkTaxTried=0;
-  document.getElementById('content').innerHTML='<div id="bk-wrap" style="max-width:640px;margin:0 auto;padding:16px"><div style="font-size:14px;color:var(--text3)">불러오는 중…</div></div>';
+  document.getElementById('content').innerHTML='<div id="bk-wrap" style="max-width:640px;margin:0 auto;padding:16px"><div style="font-size:14px;color:var(--text3)">불러오는 중…</div></div><div id="dw-settle-results" style="display:none"></div>';
   _bkRefresh();
+  // 주 정산 요약 숫자를 이츠 정산 계산으로 새로 맞춤 (화면 없이 계산만, 사용자 2026-12-18 — 정산 화면을 따로 안 열어도 맞게). 모이담만
+  try{if(_dwIsMoidam()&&typeof _dwDeliveryLoad==='function'){var bdid=_CU.dealerId||_CU.uid;(typeof _cpPrevDayLoadDrvs==='function'?_cpPrevDayLoadDrvs(bdid).catch(function(){}):Promise.resolve()).then(function(){if(document.getElementById('bk-wrap'))_dwDeliveryLoad(bdid,now.slice(0,7));});}}catch(e){}
 }
 function _bkRefresh(){
   var did=_CU&&(_CU.dealerId||_CU.uid);if(!_db||!did)return;
-  _bkDocs(did).then(function(D){window._bkWkS=((D[did+'_bank_wk']||{}).wk)||{};if(window._bkAll)_bkRender();}).catch(function(){});
+  _bkDocs(did).then(function(D){window._bkWkS=Object.assign({},((D[did+'_bank_wk']||{}).wk)||{},window._bkWkFresh||{});if(window._bkAll)_bkRender();}).catch(function(){});
   _bkLoad(did).then(function(all){window._bkAll=all;_bkRender();if(!window._bkTaxTried){window._bkTaxTried=1;_bkTaxAuto(did).then(function(n){if(n)_bkRefresh();});}}).catch(function(e){var w=document.getElementById('bk-wrap');if(w)w.innerHTML='<div class="card" style="color:var(--red)">통장 내역을 불러오지 못했어요: '+esc(e.message||'')+'</div>';});
 }
 function _bkRender(){
