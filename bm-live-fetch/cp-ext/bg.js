@@ -117,7 +117,7 @@ async function pull(res) {
 async function relogin() {
   const { reloginAt } = await st.get('reloginAt');
   if (reloginAt && Date.now() - reloginAt < 2 * 60e3) return;
-  await st.set({ reloginAt: Date.now(), autoLoginAt: 0, otpSentAt: 0 });
+  await st.set({ reloginAt: Date.now(), autoLoginAt: 0, otpSentAt: 0, mailAt: 0 });
   await hist('DONWAY에서 다시 로그인 요청 받음');
   let id = 0;
   try {
@@ -150,12 +150,13 @@ async function otpWait(id) {
       if (!/^\d{4,8}$/.test(code)) continue;
       const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [code], func: code => {
         const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-        const ins = [...document.querySelectorAll('input')].filter(e => vis(e) && !/hidden|password|checkbox|radio|submit|button/.test(e.type || ''));
-        const inp = ins.find(e => /one-time-code/.test(e.autocomplete || '') || /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || ''))) || (ins.length === 1 ? ins[0] : null);
+        const ins = [...document.querySelectorAll('input')].filter(e => vis(e) && !e.readOnly && !e.disabled && !/hidden|password|checkbox|radio|submit|button/.test(e.type || ''));
+        const near = e => { const p = e.closest('label') || e.parentElement; return ((p && p.innerText) || '').slice(0, 40); };
+        const inp = ins.find(e => /one-time-code/.test(e.autocomplete || '') || /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || '') + near(e))) || (ins.length === 1 ? ins[0] : null) || ins.filter(e => !e.value).pop() || null;
         if (!inp) return 'noinput';
         const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(inp, code);
         inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
-        const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^(확인|인증|인증하기|다음|로그인|제출)$/.test((e.innerText || e.value || '').trim()));
+        const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^(확인|인증|인증\s*완료|인증하기|다음|로그인|제출)$/.test((e.innerText || e.value || '').trim()));
         if (!b) return 'nobtn';
         setTimeout(() => b.click(), 300); return 'ok';
       } });
@@ -165,6 +166,30 @@ async function otpWait(id) {
     }
     await hist('인증번호 8분 기다렸는데 안 옴');
   } catch (e) {} finally { otpBusy = false; }
+}
+// 인증 메일 요청 (2026-12-20 사용자 "인증번호 멜로 안 오는데"): 2단계 인증 화면은 [이메일로 인증] 탭에서 [인증 요청]을 눌러야 메일이 옴.
+// 그 두 개만 누름(사람이 받을 메일을 보내 달라는 요청). 번호는 계속 사람이 메일에서 보고 DONWAY에 넣음 — 메일은 읽지 않음.
+// 화면에 처음 왔을 때 한 번, 그리고 사람이 DONWAY에서 [수집 폰 다시 로그인 시작]을 눌렀을 때(asked)는 '재요청'도 누름
+async function otpMail(id, asked) {
+  try {
+    const { mailAt } = await st.get('mailAt');
+    if (mailAt && Date.now() - mailAt < 3 * 60e3) return;
+    await st.set({ mailAt: Date.now() });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [!!asked], func: async asked => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const pick = re => [...document.querySelectorAll('button,a,[role=tab],[role=button],li,div,span,p')].filter(e => vis(e) && re.test((e.innerText || '').trim())).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
+      const tab = pick(/^이메일로\s*인증$/);
+      if (!tab) return 'notab'; // 이메일 탭을 못 찾으면 아무것도 안 누름 (휴대전화 문자 요청을 잘못 누르지 않게)
+      tab.click(); await new Promise(r => setTimeout(r, 800));
+      let b = pick(/^인증\s*(번호\s*)?(요청|받기|전송|발송)$/), how = 'mail';
+      if (!b && asked) { b = pick(/^인증\s*재요청$/); how = 'remail'; }
+      if (!b) return 'noreq';
+      b.click(); return how;
+    } });
+    const res = r && r.result;
+    await hist(res === 'mail' ? '인증 메일 요청 누름' : res === 'remail' ? '인증 메일 재요청 누름' : '인증 메일 요청 버튼 못 찾음 (' + res + ')');
+    if (res !== 'mail' && res !== 'remail') await st.set({ mailAt: 0 });
+  } catch (e) {}
 }
 async function loginTabOpen() { try { const t = await chrome.tabs.query({}); return t.some(x => isLoginUrl(x.url)); } catch (e) { return false; } }
 // 다시 로그인 (사용자 2026-12-17 00:53 카드 선택 "자동으로 누르기 (1시간 1번)"): 파이어폭스가 꺼졌다 켜지면 '브라우저 닫으면 끝' 쿠키가 사라져 로그인 화면이 뜸(12/17 00:5x 폰).
@@ -194,6 +219,7 @@ async function autoLogin(id) {
     else if (res === 'otp') {
       // 인증번호는 사람이 넣음 → DONWAY 앱 알림으로 대리점 폰에 바로 알림 (1시간에 1번)
       if (!otpSentAt || Date.now() - otpSentAt > 60 * 60e3) { await hist('인증번호 화면 · 사람 필요 (앱 알림 보냄)'); await post({ needLogin: true, reason: 'otp' }); await st.set({ otpSentAt: Date.now(), loginSentAt: Date.now() }); }
+      await otpMail(id, asked);
       otpWait(id);
     }
     else if (res === 'empty') await hist('자동 로그인 못 함 (아이디·비번 비어 있음)');
@@ -269,7 +295,7 @@ async function sendBody(body, tries) {
   const ok = r.status >= 200 && r.status < 300;
   const retry = !ok && r.status === 0 && tries < 2 && !/연결 키/.test(r.text);
   await hist(ok ? '보냄' + (body.riders ? ' · 기사 ' + body.riders.length + '명' : '') : '보내기 실패');
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, otpSentAt: 0, reloginAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, otpSentAt: 0, reloginAt: 0, mailAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
   cookieInfo();
   badge(ok ? '' : '오류', '#d64545');
