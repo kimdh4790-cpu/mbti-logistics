@@ -152,13 +152,15 @@ async function otpWait(id) {
         const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
         const ins = [...document.querySelectorAll('input')].filter(e => vis(e) && !e.readOnly && !e.disabled && !/hidden|password|checkbox|radio|submit|button/.test(e.type || ''));
         const near = e => { const p = e.closest('label') || e.parentElement; return ((p && p.innerText) || '').slice(0, 40); };
-        const inp = ins.find(e => /one-time-code/.test(e.autocomplete || '') || /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || '') + near(e))) || (ins.length === 1 ? ins[0] : null) || ins.filter(e => !e.value).pop() || null;
+        const inp = ins.find(e => /one-time-code/.test(e.autocomplete || '')) || ins.find(e => /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || '')))
+          || ins.find(e => /인증\s*(코드|번호)/.test(near(e)) && !/이메일|휴대|아이디/.test(near(e))) || (ins.length === 1 ? ins[0] : null) || ins.filter(e => !e.value).pop() || null;
         if (!inp) return 'noinput';
         const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(inp, code);
         inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
-        const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^(확인|인증|인증\s*완료|인증하기|다음|로그인|제출)$/.test((e.innerText || e.value || '').trim()));
+        // 버튼이 button 태그가 아닐 수도 있어 모든 요소에서 글자가 딱 맞는 가장 작은 것을 누름
+        const b = [...document.querySelectorAll('body *')].filter(e => vis(e) && /^(확인|인증|인증\s*완료|인증하기|다음|로그인|제출)$/.test((e.innerText || e.value || '').trim())).sort((x, y) => x.querySelectorAll('*').length - y.querySelectorAll('*').length)[0];
         if (!b) return 'nobtn';
-        setTimeout(() => b.click(), 300); return 'ok';
+        setTimeout(() => { (b.closest('button,a,[role=button]') || b).click(); }, 500); return 'ok';
       } });
       const res = r && r.result;
       await hist(res === 'ok' ? '인증번호 받아 넣음 (원격 입력)' : '인증번호 받았는데 못 넣음 (' + res + ')');
@@ -177,7 +179,7 @@ async function otpMail(id, asked) {
     await st.set({ mailAt: Date.now() });
     const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [!!asked], func: async asked => {
       const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      const pick = re => [...document.querySelectorAll('button,a,[role=tab],[role=button],li,div,span,p')].filter(e => vis(e) && re.test((e.innerText || '').trim())).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
+      const pick = re => [...document.querySelectorAll('body *')].filter(e => vis(e) && re.test((e.innerText || '').trim())).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
       const tab = pick(/^이메일로\s*인증$/);
       if (!tab) return 'notab'; // 이메일 탭을 못 찾으면 아무것도 안 누름 (휴대전화 문자 요청을 잘못 누르지 않게)
       tab.click(); await new Promise(r => setTimeout(r, 800));
@@ -187,6 +189,16 @@ async function otpMail(id, asked) {
       b.click(); return how;
     } });
     const res = r && r.result;
+    try {
+      const [d] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+        const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const m = x => String(x || '').replace(/\d{4,}/g, '#').replace(/\S+@\S+/g, '@').slice(0, 14);
+        const T = [...new Set([...document.querySelectorAll('body *')].filter(e => vis(e) && !e.children.length && /인증|요청|완료|확인|로그인|전송|받기/.test(e.innerText || '') && (e.innerText || '').trim().length <= 14).map(e => e.tagName.toLowerCase() + ':' + m((e.innerText || '').trim())))].slice(0, 12);
+        const I = [...document.querySelectorAll('input')].filter(vis).map(e => (e.type || 'text') + (e.readOnly ? '(읽기)' : '') + (e.disabled ? '(막힘)' : '') + '/' + m(e.name || e.id) + '/' + m(e.placeholder) + (e.value ? '/값있음' : '')).slice(0, 6);
+        return { T, I, fr: document.querySelectorAll('iframe').length };
+      } });
+      await st.set({ otpDiag: { at: Date.now(), res, d: d && d.result } });
+    } catch (e) {}
     await hist(res === 'mail' ? '인증 메일 요청 누름' : res === 'remail' ? '인증 메일 재요청 누름' : '인증 메일 요청 버튼 못 찾음 (' + res + ')');
     if (res !== 'mail' && res !== 'remail') await st.set({ mailAt: 0 });
   } catch (e) {}
