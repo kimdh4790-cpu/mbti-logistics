@@ -214,20 +214,40 @@ async function autoLogin(id) {
     const { autoLoginAt, autoLoginOff, otpSentAt, reloginAt } = await st.get(['autoLoginAt', 'autoLoginOff', 'otpSentAt', 'reloginAt']);
     const asked = !!(reloginAt && Date.now() - reloginAt < 5 * 60e3); // 사람이 방금 DONWAY에서 '다시 로그인 시작'을 누름
     const may = asked || (!autoLoginOff && !(autoLoginAt && Date.now() - autoLoginAt < 60 * 60e3));
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [may], func: may => {
+    // 저장한 아이디·비번 (사용자 2026-12-21 카드 '저장해서 자동 입력'): 안드로이드 파이어폭스가 저장된 비번을 스스로 안 채워 매번 '비어 있음'으로 멈춤.
+    // 이 폰 안(확장 저장소)에만 두고 서버로 보내지 않음·기록에 안 남김. 쿠팡 로그인 화면(isLoginUrl)에서만 넣음.
+    // 넣고 눌렀는데 또 비번 화면이면 틀린 것 → 계정 잠김 방지로 자동 입력을 멈춤(credBad, 다시 저장하면 풀림)
+    const { cpCred, credBad, credTry, credN } = await st.get(['cpCred', 'credBad', 'credTry', 'credN']);
+    let tabUrl = ''; try { tabUrl = (await chrome.tabs.get(id)).url || ''; } catch (e) {}
+    const retried = !!(credTry && Date.now() - credTry < 90e3);
+    const cred = (may && !credBad && !retried && (credN || 0) < 2 && cpCred && cpCred.i && cpCred.p && isLoginUrl(tabUrl)) ? cpCred : null;
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [may && !retried, cred], func: (may, cred) => {
       const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
       const t = (document.body && document.body.innerText) || '';
       if (/인증\s*번호|인증\s*코드|2단계|OTP/i.test(t)) return 'otp';
       const pw = [...document.querySelectorAll('input[type=password]')].filter(vis);
       if (pw.length !== 1) return 'nopw';
       const id = [...document.querySelectorAll('input[type=text],input[type=email],input:not([type])')].filter(vis)[0];
+      let filled = false;
+      if (id && cred && (!id.value || !pw[0].value)) {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        for (const [e, v] of [[id, cred.i], [pw[0], cred.p]]) { set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }
+        filled = true;
+      }
       if (!id || !id.value || !pw[0].value) return 'empty';
       const b = [...document.querySelectorAll('button,input[type=submit]')].filter(vis).find(e => /^로그인$/.test((e.innerText || e.value || '').trim()));
       if (!b) return 'nobtn';
       if (!may) return 'wait';
-      b.click(); return 'clicked';
+      setTimeout(() => b.click(), filled ? 400 : 0); return filled ? 'filled' : 'clicked';
     } });
-    const res = r && r.result;
+    let res = r && r.result;
+    // 넣고 누른 직후(90초 안)에는 다시 누르지 않음. 칸이 비워져 있으면(쿠팡이 거절) 또는 두 번 넣고도 인증 화면에 못 가면 멈춤
+    if (((retried && res === 'empty') || (!retried && (credN || 0) >= 2 && res === 'empty')) && cpCred && !credBad && isLoginUrl(tabUrl)) {
+      await st.set({ credBad: true, credTry: 0 }); await hist('저장한 아이디·비번으로 로그인 안 됨 → 자동 입력 멈춤 (팝업에서 다시 저장)');
+      if (asked) await pull('nopw'); return;
+    }
+    if (res === 'filled') { await st.set({ credTry: Date.now(), credN: (credN || 0) + 1 }); await hist('저장한 아이디·비번 넣음'); res = 'clicked'; }
+    else if (res === 'otp' && (credTry || credN)) await st.set({ credTry: 0, credN: 0 });
     if (asked && /^(clicked|otp|empty|nopw|nobtn)$/.test(res || '')) await pull(res); // DONWAY 화면에 어디까지 됐는지 보여 줌
     if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); setTimeout(() => autoLogin(id), 8000); }
     else if (res === 'otp') {

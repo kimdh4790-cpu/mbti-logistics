@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'otpDiag', 'ck', 'touchAt', 'touchN', 'pkInfo']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'otpDiag', 'cpCred', 'credBad', 'ck', 'touchAt', 'touchN', 'pkInfo']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -29,6 +29,7 @@ async function show() {
   if (s.pkInfo && s.pkInfo.at) L.push(['기사별 시간대 건수 (' + t(s.pkInfo.at) + '): ' + (!s.pkInfo.found ? '\'피크별 상세\' 탭 못 찾음' + (s.pkInfo.tabs ? ' · 옆 탭: ' + (s.pkInfo.tabs.join(' / ') || (s.pkInfo.ri ? '없음' : '라이더 정보 탭도 없음')) : '') : s.pkInfo.n + '명 읽음' + (s.pkInfo.inline ? ' (라이더 표 안 칸)' : '') + (s.pkInfo.cols && s.pkInfo.cols.length ? ' · 칸 ' + s.pkInfo.cols.join(' / ') : '')), s.pkInfo.found && s.pkInfo.n ? '' : 'warn']);
   if (s.ck && s.ck.at) L.push(['로그인 쿠키 (' + t(s.ck.at) + '): 브라우저 닫으면 끝 ' + s.ck.sess + '개' + (s.ck.soon && s.ck.soon.length ? ' · 곧 끝남 ' + s.ck.soon.map(c => c.n + ' ' + t(c.e)).join(', ') : ' · 하루 안에 끝나는 것 없음'), '']);
   // 최근 기록 (밤새 끊겼을 때 언제·왜인지 보려고)
+  L.push(s.cpCred && s.cpCred.i ? (s.credBad ? ['쿠팡 로그인 정보: 저장한 것으로 로그인이 안 됐어요. 다시 저장해 주세요.', 'bad'] : ['쿠팡 로그인 정보: 저장됨 (풀리면 자동으로 넣어요)', 'ok']) : ['쿠팡 로그인 정보: 없음 (풀리면 폰에서 직접 로그인)', '']);
   if (s.otpDiag && s.otpDiag.d) L.push(['인증 화면 (' + t(s.otpDiag.at) + ' ' + s.otpDiag.res + '): 글자 ' + (s.otpDiag.d.T || []).join(' | ') + ' · 칸 ' + (s.otpDiag.d.I || []).join(' | ') + (s.otpDiag.d.fr ? ' · 틀 ' + s.otpDiag.d.fr : ''), '']);
   if (s.hist && s.hist.length) L.push(['최근 기록: ' + s.hist.slice(-8).reverse().map(h => t(h[0]) + ' ' + h[1]).join(' / '), '']);
   const sc = s.scout;
@@ -62,6 +63,15 @@ $('save').onclick = async () => {
   lines($('st'), [['저장했어요.', 'ok']]);
   setTimeout(show, 800);
 };
+// 쿠팡 아이디·비번: 이 폰의 확장 저장소에만 둠 (서버로 안 보냄, 화면에 다시 안 보여 줌)
+$('csave').onclick = async () => {
+  const i = $('cid').value.trim(), p = $('cpw').value;
+  if (!i || !p) { lines($('st'), [['아이디와 비밀번호를 둘 다 넣어 주세요.', 'bad']]); return; }
+  await chrome.storage.local.set({ cpCred: { i, p }, credBad: false, credTry: 0, credN: 0 });
+  $('cid').value = ''; $('cpw').value = '';
+  lines($('st'), [['로그인 정보를 저장했어요.', 'ok']]); setTimeout(show, 800);
+};
+$('cdel').onclick = async () => { await chrome.storage.local.remove(['cpCred', 'credBad', 'credTry', 'credN']); lines($('st'), [['로그인 정보를 지웠어요.', 'ok']]); setTimeout(show, 800); };
 $('now').onclick = async () => {
   lines($('st'), [['쿠팡이츠 화면으로 넘어가요. 2분 동안 그 화면을 그대로 두세요(탭·버튼이 저절로 눌려요). 그다음 이 창을 열어 확인하세요.', '']]);
   await chrome.runtime.sendMessage({ cmd: 'now' });
