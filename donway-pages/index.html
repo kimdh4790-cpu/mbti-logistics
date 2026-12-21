@@ -20797,6 +20797,49 @@ function _clRelogin(){
       toast('수집 폰에 보냈어요. 1~2분 기다려 주세요');_clLgPoll(0);
     }).catch(function(){toast('못 보냈어요. 다시 눌러 주세요');});
 }
+// 수집 폰 원격 실행 (사용자 2026-12-21 "일반폰으로도 돌릴 수 있게"): 평소 폰 DONWAY 화면에서 누르면 집에 있는 수집 폰이 1분 안에 받아서 실행. 한 줄짜리 작은 칸
+function _clCmdSt(d){
+  var q=null;try{q=JSON.parse((d&&d.cmdReq)||'null');}catch(e){}
+  if(!q||!q.at||Date.now()-q.at>20*60e3)return '';
+  var nm=q.c==='settle'?'정산서 받기':'지금 수집',t=d.autoAt?new Date(d.autoAt).getTime():0;
+  if(q.c==='now'&&t>q.at)return '수집됐어요 ('+_blHm(d.autoAt)+').';
+  if(q.got)return q.c==='settle'?'수집 폰이 받았어요. 정산서 화면을 읽는 중이에요. 새 파일이 있으면 2~3분 뒤 아래 정산서 파일 칸에 떠요.':'수집 폰이 받았어요. 읽는 중이에요 (1~3분).';
+  if(Date.now()-q.at>3*60e3)return '수집 폰이 3분 넘게 답이 없어요. 폰이 잠들었거나 파이어폭스가 닫혔을 수 있어요 (확장 1.1.23부터 돼요).';
+  return nm+' 요청을 보냈어요. 1분쯤 기다려 주세요.';
+}
+function _clCmdPoll(n){
+  var A=window._clA;if(!A||!A.did||n>16)return;
+  clearTimeout(window._clCmdT);
+  window._clCmdT=setTimeout(function(){
+    if(!document.getElementById('cl-cmd-st')||window._clA!==A)return;
+    _db.collection('delivery_sessions').where('dealerId','==',A.did).where('type','==','cp_live').get().then(function(qs){
+      var d=null;qs.forEach(function(x){d=x.data();});if(!d||window._clA!==A)return;
+      var ch=(A.doc||{}).autoAt!==d.autoAt,o=document.getElementById('cl-otp');
+      if(ch&&!(o&&o.value)){A.doc=d;_clAdminRender();}
+      else{A.doc=Object.assign({},A.doc||{},{cmdReq:d.cmdReq||''});var e2=document.getElementById('cl-cmd-st');if(e2)e2.textContent=_clCmdSt(A.doc);}
+      var q=null;try{q=JSON.parse(d.cmdReq||'null');}catch(e){}
+      if(q&&q.c==='now'&&d.autoAt&&new Date(d.autoAt).getTime()>q.at)return;
+      _clCmdPoll(n+1);
+    }).catch(function(){_clCmdPoll(n+1);});
+  },15000);
+}
+function _clCmd(c){
+  var A=window._clA,u=firebase.auth().currentUser;if(!A||!u){toast('다시 로그인해 주세요');return;}
+  u.getIdToken().then(function(tok){return fetch('/api/cp-cmd',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({dealerId:A.did,cmd:c})}).then(function(r){return r.json();});})
+    .then(function(j){
+      if(!(j&&j.ok)){toast((j&&j.error)||'못 보냈어요');return;}
+      A.doc=Object.assign({},A.doc||{},{cmdReq:JSON.stringify({c:c,at:j.at||Date.now()})});
+      var el=document.getElementById('cl-cmd-st');if(el)el.textContent=_clCmdSt(A.doc);
+      toast('수집 폰에 보냈어요');_clCmdPoll(0);
+    }).catch(function(){toast('못 보냈어요. 다시 눌러 주세요');});
+}
+function _clCmdHtml(){
+  var A=window._clA,d=(A&&A.doc)||{};if(!d.autoAt||d.needLogin)return '';
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><span style="font-size:12px;color:var(--text3)">수집 폰</span>'
+    +'<button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_clCmd(\'now\')">지금 수집</button>'
+    +'<button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_clCmd(\'settle\')">정산서 지금 받기</button>'
+    +'<div id="cl-cmd-st" style="flex-basis:100%;font-size:12px;font-weight:700;color:var(--text2)">'+_clCmdSt(d)+'</div></div>';
+}
 // 수집 폰 로그인 칸 (2026-12-17): 자동 수집 카드가 12/10에 빠지면서 인증번호 넣기·알림 버튼이 화면에 안 나오던 것 → 작은 칸으로 따로
 function _clLoginHtml(){
   var A=window._clA,d=(A&&A.doc)||{};if(!d.needLogin)return '';
@@ -20850,14 +20893,14 @@ function _clAdminRender(){
   if(A.hub&&names.indexOf(A.hub)<0)A.hub='';
   var h=_clCss()+'<div class="bs-card"><div class="bs-h">쿠팡이츠 실시간 현황</div><div class="bs-sub">쿠팡이츠 파트너 <b>실시간 현황</b>과 <b>라이더 현황</b>을 읽어 와요. 기사 앱 <b>실시간 현황</b> 탭에는 오늘 실적·피크타임·주간 실적과 기사 본인 줄만 보여요 (다른 기사 이름·연락처는 안 보여요).</div>';
   var _pd=_clPvPick(d);
-  if(!v){el.innerHTML=_clLoginHtml()+_cpFilesHtml()+_cpRsBox()+(_pd?_clCss()+_clPvAdminWrap(_pd,''):'<div class="bs-empty">하루치 정산 파일을 올리면 전날 현황이 여기에 떠요.</div>');return;} // 자동 수집 카드는 뺌 (쿠팡이 막아서 못 씀, 사용자 2026-12-10 '버튼 많다')
+  if(!v){el.innerHTML=_clLoginHtml()+_clCmdHtml()+_cpFilesHtml()+_cpRsBox()+(_pd?_clCss()+_clPvAdminWrap(_pd,''):'<div class="bs-empty">하루치 정산 파일을 올리면 전날 현황이 여기에 떠요.</div>');return;} // 자동 수집 카드는 뺌 (쿠팡이 막아서 못 씀, 사용자 2026-12-10 '버튼 많다')
   var pills=names.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+['',].concat(names).map(function(n){return '<button type="button" class="cl-pill'+(A.hub===n?' on':'')+'" onclick="_clHub(\''+esc(n).replace(/\\/g,'').replace(/'/g,'')+'\')">'+(n?esc(n):'전체')+'</button>';}).join('')+'</div>':'';
   // 거점(협력사)별 (2026-12-08 '배민처럼 거점 분리'): 거점 버튼을 누르면 오늘 실적·피크타임·주간도 그 거점 값(siteVals)으로
   var sv=A.hub&&S[A.hub]?Object.assign({},S[A.hub],{hubs:v.hubs}):v;
   h+=pills+_clTodayHtml(sv,d.autoAt)+'<div class="bs-sub" style="margin-top:-4px">'+(A.hub?(S[A.hub]?esc(A.hub)+' 거점 값이에요.':esc(A.hub)+' 거점 값이 아직 따로 안 들어와서 협력사 전체 값을 보여 줘요.'):'협력사 전체 값이에요. 거점 버튼을 누르면 거점별로 나눠 봐요.')+'</div>'+_clPeaksHtml(sv)+_clHubsHtml(v,A.hub?[A.hub]:null)+_clWeekHtml(sv)
     +'<div class="cl-h">라이더별 오늘 현황 <span style="font-weight:400;color:var(--text3);font-size:12px">(대리점만 보여요)</span></div>'+_clRidersAdminHtml(R,A.hub)+'</div>';
   if(_pd)h+='<div style="height:12px"></div>'+_clPvAdminWrap(_pd,A.hub);
-  el.innerHTML=_clLoginHtml()+_cpFilesHtml()+_cpRsBox()+h;
+  el.innerHTML=_clLoginHtml()+_clCmdHtml()+_cpFilesHtml()+_cpRsBox()+h;
 }
 
 // ── 쿠팡이츠 '라이더 현황' 붙여넣기 (사용자 2026-12-10 "이렇게.?" — 파트너 라이더 현황 화면 전체 복사)
