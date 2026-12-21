@@ -182,18 +182,20 @@ async function otpMail(id, asked) {
       const pick = re => [...document.querySelectorAll('body *')].filter(e => vis(e) && re.test((e.innerText || '').trim())).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
       const tab = pick(/^이메일로\s*인증$/);
       if (!tab) return 'notab'; // 이메일 탭을 못 찾으면 아무것도 안 누름 (휴대전화 문자 요청을 잘못 누르지 않게)
-      tab.click(); await new Promise(r => setTimeout(r, 800));
+      const tap = e => (e.closest('button,a,[role=button]') || e).click();
+      tap(tab); await new Promise(r => setTimeout(r, 1200));
+      // 12/21 폰 팝업 '인증 화면' 줄: 이메일 탭에는 처음부터 [인증 재요청]만 보임(span) → 그것도 누름 (3분에 한 번만)
       let b = pick(/^인증\s*(번호\s*)?(요청|받기|전송|발송)$/), how = 'mail';
-      if (!b && asked) { b = pick(/^인증\s*재요청$/); how = 'remail'; }
+      if (!b) { b = pick(/^인증\s*(번호\s*)?재\s*요청$/); how = 'remail'; }
       if (!b) return 'noreq';
-      b.click(); return how;
+      tap(b); return how;
     } });
     const res = r && r.result;
     try {
       const [d] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
         const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
         const m = x => String(x || '').replace(/\d{4,}/g, '#').replace(/\S+@\S+/g, '@').slice(0, 14);
-        const T = [...new Set([...document.querySelectorAll('body *')].filter(e => vis(e) && !e.children.length && /인증|요청|완료|확인|로그인|전송|받기/.test(e.innerText || '') && (e.innerText || '').trim().length <= 14).map(e => e.tagName.toLowerCase() + ':' + m((e.innerText || '').trim())))].slice(0, 12);
+        const T = [...new Set([...document.querySelectorAll('body *')].filter(e => vis(e) && !e.children.length && /인증|요청|완료|확인|로그인|전송|받기|발송|남은|초$|\d:\d\d/.test(e.innerText || '') && (e.innerText || '').trim().length <= 14).map(e => e.tagName.toLowerCase() + ':' + m((e.innerText || '').trim())))].slice(0, 12);
         const I = [...document.querySelectorAll('input')].filter(vis).map(e => (e.type || 'text') + (e.readOnly ? '(읽기)' : '') + (e.disabled ? '(막힘)' : '') + '/' + m(e.name || e.id) + '/' + m(e.placeholder) + (e.value ? '/값있음' : '')).slice(0, 6);
         return { T, I, fr: document.querySelectorAll('iframe').length };
       } });
