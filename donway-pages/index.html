@@ -18754,7 +18754,7 @@ function _bsDed(r,c){
   r.bk=c.bkT==='pct'?Math.round(base*c.bkV/100):Math.round((r.n||0)*c.bkV);
   r.df=c.dfT==='pct'?Math.round(base*c.dfV/100):Math.round((r.n||0)*c.dfV);
   r.ded=r.inc+r.emp+r.ind;
-  r.net=base-r.ded-r.bk-r.df;
+  r.net=base-r.ded-r.bk-r.df-(r.ti||0); // r.ti = 시간제보험(대리점이 기사별로 직접 넣은 금액, 주 문서 tiMan)
   r.rates={wh:c.wh,emp:c.emp,ind:c.ind,bkT:c.bkT,bkV:c.bkV,dfT:c.dfT,dfV:c.dfV};
   return r;
 }
@@ -19035,7 +19035,10 @@ function _bsWeekCalc(){
       var ga=_bsEvGate(c);
       var E=_dwEatsEvents([{week:doc.week,weekEnd:doc.weekEnd,count:r.n,rej:0,workDays:wd,dayN:dN,acc:r.na?0:r.acc==null?null:Math.round(r.acc*1000)/10,accLenient:!r.na}],{events:c.events,evAcc:ga.evAcc,evAvg:c.evAvg,evSets:ga.evSets,weekStart:3},(doc.evManual||{})[t]||{},[t,r.name],WKC);
       r.ev=E.total;r.evItems=E.items;r.margin-=r.ev;}
-    if(r.mission||r.ev){r.grossAll=r.gross+(r.mission||0)+r.ev;_bsDed(r,c);}
+    // 시간제보험 (사용자 2026-12-21 "시간제보험 추가, 수동으로 할 수 있게"): 대리점이 정산서에서 기사별로 금액을 직접 넣음 → 주 문서 tiMan[라이더]. 실지급에서만 뺌(세전·세금·회사마진 그대로)
+    r.ti=Math.max(0,Math.round(+((doc.tiMan||{})[t])||0));
+    if(r.mission||r.ev)r.grossAll=r.gross+(r.mission||0)+r.ev;
+    if(r.mission||r.ev||r.ti)_bsDed(r,c);
     r.margin+=r.df||0; // 대리점 수수료는 회사(대리점) 몫
     _dpApply(r,doc.week,doc.weekEnd,'bm',r.drv); // 일정산 선지급 차감 (달력 등록분, 2026-12-08)
     r.hubs=hb;
@@ -19189,9 +19192,9 @@ function _bsTaxRows(weeks,drvMap){
   var keep=window._bmWeekSel,acc={},order=[];
   try{weeks.forEach(function(w){window._bmWeekSel=w;_dhFilter(_bsWeekCalc(),_bsCampOf).forEach(function(r){
     var id=r.drv?r.drv.uid:'@'+r.key,o=acc[id];
-    if(!o){o=acc[id]={id:id,uid:r.drv?r.drv.uid:'',name:(r.drv&&r.drv.name)||r.name,bmIds:[],n:0,base:0,inc:0,emp:0,ind:0,bk:0,df:0,net:0,weeks:0};order.push(id);}
+    if(!o){o=acc[id]={id:id,uid:r.drv?r.drv.uid:'',name:(r.drv&&r.drv.name)||r.name,bmIds:[],n:0,base:0,inc:0,emp:0,ind:0,bk:0,df:0,ti:0,net:0,weeks:0};order.push(id);}
     if(o.bmIds.indexOf(r.name)<0)o.bmIds.push(r.name);
-    o.n+=r.n;o.base+=r.gross+(r.mission||0)+(r.ev||0);o.inc+=r.inc;o.emp+=r.emp;o.ind+=r.ind;o.bk+=r.bk;o.df+=r.df||0;o.net+=r.net;o.weeks++;});});}
+    o.n+=r.n;o.base+=r.gross+(r.mission||0)+(r.ev||0);o.inc+=r.inc;o.emp+=r.emp;o.ind+=r.ind;o.bk+=r.bk;o.df+=r.df||0;o.ti+=r.ti||0;o.net+=r.net;o.weeks++;});});}
   finally{window._bmWeekSel=keep;}
   return order.map(function(id){var o=acc[id],d=drvMap[o.uid]||{};
     var it=Math.round(o.inc*10/11),lt=o.inc-it;
@@ -19218,7 +19221,7 @@ window._bsTaxXlsx=function(scope){
     var head=['구분','성명','입사일','주민번호','연락처','배민 아이디','배달 건수','지급액(세전)','소득세('+itL+'%)','지방소득세('+ltL+'%)','고용보험('+c.emp+'%)','산재보험('+c.ind+'%)','세무 기장비','대리점 수수료','실지급액','은행','계좌번호','예금주','비고'];
     var aoa=[head],T={n:0,b:0,it:0,lt:0,e:0,i:0,k:0,f:0,net:0},miss=0;
     rows.forEach(function(x,i){var o=x.o,d=x.d,ssn=d.ssn?_bsSsnFull(d.ssn):'';if(!ssn)miss++;
-      aoa.push([i+1,o.name,d.joinDate||'',ssn,d.phone||'',o.bmIds.join(', '),o.n,R(o.base),x.it,x.lt,R(o.emp),R(o.ind),R(o.bk),R(o.df),R(o.net),d.bankName||'',d.accountNumber||d.bankAccount||'',d.accountHolder||'',(o.uid?'':'가입 기사 연결 안 됨')+(ssn?'':(o.uid?'주민번호 미입력':''))]);
+      aoa.push([i+1,o.name,d.joinDate||'',ssn,d.phone||'',o.bmIds.join(', '),o.n,R(o.base),x.it,x.lt,R(o.emp),R(o.ind),R(o.bk),R(o.df),R(o.net),d.bankName||'',d.accountNumber||d.bankAccount||'',d.accountHolder||'',[(o.uid?'':'가입 기사 연결 안 됨')+(ssn?'':(o.uid?'주민번호 미입력':'')),o.ti?'시간제보험 -'+R(o.ti)+'원 (실지급액에서 뺌)':''].filter(Boolean).join(' / ')]);
       T.n+=o.n;T.b+=o.base;T.it+=x.it;T.lt+=x.lt;T.e+=o.emp;T.i+=o.ind;T.k+=o.bk;T.f+=o.df;T.net+=o.net;});
     aoa.push(['합계','','','','','',T.n,R(T.b),T.it,T.lt,R(T.e),R(T.i),R(T.k),R(T.f),R(T.net),'','','','']);
     aoa.push([]);
@@ -19304,7 +19307,7 @@ function _bsRender(){
   // 기사별 정산서
   var dv=!!window._bsDrvView;
   h+='<div data-s="stmt" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"><div class="bs-h">기사별 정산서</div><div class="bs-seg" role="group" aria-label="보기"><button type="button" class="'+(dv?'':'on')+'" onclick="window._bsDrvView=false;_bsRender()">관리자 보기</button><button type="button" class="'+(dv?'on':'')+'" onclick="window._bsDrvView=true;_bsRender()">기사용 보기</button></div></div>'
-    +(dv?'<div class="bs-sub" data-s="stmt">기사 화면에 나가는 항목만 보여요 (미만 건 부족액, 어디서 어디로 메꿨는지, 날짜별 내역은 숨기고 초과분 금액은 플러스로 보여요. 공제는 항목·%·금액 모두 보여요).</div>':'')+'<div data-s="stmt" style="display:grid;gap:10px">'+list.map(function(r){return '<details class="st"><summary><div><b>'+esc(r.name)+'</b>'+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':r.noG?'보장 없는 구간 (처리비 지급)':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary><div class="bs-sb">'+_bsStmtHtml(r,doc,dv)+'</div></details>';}).join('')+'</div>';
+    +(dv?'<div class="bs-sub" data-s="stmt">기사 화면에 나가는 항목만 보여요 (미만 건 부족액, 어디서 어디로 메꿨는지, 날짜별 내역은 숨기고 초과분 금액은 플러스로 보여요. 공제는 항목·%·금액 모두 보여요).</div>':'')+'<div data-s="stmt" style="display:grid;gap:10px">'+list.map(function(r){return '<details class="st" data-bs-st="'+esc(r.key)+'"><summary><div><b>'+esc(r.name)+'</b>'+(r.mems?' <span class="bs-badge on">아이디 '+r.mems.length+'개 합산</span>':'')+'<div class="bs-sub">'+_bsW(r.n)+'건 · 수락률 '+(r.acc==null?'미입력':_bsPct(r.acc))+' · '+(r.off?'보장 미적용':r.on?'보장 단가 '+_bsW(r.rate)+'원':r.noG?'보장 없는 구간 (처리비 지급)':'')+'</div></div><div style="text-align:right"><div class="bs-sub">실지급액</div><b style="font-size:17px;color:#a07d22">'+_bsW(r.net)+'원</b></div></summary><div class="bs-sb">'+_bsStmtHtml(r,doc,dv)+'</div></details>';}).join('')+'</div>';
   b.innerHTML=h+'<div data-s="hist" id="bs-hist" style="display:grid;gap:12px">'+(window._bsSec==='hist'?_bsHistHtml():'')+'</div><div data-s="setup">'+_bsSettingsHtml()+'</div>';
   if(doc.sent&&doc.sent.at&&window._bsReadsWeek!==w+doc.sent.at){window._bsReadsWeek=w+doc.sent.at;
     // 화면 열 때 한 번: 최신 계산(미션 등)으로 기사 화면 갱신 후 열람 상태 불러오기
@@ -19391,6 +19394,21 @@ function _bsDedRows(r,R){
   if(r.df)h+=R('대리점 수수료 ('+(q.dfT==='pct'?'세전의 '+q.dfV+'%':'건당 '+_bsW(q.dfV)+'원 × '+_bsW(r.n)+'건')+')','−'+_bsW(r.df)+'원','m');
   return h;
 }
+// 시간제보험 줄: 대리점 정산서(이번 주 문서가 열려 있을 때)는 금액 넣는 칸, 기사용·지난 기록은 금액이 있을 때만 줄로 표시
+function _bsTiRow(r,R,doc,forDriver){
+  var ti=Math.round(+r.ti||0),edit=!forDriver&&r.key&&doc&&doc.riders&&doc.riders[r.key]&&!_dwIsDriverAcct();
+  if(!edit)return ti>0?R('시간제보험','−'+_bsW(ti)+'원','m'):'';
+  return R('시간제보험 <span class="bs-badge na">직접 입력</span>','<span style="display:inline-flex;align-items:center;gap:4px">−<input type="number" min="0" step="10" inputmode="numeric" value="'+(ti||'')+'" placeholder="0" onclick="event.stopPropagation()" onchange="_bsTiEdit(\''+String(r.key).replace(/\\/g,'\\\\').replace(/'/g,"\\'")+'\',this.value)" aria-label="'+esc(r.name)+' 시간제보험 금액" style="width:96px;min-height:44px;border:1px solid '+(ti?'#c9a84c':'var(--border)')+';border-radius:8px;background:var(--bg);color:var(--text);text-align:right;padding:2px 8px;font-size:14px">원</span>','m');
+}
+window._bsTiEdit=function(key,val){
+  var w=window._bmWeekSel,doc=(window._bmDocs||{})[w];if(!doc)return;
+  var v=Math.max(0,Math.round(parseFloat(String(val).replace(/,/g,''))||0));
+  doc.tiMan=Object.assign({},doc.tiMan||{});
+  if(v>0)doc.tiMan[key]=v;else delete doc.tiMan[key];
+  _bsSaveSla(w).then(function(){_bsRender();_bsPublish();
+    try{document.querySelectorAll('details.st[data-bs-st]').forEach(function(d){if(d.getAttribute('data-bs-st')===key)d.open=true;});}catch(e){}
+    toast(v>0?'시간제보험 '+_bsW(v)+'원을 뺐어요':'시간제보험을 지웠어요');}).catch(function(e){toast('저장 실패: '+e.message);});
+};
 // 지난 주 확인용 (사용자 2026-12-17 "지난주도 확인할 수 있게 해"): 초과분을 더했다면 실지급이 얼마 늘었을지. 보여 주기만 하고 지난 주 정산 금액은 그대로
 function _bsOvRefNet(r){if(!r.ovRef||!r.rates||r.rates.wh==null)return 0;var q=Object.assign({},r,{gross:r.gross+r.ovRef});_bsDed(q,r.rates);return q.net-r.net;}
 // 정산서 본문 (관리자·기사 공용)
@@ -19421,7 +19439,7 @@ function _bsStmtHtml(r,doc,forDriver){
     +_bsMissionRows(Object.assign({mission:0,missions:[]},r),R)
     +_bsEvRows(r,R,forDriver)
     +((r.mission||r.ev)?R('<b>세전 총액 ('+(r.mission&&r.ev?'미션·이벤트':r.ev?'이벤트':'미션')+' 포함)</b>','<b>'+_bsW(r.gross+(r.mission||0)+(r.ev||0))+'원</b>'):'')
-    +_bsDedRows(r,R)
+    +_bsDedRows(r,R)+_bsTiRow(r,R,doc,forDriver)
     +R('실지급액',_bsW(r.net)+'원','t')+_dpRows(r,R)+(forDriver?'':_dpSkipRows(r,R))+'</div>';
   var _sc=r.sla&&r.sla.can!=null;
   h+='<div style="display:grid;gap:8px"><h4>수락률 (SLA 기준)</h4><div class="bs-g4 bs-g5">'
@@ -19672,7 +19690,7 @@ window._bsPublish=function(verbose,send){
       var sum=_bmRiderSummary(doc,r.key,null,cur.peakTargets);
       var bm=JSON.parse(_bmDaysJson(doc,sum));
       bm.settle={name:r.name,n:r.n,can:r.can,fee:r.fee,rate:r.rate,tierMin:r.tierMin,on:r.on,off:r.off,na:!!r.na,noG:!!r.noG,flag:r.flag,acc:r.acc,sla:r.sla,accMin:r.accMin,gross:r.gross,extra:Math.max(0,r.extra),hasFb:r.hasFb,over:r.over||0,high:r.high||0,ovIn:r.ovIn||0,mode:r.mode,ovMin:r.ovMin,ovAmt:r.ovAmt,ovN:r.ovN, // 부족액(gap·low)·마이너스 추가지급은 기사에게 안 보냄 (2026-11-25)
-        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC(_bsCampOf(r)).tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:_bsEvGate(_bsC(_bsCampOf(r))).evAcc,evAvg:+_bsC(_bsCampOf(r)).evAvg||0,hubs:r.hubs||[],forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
+        tax:r.tax,inc:r.inc,loc:r.loc,emp:r.emp,ind:r.ind,bk:r.bk||0,df:r.df||0,ti:r.ti||0,ded:r.ded,net:r.net,rates:r.rates,cheer:r.cheer,next:r.next,tiers:_bsC(_bsCampOf(r)).tiers,updatedAt:new Date().toISOString(),sentAt:(doc.sent&&doc.sent.at)||'',mission:r.mission||0,missions:r.missions||[],ev:r.ev||0,evItems:(r.evItems||[]).map(function(x){return {name:x.name,type:x.type,ok:!!x.ok,ex:!!x.ex,amt:x.amt||0,note:x.note||'',hint:x.hint||'',from:x.from,min:x.min,days:x.days,wd:x.wd,unit:x.unit,steps:x.steps||null,dows:x.dows||null,dayCnt:x.dayCnt||null};}),evAcc:_bsEvGate(_bsC(_bsCampOf(r))).evAcc,evAvg:+_bsC(_bsCampOf(r)).evAvg||0,hubs:r.hubs||[],forAu:au,riderId:r.userId||'',dp:r.dp||[],dpSum:r.dpSum||0,pay:r.dpSum?r.pay:r.net};
       sentS[au]=bm.settle;
       var body={dealerId:did,driverUid:au,driverName:r.drv.name,period:_dwPeriodStr(),
         peaks:{am:sum.day.am,pm:sum.day.pm,eve:sum.day.eve,ngt:sum.day.ngt,etc:sum.day.etc},peakTargets:cur.peakTargets||{am:0,pm:0,eve:0,ngt:0},
