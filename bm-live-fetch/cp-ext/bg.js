@@ -17,7 +17,7 @@ const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
 // 20분마다 읽으면 그게 곧 새로고침이라, 따로 하던 20분 새로고침(touch)은 끔
-function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); quiet(st.get('needLogin').then(g => { if (g.needLogin) chrome.alarms.create('lreq', { periodInMinutes: 1 }); })); }
+function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); chrome.alarms.create('lreq', { periodInMinutes: 1 }); }
 
 // ── 로그인 오래 유지 (사용자 2026-12-16 "최대한 사람 손 없이"): 2단계 인증을 대신 넘기지는 않고, 정상 사용처럼 자주 들르기만 함
 // 1) 20분마다 열려 있는 실시간 현황 탭을 새로고침만 함 (읽기·누르기 없음). 쿠팡 로그인이 '안 쓰면 풀리는' 방식이면 이걸로 유지됨
@@ -104,10 +104,10 @@ chrome.tabs.onUpdated.addListener((id, ch, tab) => { const u = ch.url || (ch.sta
 // 인증번호 원격 입력 (사용자 2026-12-17 "폰은 집에 두는데"): 사람이 자기 폰 DONWAY 화면에 넣은 번호를 서버에서 받아 쿠팡 인증 칸에 채움.
 // 메일은 읽지 않음. 10초마다 최대 8분 기다림. 번호는 저장하지 않음
 // 서버에 묻기: 사람이 넣은 인증번호(code)·사람이 누른 '다시 로그인 시작'(relogin). res 를 주면 결과만 알려 줌
-async function pull(res) {
+async function pull(res, cmd) {
   try {
     const { key } = await st.get('key'); if (!key) return {};
-    const r = await fetch(API.replace('/api/cp-live-push', '/api/cp-otp-pull'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bm-Key': key }, body: JSON.stringify(res ? { res } : {}) });
+    const r = await fetch(API.replace('/api/cp-live-push', '/api/cp-otp-pull'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bm-Key': key }, body: JSON.stringify(res ? { res } : cmd ? { cmd: 1 } : {}) });
     return (await r.json()) || {};
   } catch (e) { return {}; }
 }
@@ -130,10 +130,18 @@ async function relogin() {
   setTimeout(async () => { try { const t = await chrome.tabs.get(id); if (t && t.url && !isLoginUrl(t.url) && /partner\.coupangeats\.com/.test(t.url)) { await pull('in'); await hist('이미 로그인돼 있음'); collect(false); } } catch (e) {} }, 25e3);
 }
 async function lreqTick() {
-  const { needLogin } = await st.get('needLogin');
-  if (!needLogin) { quiet(chrome.alarms.clear('lreq')); return; }
+  // 1.1.23 (사용자 2026-12-21 "일반폰으로도 돌릴 수 있게"): 로그인돼 있을 때도 1분마다 물어봄 → DONWAY 화면에서 사람이 누른 [지금 수집]·[정산서 지금 받기]를 받아 실행
   if (otpBusy) return; // 인증번호 기다리는 중엔 그쪽이 10초마다 같이 물어봄
-  const j = await pull(); if (j.relogin) await relogin();
+  const j = await pull('', true); if (j.relogin) await relogin();
+  if (j.cmd === 'now') { await hist('DONWAY에서 지금 수집 요청 받음'); await doNow(); }
+  if (j.cmd === 'settle') { await hist('DONWAY에서 정산서 받기 요청 받음'); await doSettle(); }
+}
+async function doNow() { await st.set({ scout: null, settleWant: null }); await collect(true); }
+async function doSettle() {
+  await st.set({ scout: null, settleWant: { at: Date.now() }, settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 여는 중…'] } });
+  const SD = 'https://partner.coupangeats.com/page/settlement-download';
+  let tabs = []; try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
+  if (tabs[0]) { await chrome.tabs.update(tabs[0].id, { url: SD, active: true }); } else await chrome.tabs.create({ url: SD, active: true });
 }
 let otpBusy = false, otpEnd = 0;
 async function otpWait(id) {
@@ -381,17 +389,13 @@ chrome.alarms.onAlarm.addListener(a => {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     // 1.1.2 폰(19:01): 하단 탭 읽기·정산서·1시간 차례가 겹쳐 서로 화면을 옮김 → 다른 일을 시키면 하단 탭 읽기는 끝냄
-    if (m && m.cmd === 'now') { await st.set({ scout: null, settleWant: null }); await collect(true); reply({ ok: true }); return; }
+    if (m && m.cmd === 'now') { await doNow(); reply({ ok: true }); return; }
     // 화면 쪽 5분 확인: 알람이 잠들었어도 1시간 넘었으면 이번 차례 실행 (알람도 다시 걸어 둠)
     if (m && m.cmd === 'tick') { const { tryAt } = await st.get('tryAt'); if (!tryAt || Date.now() - tryAt > (EVERY - 3) * 60e3) { if (tryAt && Date.now() - tryAt > 90 * 60e3) await hist('쉬었다 깨어남 (' + Math.round((Date.now() - tryAt) / 36e5 * 10) / 10 + '시간 동안 시도 없음)'); setup(); await collect(false); } return; }
     // 하단 탭 모두 읽기 (한 번, 사람이 팝업에서 누를 때만): 화면 글자만 모음, 쿠팡 쪽 값은 안 바꿈
     // 정산서만 지금 받기 (팝업 버튼, 2026-12-15 18:22 폰: 정산서 줄이 안 떠서 바로 시험할 길) — 정산서 화면을 열어 파일 주소만 읽음
     if (m && m.cmd === 'settleNow') {
-      await st.set({ scout: null, settleWant: { at: Date.now() }, settleRes: { at: Date.now(), n: 0, lines: ['정산서 화면 여는 중…'] } });
-      const SD = 'https://partner.coupangeats.com/page/settlement-download';
-      let tabs = []; try { tabs = await chrome.tabs.query({ url: 'https://partner.coupangeats.com/*' }); } catch (e) {}
-      if (tabs[0]) { await chrome.tabs.update(tabs[0].id, { url: SD, active: true }); } else await chrome.tabs.create({ url: SD, active: true });
-      reply({ ok: true }); return;
+      await doSettle(); reply({ ok: true }); return;
     }
     if (m && m.cmd === 'scout') { await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 }); await openDash(true); reply({ ok: true }); return; }
     if (!m || !m.kind) return;
