@@ -7834,6 +7834,22 @@ service cloud.firestore {
         return new Response(JSON.stringify({ok:true,at:_rlAt}),{headers:_rlH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_rlH}); }
     }
+    // 수집 폰 원격 실행 (사용자 2026-12-21 "일반폰으로도 돌릴 수 있게"): 대리점이 DONWAY 화면에서 누른 [지금 수집]·[정산서 지금 받기]를 적어 두면 수집 폰이 1분 안에 가져감
+    if (path === '/api/cp-cmd' && method === 'POST') {
+      const _ccH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      try {
+        const _ccB = await request.clone().json().catch(()=>({}));
+        const _ccDid = String(_ccB.dealerId||'');
+        const _ccC = _ccB.cmd === 'settle' ? 'settle' : _ccB.cmd === 'now' ? 'now' : '';
+        if (!_ccC || !_ccDid || /[\/?#\s]/.test(_ccDid) || _ccDid.length>80) return new Response(JSON.stringify({ok:false,error:'dealerId'}),{status:400,headers:_ccH});
+        if (!(await requireDealerOf(request, env, _ccDid))) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_ccH});
+        const _ccTok = await getAccessToken(env);
+        const _ccAt = Date.now();
+        const _ccW = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_ccDid}_cplive?updateMask.fieldPaths=cmdReq`,{method:'PATCH',headers:{'Authorization':`Bearer ${_ccTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{cmdReq:{stringValue:JSON.stringify({c:_ccC,at:_ccAt})}}})});
+        if (!_ccW.ok) return new Response(JSON.stringify({ok:false,error:'저장 실패'}),{status:500,headers:_ccH});
+        return new Response(JSON.stringify({ok:true,at:_ccAt,c:_ccC}),{headers:_ccH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_ccH}); }
+    }
     if (path === '/api/cp-otp-pull' && method === 'POST') {
       const _opH = {'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
       try {
@@ -7854,17 +7870,21 @@ service cloud.firestore {
         // 수집 폰이 '다시 로그인' 결과를 알려 줌 (눌렀음·인증번호 화면·아이디 비어 있음 등) → 대리점 화면에 그대로 보여 줌
         const _opB = await request.clone().json().catch(()=>({}));
         if (_opB && _opB.res) { await _opPatch('loginRes', JSON.stringify({r:String(_opB.res).replace(/[^a-z]/g,'').slice(0,12),at:Date.now()})); return new Response(JSON.stringify({ok:true}),{headers:_opH}); }
-        const _opR = await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?mask.fieldPaths=otpCode&mask.fieldPaths=loginReq`,{headers:{'Authorization':`Bearer ${_opTok}`}});
+        const _opR = await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?mask.fieldPaths=otpCode&mask.fieldPaths=loginReq&mask.fieldPaths=cmdReq`,{headers:{'Authorization':`Bearer ${_opTok}`}});
         const _opFl = _opR.ok ? ((await _opR.json()).fields||{}) : {};
         let _opO = null; try { _opO = JSON.parse(_opFl.otpCode?.stringValue || 'null'); } catch(e) {}
         // 사람이 DONWAY 화면에서 [수집 폰 다시 로그인 시작]을 누른 요청 (15분 안, 한 번만 전달)
         let _opQ = null; try { _opQ = JSON.parse(_opFl.loginReq?.stringValue || 'null'); } catch(e) {}
         const _opRe = !!(_opQ && _opQ.at && !_opQ.got && Date.now() - (+_opQ.at||0) < 15*60e3);
         if (_opRe) await _opPatch('loginReq', JSON.stringify({at:+_opQ.at,got:Date.now()}));
-        if (!_opO || !_opO.c) return new Response(JSON.stringify({ok:true,code:'',relogin:_opRe}),{headers:_opH});
+        // 사람이 누른 [지금 수집]·[정산서 지금 받기] (15분 안, 한 번만 전달, 확장 1.1.23부터 cmd:1 로 물어봄)
+        let _opC = null; try { _opC = JSON.parse(_opFl.cmdReq?.stringValue || 'null'); } catch(e) {}
+        const _opCmd = (_opB && _opB.cmd && _opC && _opC.at && !_opC.got && (_opC.c==='now'||_opC.c==='settle') && Date.now() - (+_opC.at||0) < 15*60e3) ? _opC.c : '';
+        if (_opCmd) await _opPatch('cmdReq', JSON.stringify({c:_opCmd,at:+_opC.at,got:Date.now()}));
+        if (!_opO || !_opO.c) return new Response(JSON.stringify({ok:true,code:'',relogin:_opRe,cmd:_opCmd}),{headers:_opH});
         await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?updateMask.fieldPaths=otpCode`,{method:'PATCH',headers:{'Authorization':`Bearer ${_opTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{otpCode:{stringValue:''}}})});
         const _opFresh = Date.now() - (+_opO.at||0) < 5*60e3;
-        return new Response(JSON.stringify({ok:true,code:_opFresh?String(_opO.c):'',relogin:_opRe}),{headers:_opH});
+        return new Response(JSON.stringify({ok:true,code:_opFresh?String(_opO.c):'',relogin:_opRe,cmd:_opCmd}),{headers:_opH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_opH}); }
     }
 
