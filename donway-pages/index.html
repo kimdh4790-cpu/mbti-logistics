@@ -14828,7 +14828,7 @@ function _cpRpAdj(cfg,d){
 //  예전: 화면에 들고 있던 설정(못 불러왔으면 기본값) 전체로 dwEatsCfg를 통째로 바꿔 이벤트·친구 초대 등록이 지워질 수 있었음
 function _dwEatsCfgSync(did){
   return _db.collection('companies').doc(did).get().then(function(d){
-    var x=(d&&d.exists&&d.data())||{};if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=x.dwEatsCfg||{};_COMPANY_CFG.dwRefPairs=Array.isArray(x.dwRefPairs)?x.dwRefPairs:[];
+    var x=(d&&d.exists&&d.data())||{};if(typeof _COMPANY_CFG!=='undefined'){if(!_COMPANY_CFG)_COMPANY_CFG={};_COMPANY_CFG.dwEatsCfg=x.dwEatsCfg||{};_COMPANY_CFG.dwRefPairs=Array.isArray(x.dwRefPairs)?x.dwRefPairs:[];_COMPANY_CFG.dwTlPay=Array.isArray(x.dwTlPay)?x.dwTlPay:[];
       ['companyName','name','createdAt'].forEach(function(k){if(x[k]!=null&&_COMPANY_CFG[k]==null)_COMPANY_CFG[k]=x[k];});} // 모이담 판별·가입일용 (메뉴 분기에 쓰는 services 등은 넣지 않음)
   },function(){throw new Error('쿠팡이츠 설정을 불러오지 못해 저장을 멈췄어요. 새로고침 후 다시 해 주세요');});
 }
@@ -14929,6 +14929,20 @@ function _dwBdTxt(b){return b.label?b.label:(b.count+'건 × '+Math.round(+b.rat
 //  회사 수입(최종) = 부가세(쿠팡 지급 × 10%) + 마진 − 추가지급 − 이벤트 (사용자 확정 2026-12-04: 부가세·마진 모두 라이더별 실지급액 기준)
 //  days=[{date,orders,amount}], coupang=엑셀 정산금액 합(부가세 포함), coupangEx=부가세 제외 쿠팡 지급,
 //  opts.weekCp={주시작일:그 주 쿠팡 지급(부가세 제외)} — 없는 주는 남은 금액을 건수 비율로 나눔
+// 팀장 수당 (사용자 2026-12-22 "류근복 팀장수당 낼부터 적용되게 정산서에 칸", "주", "익일정산과 무관하게 프모처럼", "관리자가 등록할 수 있게"):
+//  대리점이 기사·주 금액·시작일(끝나는 날은 선택)을 등록 → 회사 문서 dwTlPay[{name,amt,from,to}] (설정 저장과 따로, 친구 초대 등록처럼)
+//  시작일이 든 주(수~화)부터 주 정산서에 이벤트 줄 '팀장 수당'으로 한 주 한 번. 세전에 더해 공제하고 회사 수입에서 빠짐(이벤트와 같음). 수락률·일평균 조건 없음. 익일 정산서에는 안 들어감. 이츠만(배민은 _dwEatsEvents를 직접 불러 영향 없음)
+function _dwTlStore(){var a=(typeof _COMPANY_CFG!=='undefined'&&_COMPANY_CFG&&Array.isArray(_COMPANY_CFG.dwTlPay))?_COMPANY_CFG.dwTlPay:[];
+  return a.filter(function(x){return x&&x.name&&+x.amt>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.from||''));}).map(function(x){return {name:String(x.name),amt:Math.round(+x.amt),from:String(x.from),to:/^\d{4}-\d{2}-\d{2}$/.test(String(x.to||''))?String(x.to):''};});}
+// 이름 맞추기: 등록 이름에 숫자 4자리가 붙어 있으면 정확히 같을 때만, 없으면 숫자 뗀 이름이 같을 때
+function _dwTlHit(reg,rider){var B=function(v){return String(v==null?'':v).replace(/\s/g,'');},a=B(reg),b=B(rider);if(!a||!b)return false;return a===b||(!/\d{4}$/.test(a)&&a===b.replace(/\d{4}$/,''));}
+function _dwTlItems(weeks,cfg,rider,list){
+  var L=(list||_dwTlStore()).filter(function(x){return _dwTlHit(x.name,rider);}),items=[],ws=cfg&&cfg.weekStart;
+  (weeks||[]).forEach(function(w){if(!w||!w.week)return;var sum=0;
+    L.forEach(function(x){if(w.week<_dwEatsWeekKey(x.from,ws))return;if(x.to&&w.week>_dwEatsWeekKey(x.to,ws))return;sum+=x.amt;});
+    if(sum>0)items.push({id:'tl',type:'tl',name:'팀장 수당',week:w.week,weekEnd:w.weekEnd||'',ok:true,amt:sum,note:'주 '+sum.toLocaleString()+'원',hint:''});});
+  return items;
+}
 function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
   var byWeek={}, wRej={}, wDays={}, wDayN={}, noDate=0, wPc={}, wPcOn={}, wPcMiss={}, wAN={}, wAMiss={};
   (days||[]).forEach(function(d){
@@ -14992,6 +15006,7 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
   var base=weeks.reduce(function(s,w){return s+w.basePay;},0), over=weeks.reduce(function(s,w){return s+w.overPay;},0), margin=weeks.reduce(function(s,w){return s+w.margin;},0);
   // 이벤트는 프로모션 판정 건수로 (실적 기준 주: 쿠팡 실적 건수, 수락률도 실적 완료 ÷ (실적 완료 + 거절) — 쿠팡 라이더 현황과 같은 식)
   var evr=_dwEatsEvents(weeks.map(function(w){var o=Object.assign({},w,{count:w.pc});if(w.pcOn&&!('acc' in w))o.acc=_dwEatsAcc(w.pcRaw,w.rej);return o;}),cfg,(opts&&opts.manual)||{},opts&&opts.rider,opts&&opts.wkCnt);
+  _dwTlItems(weeks,cfg,opts&&opts.rider,opts&&opts.tl).forEach(function(x){evr.items.push(x);evr.total+=x.amt;}); // 팀장 수당 (2026-12-22)
   var gross=base+over+evr.total;
   var tax=Math.round(gross*cfg.taxRate);
   var incomeTax=(cfg.taxType!=='all'&&cfg.taxRate>0)?Math.round(gross*cfg.taxRate*(3/3.3)):0;
@@ -15249,6 +15264,7 @@ function _dwEvRefDates(e,rider){
 function _dwEvDateList(v){return String(v||'').split(/[\s,]+/).map(function(s){s=s.replace(/[./]/g,'-');var m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);return m?m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2):'';}).filter(Boolean);}
 function _dwEvLabel(e){
   var W=function(n){return Math.round(+n||0).toLocaleString();};
+  if(e.type==='tl')return '등록한 기사만 · 주 한 번';
   if(e.type==='per')return '주 '+(+e.from||1)+'건부터 건당 '+W(e.amt)+'원';
   if(e.type==='week')return '주 '+(+e.days||0)+'일 출근 + '+(+e.min||0)+'건 이상 '+W(e.amt)+'원';
   if(e.type==='att')return '주 '+_dwEvSteps(e).map(function(s){return s.d+'일 '+W(s.a)+'원';}).join(' / ')+((+e.min||0)?' ('+e.min+'건 이상)':'')+' · 높은 단계 1개';
@@ -15613,9 +15629,9 @@ function _cpWkOver(x){return !!(x&&x.weekEnd&&x.weekEnd<new Date(Date.now()+9*36
 // 정산서 이벤트 줄은 결과만: '적용 +금액' / '미달' (사용자 2026-12-16 '미달이면 미달 적용이면 적용') — 계산 내용(note)은 대리점 '이벤트 달성' 표에서만
 function _cpEvItemsLbl(r){return _cpEvSort(_cpOverItems(r,_dwEatsCfg()).concat(r.evItems||[])).map(function(x){return Object.assign({},x,{name:_cpEvNo(x)+x.name+(x.week?' ('+x.week.slice(5).replace('-','.')+'~)':''),note:'',hint:_cpWkOver(x)&&!x.prog?'':x.hint});});}
 function _cpEvCard(results,c,did,ym){
-  if(!_dwEvAll(c).length)return '';
+  if(!_dwEvAll(c).length)return _dwTlCard(results);
   var hasMan=_dwEvAll(c).some(function(e){return e.type==='manual';}),man=window._dwEvManual||{};
-  var EV=_dwEvAll(c);
+  var EV=_dwEvAll(c);if(_dwTlStore().length)EV=EV.concat([{id:'tl',type:'tl',name:'팀장 수당'}]);
   var head='<th>기사</th>'+EV.map(function(e){return '<th>'+esc(e.name||_DW_EV_TYPES[e.type])+'<div style="font-weight:400;font-size:10px">'+esc(_dwEvLabel(e))+'</div></th>';}).join('')+'<th>이벤트 합계</th>';
   var rows=results.map(function(r){
     return '<tr><td class="nm">'+esc(r.name)+'</td>'+EV.map(function(e,i){
@@ -15623,14 +15639,61 @@ function _cpEvCard(results,c,did,ym){
       var lines=its.map(function(x){return '<div style="font-size:10px;color:var(--text3);font-weight:400">'+(x.week?esc(x.week.slice(5).replace('-','.'))+'~ ':'')+(x.ok?'<span style="color:#15803d">달성</span> ':'미달 ')+esc(x.note||'')+(x.hint?'<br><span style="color:#1d4ed8">'+esc(x.hint)+'</span>':'')+'</div>';}).join('');
       var inp=e.type==='manual'?'<div style="margin-top:4px"><input type="number" min="0" inputmode="numeric" data-evm="1" data-name="'+esc(r.name)+'" data-ev="'+esc(id)+'" value="'+(+((man[r.name]||{})[id])||0)+'" aria-label="'+esc(r.name)+' '+esc(e.name||'')+' 달성 횟수" style="width:64px"> 회</div>'
         :e.type==='ref'?_dwRefWho(e,r.name):'';
+      if(e.type==='tl'&&!its.length)return '<td><span class="bs-sub">-</span></td>';
       if(e.type==='ref'&&!its.length)return '<td><span class="bs-sub">초대 등록 없음</span>'+inp+'</td>';
       return '<td>'+(sum?'<b style="color:#15803d">+'+_bsW(sum)+'</b>':'<span class="bs-badge na">미달</span>')+lines+inp+'</td>';}).join('')+'<td class="gold">+'+_bsW(r.ev||0)+'</td></tr>';
   }).join('');
   return '<div class="bs-card" data-s="settle"><div class="bs-h">이벤트 달성</div><div class="bs-sub">주별 건수·출근일·수락률('+((c.evSets||[]).length?'기준은 그 주에 적용되는 기간 설정대로':'기준 '+(c.evAcc?c.evAcc+'% 이상, 수락률 = 건수 ÷ (건수 + 거절)':'없음'))+')로 판정해요. 이벤트 금액은 세전에 더해 공제하고 회사 수입에서 빠져요.</div>'
     +'<div class="bs-box"><table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
     +(hasMan?'<div><button class="bs-btn" type="button" style="min-height:44px" onclick="_dwEvManualSave(\''+did+'\',\''+ym+'\')">달성 횟수 저장</button></div>':'')
-    +'</div>'+_dwRefCard('dw',c,_dwEatsWeekLabel(c.weekStart),results);
+    +'</div>'+_dwRefCard('dw',c,_dwEatsWeekLabel(c.weekStart),results)+_dwTlCard(results);
 }
+// 팀장 수당 등록 카드 (이츠 정산 > 정산, 친구 초대 등록 아래)
+function _dwTlCard(results){
+  var L=_dwTlStore(),md=function(d){return String(d||'').slice(5).replace('-','.');},DV=window._cpDrvs||[],ws=_dwEatsCfg().weekStart;
+  var td=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+  var rows=L.length?L.map(function(x,i){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;border-top:1px solid var(--border);padding:6px 0"><span><b>'+esc(x.name)+'</b> · 주 '+_bsW(x.amt)+'원 · '+md(_dwEatsWeekKey(x.from,ws))+' 주부터'+(x.to?' '+md(_dwEatsWeekKey(x.to,ws))+' 주까지':'')+'</span>'
+    +'<button type="button" onclick="_dwTlDel('+i+')" aria-label="'+esc(x.name)+' 팀장 수당 삭제" style="min-height:40px;min-width:44px;border:none;background:#fee2e2;color:#dc2626;border-radius:8px;cursor:pointer">삭제</button></div>';}).join(''):'<div class="bs-sub">아직 등록한 팀장이 없어요</div>';
+  return '<div class="bs-card" data-s="settle"><div class="bs-h">팀장 수당 등록</div>'
+    +'<div class="bs-sub">기사 이름·주 금액·시작일을 넣고 \'등록\'을 누르세요. 시작일이 든 주(한 주 = '+esc(_dwEatsWeekLabel(ws))+')부터 매주 주 정산서에 \'팀장 수당\' 줄로 들어가요. 이벤트처럼 세전에 더해 공제하고, 익일 정산서에는 안 들어가요. 금액을 바꾸려면 같은 이름으로 다시 등록하세요. 그만 줄 때는 끝나는 날을 넣어 다시 등록하세요(삭제하면 지난 주 정산서를 다시 열 때도 빠져요).</div>'
+    +'<div style="margin:8px 0">'+rows+'</div>'
+    +'<datalist id="dw-tl-names">'+_dwRefNames(results||[],DV).map(function(n){return '<option value="'+esc(n)+'">';}).join('')+'</datalist>'
+    +'<div id="dw-tl-new" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'
+    +'<input type="text" list="dw-tl-names" class="dw-tl-nm" placeholder="기사 이름" aria-label="팀장 기사 이름" style="min-height:44px;min-width:0">'
+    +'<input type="number" min="0" step="1000" inputmode="numeric" class="dw-tl-amt" placeholder="주 금액 (원)" aria-label="주 팀장 수당 금액" style="min-height:44px;min-width:0">'
+    +'<label class="bs-sub" style="display:grid;gap:2px">시작일<input type="date" class="dw-tl-from" value="'+td+'" aria-label="시작일" style="min-height:44px;min-width:0"></label>'
+    +'<label class="bs-sub" style="display:grid;gap:2px">끝나는 날 (비우면 계속)<input type="date" class="dw-tl-to" aria-label="끝나는 날" style="min-height:44px;min-width:0"></label>'
+    +'<button type="button" class="bs-btn" style="min-height:44px;grid-column:1/-1" onclick="_dwTlAdd()">팀장 수당 등록</button></div></div>';
+}
+// 등록·삭제: 회사 문서 dwTlPay에 한 건씩 (arrayUnion/arrayRemove). 같은 이름은 새 값으로 바꿈
+function _dwTlPut(rmMatch,add,msg){
+  var did=_CU.dealerId||_CU.uid||'',FV=firebase.firestore.FieldValue,ref=_db.collection('companies').doc(did);
+  return _dwEatsCfgSync(did).then(function(){
+    var rm=((_COMPANY_CFG&&_COMPANY_CFG.dwTlPay)||[]).filter(rmMatch);
+    return rm.length?ref.update({dwTlPay:FV.arrayRemove.apply(FV,rm)}):null;
+  }).then(function(){return add?ref.update({dwTlPay:FV.arrayUnion(add)}):null;
+  }).then(function(){return _dwEatsCfgSync(did);}).then(function(){
+    var ok=add?_dwTlStore().some(function(x){return x.name===add.name&&x.amt===add.amt&&x.from===add.from;}):true;
+    toast(ok?msg:'저장이 확인되지 않았어요. 새로고침 후 다시 해 주세요');_dwDeliveryLoad(did,window._dwSettleYm);
+  }).catch(function(e){toast('저장 실패: '+e.message);});
+}
+window._dwTlAdd=function(){
+  if(_dwIsDriverAcct())return;
+  var box=document.getElementById('dw-tl-new');if(!box)return;
+  var nm=String(box.querySelector('.dw-tl-nm').value||'').trim().slice(0,30),amt=Math.round(+box.querySelector('.dw-tl-amt').value||0),from=_dwEvDateList(box.querySelector('.dw-tl-from').value)[0],to=_dwEvDateList(box.querySelector('.dw-tl-to').value)[0]||'';
+  if(!nm){toast('기사 이름을 넣어 주세요');return;}
+  if(!(amt>0)){toast('주 금액을 넣어 주세요');return;}
+  if(!from){toast('시작일을 골라 주세요');return;}
+  if(to&&to<from){toast('끝나는 날이 시작일보다 빨라요');return;}
+  var add={name:nm,amt:amt,from:from,at:new Date().toISOString()};if(to)add.to=to;
+  _dwTlPut(function(x){return x&&String(x.name)===nm;},add,nm+' 팀장 수당 주 '+amt.toLocaleString()+'원을 등록했어요');
+};
+window._dwTlDel=function(i){
+  if(_dwIsDriverAcct())return;
+  var x=_dwTlStore()[i];if(!x)return;
+  if(!confirm(x.name+' 팀장 수당 등록을 지울까요?\n지난 주 정산서를 다시 열면 그 주 수당도 빠져요. 그만 줄 때는 끝나는 날을 넣어 다시 등록하는 쪽이 안전해요.'))return;
+  _dwTlPut(function(y){return y&&String(y.name)===x.name&&String(y.from)===x.from&&Math.round(+y.amt)===x.amt;},null,x.name+' 팀장 수당을 지웠어요');
+};
 // 친구 초대 등록 (사용자 2026-12-08): 초대한 기사 칸에서 초대받은 기사 이름 + 날짜를 넣어 등록 → 이벤트 설정 pairs에 저장
 //  두 기사 모두 초대일이 든 주부터 N주 동안, 각자 그 주 건수가 기준 이상이면 1명당 금액 확정 (판정은 이벤트 계산 _dwEatsEvents)
 // 표 칸: 누구를 초대했는지/누구의 초대인지 (등록은 아래 '친구 초대 등록' 카드)
