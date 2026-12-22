@@ -18447,7 +18447,7 @@ function _bmMatchDriver(rd){
 }
 // 쿠팡이츠 기사 현황용 매칭 (사용자 2026-12-22 신우철4978 '미매칭' — 기사 관리에는 등록돼 있음)
 //  같은 이름 문서가 여럿이면(삭제했다 다시 등록·중복 가입) _bmMatchDriver는 못 고름 → 세무사 엑셀(_dwTaxMatch)과 같은 순서로 한 명을 고름
-//  ① 삭제한 기사 빼기(살아 있는 기사가 있을 때) ② 같은 계정 중복은 하나로 ③ 쿠팡이츠·둘 다 소속 우선 ④ 엑셀 이름 끝 4자리 = 연락처 끝 4자리
+//  ① 삭제·탈퇴·퇴직한 기사 빼기(살아 있는 기사가 있을 때 — 사용자 2026-12-22 "탈퇴했다가 다시 등록") ② 같은 계정 중복은 하나로 ③ 쿠팡이츠·둘 다 소속 우선 ④ 엑셀 이름 끝 4자리 = 연락처 끝 4자리
 //  그래도 여럿이면 연결 안 함(다른 사람에게 건수가 가면 안 됨). 배민 쪽 _bmMatchDriver는 그대로
 function _cpMatchDriver(rd){
   var all=window._cpaDrvAll;if(!all||!all.length)return _bmMatchDriver(rd);
@@ -22245,7 +22245,7 @@ function _daCpePage(){
   if(!_db)return;
   _db.collection('drivers').where('dealerId','==',did).get().then(function(snap){
     var seen={};window._daDrivers=[];window._cpaDrvAll=[];
-    snap.forEach(function(doc){var d=doc.data(),u=d.uid||d.userId||doc.id;window._cpaDrvAll.push({uid:u,name:(d.name||d.driverName||''),camp:d.camp||'',phone:d.phone||'',del:!!d.dlvDeleted,plat:String(d.platform||d.deliveryPlatform||'')});if(seen[u])return;seen[u]=1;window._daDrivers.push({uid:u,name:(d.name||d.driverName||''),camp:d.camp||''});});
+    snap.forEach(function(doc){var d=doc.data(),u=d.uid||d.userId||doc.id;window._cpaDrvAll.push({uid:u,name:(d.name||d.driverName||''),camp:d.camp||'',phone:d.phone||'',del:!!d.dlvDeleted||d.is_active===false||['탈퇴','퇴직','거부'].indexOf(d.status||'')>=0,plat:String(d.platform||d.deliveryPlatform||'')});if(seen[u])return;seen[u]=1;window._daDrivers.push({uid:u,name:(d.name||d.driverName||''),camp:d.camp||''});});
   }).catch(function(){window._daDrivers=window._daDrivers||[];}).then(function(){return _dhLoad(did);}).then(function(){return _daCpLoad(did);});
 }
 // 저장된 쿠팡이츠 월 문서를 모두 읽어 기사 × 날짜 표로 정리 → window._cpaData={byName:{이름:{name,days:{날짜:{done,rej}}}}, weeks:[주 시작일...]}
