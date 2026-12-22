@@ -30,3 +30,6 @@ test('배민만 소속인 같은 이름은 뒤로, 한 명뿐이면 그대로', 
   assert.strictEqual(make([D('x', '정교현', '010-7710-6776')])._cpMatchDriver({ name: '정교현6776' }).uid, 'x');
   assert.strictEqual(make([D('x', '정교현', '010-7710-6776')])._cpMatchDriver({ name: '없는사람' }), null);
 });
+test('탈퇴했다가 다시 등록: 화면에서 읽을 때 탈퇴·퇴직 문서도 빠지는 기사로 표시', () => {
+  assert.ok(/del:!!d\.dlvDeleted\|\|d\.is_active===false\|\|\['탈퇴','퇴직','거부'\]\.indexOf\(d\.status\|\|''\)>=0/.test(src));
+});
