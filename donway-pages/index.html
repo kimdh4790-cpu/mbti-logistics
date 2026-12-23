@@ -15100,11 +15100,15 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
       }else if(e.type==='att'){
         // 출근 일수 단계 (예: 주 4일 1만 · 5일 3만 · 6일 10만) — 도달한 단계 중 가장 높은 한 가지만
         var st=_dwEvSteps(e),mn=Math.max(0,+e.min||0),cur=null,nx=null;
-        st.forEach(function(s){if(w.workDays>=s.d)cur=s;else if(!nx)nx=s;});
+        // 일평균 조건이 있으면 단계마다 주 건수 기준 = 일평균 × 그 단계 출근일 (35건이면 4일 140·5일 175·6일 210건). 출근일과 건수를 둘 다 채운 가장 높은 단계 하나
+        //  (사용자 2026-12-23 '이창현 주4일 출근이벤트 적용안되?', '전기사 모두 적용되게' — 예전엔 모든 단계에 주 210건)
+        var stNeed=function(s){return avgN?Math.ceil(avgN*s.d):0;},dOk=null;
+        st.forEach(function(s){if(w.workDays>=s.d){dOk=s;if(w.count>=stNeed(s))cur=s;}else if(!nx)nx=s;});
         it.steps=st;it.days=0;
-        it.note=w.workDays+'일 출근'+(mn?' · '+w.count+'건 (기준 '+mn+'건 이상)':'')+(cur?' → '+cur.d+'일 단계':'');
-        if(cur&&w.count>=mn&&aok){it.ok=true;it.amt=cur.a;it.unit=cur.a;}
-        else if(cur&&w.count>=mn){it.note+=gt;}
+        it.note=w.workDays+'일 출근'+(mn?' · '+w.count+'건 (기준 '+mn+'건 이상)':'')+(cur?' → '+cur.d+'일 단계'+(avgN?' (주 '+stNeed(cur)+'건 이상)':''):'');
+        if(cur&&w.count>=mn&&ap){it.ok=true;it.amt=cur.a;it.unit=cur.a;}
+        else if(cur&&w.count>=mn){it.note+=gateTxt(ap,a,1e9,0);}
+        else if(!cur&&dOk&&avgN){it.note+=' · 주 '+w.count+'건 ('+st[0].d+'일 단계 기준 주 '+stNeed(st[0])+'건 미만), 미적용';}
         if(nx)it.hint='출근 '+(nx.d-w.workDays)+'일 더 하면 '+W(nx.a)+'원'+(cur&&it.ok?' (지금 '+W(cur.a)+'원)':'')+(mn&&w.count<mn?' · '+(mn-w.count)+'건 더':'');
         else if(cur&&w.count<mn)it.hint=(mn-w.count)+'건 더 하면 '+W(cur.a)+'원';
       }else if(e.type==='dow'){

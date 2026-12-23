@@ -35,7 +35,7 @@ test('12/16 주(새 전단): 출근 단계 + 요일, 주 210건 미만이면 이
   assert.strictEqual(got(r, 'fl-dow3'), 30000);
   assert.strictEqual(got(r, 'ev6d200'), 0);
   const r2 = run(week('2026-12-16', [34, 34, 34, 34, 34, 34, 0]), cfg());
-  assert.strictEqual(r2.ev, 0);
+  assert.strictEqual(r2.ev, 30000); // 6일 출근·204건 → 6일 단계(210건)는 미달, 5일 단계(175건) 3만 (2026-12-23 단계별 건수 기준)
   assert.strictEqual(r2.over, (204 - 150) * 1700);
 });
 test('두 주가 한 달 정산에 같이 있어도 주마다 자기 기간 규칙', () => {
@@ -43,7 +43,7 @@ test('두 주가 한 달 정산에 같이 있어도 주마다 자기 기간 규�
   const r = run(days, cfg());
   assert.strictEqual(got(r, 'ev6d200', '2026-12-09'), 100000);
   assert.strictEqual(got(r, 'fl-dow3', '2026-12-09'), 30000);
-  assert.strictEqual(got(r, 'fl-att', '2026-12-16') + got(r, 'fl-dow3', '2026-12-16'), 0); // 새 전단 주는 일평균 34 < 35
+  assert.strictEqual(got(r, 'fl-att', '2026-12-16') + got(r, 'fl-dow3', '2026-12-16'), 30000); // 새 전단 주 204건: 출근은 5일 단계(175건) 3만, 주말은 34건이라 미달
   assert.strictEqual(r.over, (204 - 150) * 1700 * 2); // 추가지급은 두 주 모두 (이벤트 1은 주 건수만, 2026-12-23)
 });
 test('친구 초대 등록은 두 기간이 함께 씀 (기본 세트에만 있어도 새 기간 주에 적용)', () => {
@@ -176,7 +176,7 @@ test('일평균 35건 = 주 210건(35 × 6일) 기준: 7일 나와 210건이면 
   assert.strictEqual(got(ok, 'fl-att', '2026-12-16'), 50000); // 6일 이상 5만
   assert.strictEqual(ok.weeks[0].overPay, 60 * 1700);
   const no = run(week('2026-12-16', [11, 26, 35, 8, 17, 30, 82]), c, { acc: 95 }); // 209건
-  assert.strictEqual(got(no, 'fl-att', '2026-12-16'), 0);
+  assert.strictEqual(got(no, 'fl-att', '2026-12-16'), 30000); // 6일 단계(210건) 미달 → 5일 단계(175건) 3만
   assert.strictEqual(no.weeks[0].overPay, 59 * 1700); // 이벤트 1(151건부터)은 210건 조건 없음
   assert.strictEqual(run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 0]), c, { acc: 80 }).weeks[0].overPay, 0); // 수락률 90% 조건은 그대로
 });
@@ -187,7 +187,18 @@ test('주말 이벤트(요일)는 주 210건 조건 없이 그날 건수·수락
   const ok = run(d, c, { acc: 95 });
   const wkAmt = ok.evItems.filter(x => x.type === 'dow' && x.ok && x.week === '2026-12-16').reduce((s, x) => s + x.amt, 0);
   assert.strictEqual(wkAmt, 20000); // 토·일 각 35건 2만 (금·토·일 3만은 금 0건이라 미달)
-  assert.strictEqual(got(ok, 'fl-att', '2026-12-16'), 0); // 출근 이벤트는 주 210건 기준 그대로
+  assert.strictEqual(got(ok, 'fl-att', '2026-12-16'), 10000); // 5일 출근·153건 → 5일 단계(175건) 미달, 4일 단계(140건) 1만
   const low = run(d, c, { acc: 80 });
   assert.strictEqual(low.evItems.filter(x => x.type === 'dow' && x.ok).length, 0); // 수락률 90%는 그대로
+});
+
+test('출근 이벤트: 단계마다 주 건수 기준 = 35건 × 출근일 (4일 140·5일 175·6일 210), 둘 다 채운 가장 높은 단계 (사용자 2026-12-23 "전기사모두 적용되게")', () => {
+  const c = cfg();
+  const A = (arr, acc) => got(run(week('2026-12-16', arr), c, { acc: acc == null ? 95 : acc }), 'fl-att', '2026-12-16');
+  assert.strictEqual(A([55, 54, 37, 40, 0, 0, 0]), 10000); // 류근복 4일·186건 → 4일 단계
+  assert.strictEqual(A([17, 14, 0, 24, 29, 20, 26]), 0); // 최정후 6일·130건 → 4일 단계(140건)도 미달
+  assert.strictEqual(A([16, 34, 34, 43, 0, 34, 49]), 50000); // 이도현 6일·210건
+  assert.strictEqual(A([40, 40, 40, 40, 40, 0, 0]), 30000); // 5일·200건
+  assert.strictEqual(A([60, 60, 60, 0, 0, 0, 0]), 0); // 3일 출근은 단계 없음
+  assert.strictEqual(A([55, 54, 37, 40, 0, 0, 0], 80), 0); // 수락률 90%는 그대로
 });
