@@ -21578,7 +21578,7 @@ function _cpDrvMainHtml(){
   var dn=Math.round(S.done*10)/10,pn=Math.round(S.perf*10)/10,A=pn+S.rej>0?Math.round(pn/(pn+S.rej)*1000)/10:null;
   var card=!W.length?'<div style="background:var(--bg2);border-radius:16px;padding:22px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6;margin-bottom:14px">'+(isNow?'이번 주는 아직 쌓인 기록이 없어요.<br>하루가 지나면 전날 기록이 여기 쌓여요. ‹ 를 누르면 지난주를 볼 수 있어요.':'이 주는 기록이 없어요.')+'</div>':_clPvCard({title:isNow?'이번 주 내 배달':_cpWkName(cw)==='지난주'?'지난주 내 배달':(md(cw)+' 주 내 배달'),tag:W.length+'일 쌓임',sub:md(WK.ws)+' ~ '+md(WK.we)+' · 배달정보 누적',acc:A,done:dn,pk:S.pk,perfNote:1,
     stats:[['총 건수',dn,'건'],['실적',S.hasCpd?Math.round(S.perf*10)/10:null,'건'],['묶음배달',S.hasMulti?S.multi:null,'건'],['거절',Math.round(S.rej*10)/10,'건',S.rej?'color:#ff6b6b':''],['취소',S.can,'건'],['총 거리',S.km?Math.round(S.km*10)/10:null,'km']],
-    foot:'쿠팡이츠 · 날마다 전날 기록이 쌓여요. 자세한 건 배달정보 탭에서 볼 수 있어요'});
+    foot:(function(){var lv=W.filter(function(x){return x.live&&x.at;})[0];if(!lv)return '';var t=new Date(lv.at+9*3600000).toISOString().slice(11,16),old=Date.now()-lv.at>90*60000;return '오늘 숫자는 '+t+'에 받은 값이에요'+(old?' (그 뒤로는 아직 새 값이 안 들어왔어요)':'')+'. ';})()+'쿠팡이츠 · 날마다 전날 기록이 쌓여요. 자세한 건 배달정보 탭에서 볼 수 있어요'});
   // 날짜별 막대 (이번 주)
   var mx=Math.max.apply(null,W.map(function(x){return +x.r.done||0;}).concat([1])); // 막대 = 총 건수 (2026-12-14)
   var rows=W.slice().reverse().map(function(x){var v=+x.r.done||0;return '<div style="display:grid;grid-template-columns:64px 1fr 52px;align-items:center;gap:8px;font-size:13px"><span style="color:var(--text3)">'+md(x.date)+'</span><div style="height:10px;border-radius:999px;background:var(--border);overflow:hidden"><div style="width:'+Math.round(v/mx*100)+'%;height:100%;background:#c9a84c"></div></div><b style="text-align:right;font-variant-numeric:tabular-nums">'+_clF(v)+'건</b></div>';}).join('');
@@ -21602,16 +21602,22 @@ function _cpDrvHistRows(){
   // 오늘(쿠팡 하루 = KST−6시간)은 폰 실시간 수집 값으로 바로 쌓아 보여 줌 — 새 주가 시작되면 그날부터 보이게 (사용자 2026-12-16 "16일부터 다시 데이타 쌓여야")
   // 이 폰 저장(localStorage)에는 넣지 않음: 다음 날 서버 기록(실시간 마감·엑셀)이 정식 값
   var _lt=D0.at?new Date(D0.at).getTime():0,M=(D0.mine||[]).filter(function(o){return o&&(!uid||!o.u||o.u===uid);});
-  if(D0.v&&_lt&&Date.now()-_lt<=90*60000&&M.length){
-    var td=new Date(_lt+3*3600000).toISOString().slice(0,10),R1=function(x){return Math.round(x*10)/10;};
+  // 수집이 잠깐 멈춰도(로그인 풀림 등) 오늘 마지막으로 받은 숫자는 계속 보여 줌 (2026-12-23 기사 "아깐 오늘 일한 게 떴는데 지금은 안 보여요")
+  // → 90분 제한 대신 '쿠팡 하루가 같은 날'이면 보여 주고, 이 폰에도 오늘 것 한 줄만 따로 기억(다음 날이면 버림)
+  var _tdNow=new Date(Date.now()+3*3600000).toISOString().slice(0,10),_LV=uid?'dwCpLv_'+uid:'',_liveOk=false;
+  if(D0.v&&_lt&&new Date(_lt+3*3600000).toISOString().slice(0,10)===_tdNow&&M.length){
+    var td=_tdNow,R1=function(x){return Math.round(x*10)/10;};_liveOk=true;
     if(!H.some(function(x){return x.date===td;})){
       var r={n:M[0].n,hs:[],done:0,cpd:0,rej:0,can:0,pk:{},live:1};
       M.forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&r.hs.indexOf(h)<0)r.hs.push(h);});r.done+=+o.done||0;r.rej+=+o.rej||0;r.can+=+o.can||0;
         [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(function(p){if(+p[1])r.pk[p[0]]=R1((r.pk[p[0]]||0)+(+p[1]));});});
       r.done=R1(r.done);r.cpd=r.done;r.rej=R1(r.rej);r.can=R1(r.can);
-      H=H.concat([{date:td,src:'live',live:1,r:r}]);
+      H=H.concat([{date:td,src:'live',live:1,at:_lt,r:r}]);
+      if(_LV){try{localStorage.setItem(_LV,JSON.stringify({date:td,at:_lt,r:r}));}catch(e){}}
     }
   }
+  if(!_liveOk&&_LV){var _c=null;try{_c=JSON.parse(localStorage.getItem(_LV)||'null');}catch(e){}
+    if(_c&&_c.date===_tdNow&&_c.r&&!H.some(function(x){return x.date===_tdNow;}))H=H.concat([{date:_c.date,src:'live',live:1,at:_c.at,r:_c.r}]);}
   return H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
 }
 // 주(수~화) 시작일
