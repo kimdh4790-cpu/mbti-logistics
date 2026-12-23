@@ -14775,7 +14775,7 @@ var _DW_EATS_DEFAULT={
   marginType:'pct', marginVal:9, overMin:150, overAmt:1700, // overMin=150 → 151건째부터 (사용자 확정: max(0, 건수−150) × 1,700, 대리점 부담)
   // 이벤트(대리점이 정해서 기사에게 추가 지급, 사용자 2026-11-26): 세전에 더해 공제하고, 회사마진에서 빠짐
   //  per: 주간 from건부터 건당 amt원 추가 / week: 주 days일 이상 출근 + min건 이상이면 amt원 / manual: 대리점이 달성 횟수 입력 × amt원 (친구 초대 등)
-  evAvg:0, overGate:false, // 일평균 조건(주 건수 ÷ 출근일, 0=없음)·기본 추가지급에도 이벤트 조건 적용 여부 (사용자 2026-12-08 모집 전단 '모든 프로모션 적용')
+  evAvg:0, overGate:false, // 일평균 조건(주 건수 ≥ 일평균 × 6일, 0=없음)·기본 추가지급에도 이벤트 조건 적용 여부 (사용자 2026-12-08 모집 전단 '모든 프로모션 적용')
   events:null, evAcc:0 // events=null → 아래 _DW_EATS_EVENTS(현재 확정 이벤트)로 시작. evAcc: 이벤트 적용 수락률(% 이상, 0=조건 없음). 수락률 = 건수 ÷ (건수 + 거절)
 };
 // 현재 확정 이벤트 (사용자 2026-12-04). ①151건째부터 1,700원은 overMin/overAmt로 계산하므로 여기 넣지 않음 (중복 지급 방지)
@@ -14994,9 +14994,9 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
     // 기본 추가지급에도 이벤트 조건(수락률·일평균) 적용 (overGate, 사용자 2026-12-08 모집 전단 '모든 프로모션 적용')
     w.overOff='';
     var GP=_dwEvPeriodOf(cfg,w.week); // 그 주에 적용되는 기간 세트 (2026-12-08)
-    if(GP.overGate&&w.over>0){var ga=('acc' in w)?w.acc:_dwEatsAcc(w.pcOn?w.pcRaw:w.count,w.rej),gn=+GP.evAcc||0,gv=+GP.evAvg||0,gavg=w.workDays>0?Math.round(w.pc/w.workDays*10)/10:0,gm=[];
+    if(GP.overGate&&w.over>0){var ga=('acc' in w)?w.acc:_dwEatsAcc(w.pcOn?w.pcRaw:w.count,w.rej),gn=+GP.evAcc||0,gv=+GP.evAvg||0,gneed=Math.ceil(gv*_DW_AVG_DAYS),gm=[];
       if(gn&&(ga==null||ga<gn))gm.push('수락률 '+(ga==null?'-':ga)+'% (기준 '+gn+'%)');
-      if(gv&&gavg<gv)gm.push('일평균 '+gavg+'건 (기준 '+gv+'건)');
+      if(gv&&w.pc<gneed)gm.push('주 '+Math.floor(w.pc)+'건 (기준 주 '+gneed+'건 = 일평균 '+gv+'건 × '+_DW_AVG_DAYS+'일)');
       if(gm.length){w.overOff=gm.join(' · ');w.overPay=0;}}
     w.gross=w.basePay+w.overPay;
     w.breakdown=[{kind:'base',label:_cpNoFee(cfg,w.week)?(w.rp!=null?'쿠팡 정산 예정금액(부가세 제외)'+(_cpSeFee(cfg)?' − 단가 수수료 '+_cpSeFee(cfg)+(cfg.marginType==='won'?'원':'%'):' (단가 수수료 0%)')+' · 쿠팡 총 지급 '+W(w.cp)+'원 중 쿠팡 쪽 공제 '+W(w.margin)+'원은 정산 예정금액에 이미 빠져 있음':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(+cfg.nfPct||0)+'%'):w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
@@ -15024,6 +15024,8 @@ function _cpAccT(t){if(!t)return null;var n=t.pd!=null?+t.pd:+t.done||0,j=+t.rej
 function _dwEatsAcc(n,rej){n=+n||0;rej=+rej||0;return n+rej>0?Math.round(n/(n+rej)*1000)/10:null;}
 // 적용 시작일별 이벤트 세트 (사용자 2026-12-08 '12월16일부터 적용인 포스트' / '이건 이번'):
 //  cfg.events·evAcc·evAvg·overGate = 기본(시작일 이전), cfg.evSets=[{from:'YYYY-MM-DD',events,evAcc,evAvg,overGate}] = 그 날짜가 든 주부터
+// 일평균 조건은 주 6일 기준 주 건수로 판정 (사용자 2026-12-23 '35*6일=210건 안되면 미달'): 주 건수 ≥ 일평균 × 6. 출근일수와 무관
+var _DW_AVG_DAYS=6;
 var _DW_FLYER_START='2026-12-16'; // 새 전단 시작일 (모이담)
 var _DW_REF_MONTH={name:'친구 초대 4주 1,000건',weeks:4,min:1000,amt:400000,sum:1}; // 새 전단 이벤트4 (2026-12-16)
 function _dwEvPeriods(cfg){
@@ -15070,9 +15072,9 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
   var W=function(n){return Math.round(+n||0).toLocaleString();};
   var accOk=function(a){return !need||(a!=null&&a>=need);};
   // 일평균 조건 (사용자 2026-12-08 모집 전단 '일평균 35건 이상 시 적용(모든 프로모션)'): 주 건수 ÷ 출근일, 0이면 조건 없음
-  var avgOf=function(n,wd){return wd>0?Math.round(n/wd*10)/10:0;};
-  var avgOk=function(n,wd){return !avgN||avgOf(n,wd)>=avgN;};
-  var gateTxt=function(ap,a,n,wd){var t=[];if(!ap)t.push('수락률 '+(a==null?'-':a)+'% (기준 '+need+'% 미만)');if(!avgOk(n,wd))t.push('일평균 '+avgOf(n,wd)+'건 (기준 '+avgN+'건 미만)');return t.length?' · '+t.join(' · ')+', 미적용':'';};
+  var avgNeed=function(v){return Math.ceil((+v||0)*_DW_AVG_DAYS);};
+  var avgOk=function(n,wd){return !avgN||n>=avgNeed(avgN);};
+  var gateTxt=function(ap,a,n,wd){var t=[];if(!ap)t.push('수락률 '+(a==null?'-':a)+'% (기준 '+need+'% 미만)');if(!avgOk(n,wd))t.push('주 '+n+'건 (기준 주 '+avgNeed(avgN)+'건 = 일평균 '+avgN+'건 × '+_DW_AVG_DAYS+'일 미만)');return t.length?' · '+t.join(' · ')+', 미적용':'';};
   evs.forEach(function(e,ei){
     var id=e.id||('ev'+ei),nm=e.name||_DW_EV_TYPES[e.type],amt=Math.max(0,+e.amt||0);
     if(!e.name&&e.type==='per')nm=Math.max(1,+e.from||1)+'건부터 건당 '+W(amt)+'원'; // 이름을 안 넣은 건수 초과 수당은 어느 프로모션인지 알 수 있게 (사용자 2026-12-17 '어디 프로 건수인지 알아야 하니')
@@ -15129,7 +15131,7 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
         var sumL=[],sumG=aok?sum:0; // 날짜만 등록(예전 방식)분은 이 기간 조건
         var rnm=[],RN=function(E){var n=E&&E.name;if(n&&rnm.indexOf(n)<0)rnm.push(n);}; // 실제로 적용된 초대 규칙 이름 (2026-12-23: 12.08 초대가 12.16 주에 '4주 1,000건' 이름으로 나옴)
         (Array.isArray(e.pairs)?e.pairs:[]).forEach(function(p){if(!p)return;var pb=RK(p.by),pto=RK(p.to),me=ids.indexOf(String(pb))>=0?'by':ids.indexOf(String(pto))>=0?'to':'';if(!me)return;
-          var E=_dwRefEvAt(cfg,e,p.d),pg=('_acc' in E)?((!E._acc||(a!=null&&a>=E._acc))&&(!E._avg||avgOf(w.count,w.workDays||0)>=E._avg)):aok,pt=me==='by'?pto:pb,mk=me==='by'?pb:pto,TE=_dwEvTiers(E),nE=Math.max(1,Math.round(+E.weeks||4)),s0=_dwEatsWeekKey(p.d,cfg&&cfg.weekStart);if(!s0)return;
+          var E=_dwRefEvAt(cfg,e,p.d),pg=('_acc' in E)?((!E._acc||(a!=null&&a>=E._acc))&&(!E._avg||w.count>=avgNeed(E._avg))):aok,pt=me==='by'?pto:pb,mk=me==='by'?pb:pto,TE=_dwEvTiers(E),nE=Math.max(1,Math.round(+E.weeks||4)),s0=_dwEatsWeekKey(p.d,cfg&&cfg.weekStart);if(!s0)return;
           if(E.sum){ // 4주 합계: 4주째 주 정산에서 한 번 판정. 두 사람 각각 min건 이상이면 각자 amt
             var wl=_dwRefWeeks(s0,nE),wi=wl.indexOf(w.week);if(wi<0)return;
             var sm=0,sf=0;wl.slice(0,wi+1).forEach(function(k){sm+=k===w.week?w.count:(+(((wkCnt||{})[mk]||{})[k])||0);sf+=+(((wkCnt||{})[pt]||{})[k])||0;});
@@ -15526,7 +15528,7 @@ function _dwEatsInlineSet(c,open){
       +'</div>')
     +sec('④','이벤트 조건','0이면 조건 없음. 수락률 = 건수 ÷ (건수 + 거절).',
       g2(L('수락률 (% 이상)','<input id="dw-in-acc" type="number" min="0" max="100" value="'+(c.evAcc||0)+'" style="'+inp+'">')
-        +L('일평균 건수 (이상)','<input id="dw-in-avg" type="number" min="0" step="0.1" value="'+(c.evAvg||0)+'" style="'+inp+'">'))
+        +L('일평균 건수 (× 6일 = 주 건수 기준)','<input id="dw-in-avg" type="number" min="0" step="0.1" value="'+(c.evAvg||0)+'" style="'+inp+'">'))
       +'<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--text);margin:10px 0 4px;min-height:44px;cursor:pointer"><input id="dw-in-og" type="checkbox"'+(c.overGate?' checked':'')+' style="width:20px;height:20px;margin-top:2px"><span>② 기본 추가지급에도 이 조건 적용</span></label>'
       
       +'<div style="font-size:12px;color:var(--text3);line-height:1.5;margin-top:4px">②·③의 건수와 ④ 조건을 쿠팡 라이더 현황의 <b>완료(실적)</b> 숫자로 판정해요. 주 합계 소수점은 버리고, 붙여넣기가 없는 날은 정산 엑셀 주문 수로 셈해요. 비우면 엑셀 주문 수.</div>')
@@ -19618,7 +19620,7 @@ function _bsSettingsHtml(){
     +_dwPerBar('bs',c)+'<div id="bs-evs">'+c.events.map(_dwEvRow).join('')+'</div>'
     +(_dwIsMoidam()?'<button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px;width:100%" onclick="_dwFlyerFill(\'bs\')">모집 전단 기준으로 채우기 (12/15까지 지금 전단 · 12/16부터 새 전단)</button>':'')
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">'+['per','week','att','dow','ref','manual'].map(function(k){return '<button type="button" class="bs-btn ghost" style="min-height:44px;font-size:12px" onclick="var w=document.createElement(\'div\');w.innerHTML=_dwEvRow({type:\''+k+'\'});document.getElementById(\'bs-evs\').appendChild(w.firstChild)">+ '+_DW_EV_TYPES[k]+'</button>';}).join('')+'</div>'
-    +'<div class="bs-opts"><label>이벤트 적용 수락률 (% 이상, 0이면 조건 없음)<input id="bs-evacc" type="number" min="0" max="100" value="'+c.evAcc+'"></label><label>이벤트 적용 일평균 건수 (주 건수 ÷ 출근일, 0이면 조건 없음)<input id="bs-evavg" type="number" min="0" step="0.1" value="'+(c.evAvg||0)+'"></label></div>'
+    +'<div class="bs-opts"><label>이벤트 적용 수락률 (% 이상, 0이면 조건 없음)<input id="bs-evacc" type="number" min="0" max="100" value="'+c.evAcc+'"></label><label>이벤트 적용 일평균 건수 (× 6일 = 주 건수 기준, 0이면 조건 없음)<input id="bs-evavg" type="number" min="0" step="0.1" value="'+(c.evAvg||0)+'"></label></div>'
     +'<div><button class="bs-btn" type="button" onclick="_bsSaveCfg()">설정 저장</button></div></div></details>';
 }
 function _bsCfgRef(){return _db.collection('delivery_sessions').doc(window._bsDid+'_bmcfg');}
@@ -20305,8 +20307,8 @@ function _payCheerLines(o){
   // 이벤트: '건수 초과 건당'은 여러 개여도 가장 큰 한 가지만(정산과 같음) — 적용 중인 것 중 금액 큰 것, 없으면 가장 가까운 것
   var ev=(o.evs||[]).filter(function(x){return x&&x.type!=='manual';}),eAcc=+o.evAcc||0,eNote=eAcc&&ap!=null&&ap<eAcc?' (수락률 '+eAcc+'% 이상이어야 지급)':'';
   // 일평균 조건 (모집 전단 '일평균 35건 이상', 2026-12-08): 이번 주 건수 ÷ 출근일
-  var eAvg=+o.evAvg||0,wd0=ev.length?(+ev[0].wd||0)+(o.wdAdd!=null?o.wdAdd:(o.add?1:0)):0,avg0=wd0>0?Math.round(N/wd0*10)/10:0;
-  if(eAvg&&wd0&&avg0<eAvg)eNote+=' (일평균 '+eAvg+'건 이상이어야 지급, 지금 '+avg0+'건)';
+  var eAvg=+o.evAvg||0,wd0=ev.length?(+ev[0].wd||0)+(o.wdAdd!=null?o.wdAdd:(o.add?1:0)):0,need0=Math.ceil(eAvg*6);
+  if(eAvg&&N<need0)eNote+=' (주 '+need0+'건 이상이어야 지급, 지금 '+N+'건)';
   var per=[],evOut=[];
   ev.forEach(function(x){var nm="'"+(x.name||'이벤트')+"'";
     if(x.type==='per'&&x.from!=null){var ov=N-x.from+1;per.push(ov>0?{on:1,from:x.from,amt:ov*x.unit,text:nm+' 적용 중: '+W(ov)+'건 × '+W(x.unit)+'원 = +'+W(ov*x.unit)+'원'+eNote}:{on:0,need:x.from-N,text:W(x.from-N)+'건 더 타면 '+nm+' 시작! 그 뒤로 건당 '+W(x.unit)+'원 추가'+eNote});return;}

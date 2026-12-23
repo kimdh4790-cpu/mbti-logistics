@@ -169,3 +169,14 @@ test('12/15까지 초대한 짝은 12/16 주 정산서에서도 예전 규칙 �
   const n = run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 30]), c, { wkCnt: { '친구': { '2026-12-16': 205 } } }).evItems.filter(x => x.id === 'evinv200');
   assert.strictEqual(n[0].name, '친구 초대 4주 1,000건');
 });
+
+test('일평균 35건 = 주 210건(35 × 6일) 기준: 7일 나와 210건이면 통과, 209건이면 미달 (사용자 2026-12-23 "35*6일=210건 안되면 미달")', () => {
+  const c = cfg();
+  const ok = run(week('2026-12-16', [11, 26, 35, 8, 17, 30, 83]), c, { acc: 95 }); // 최충연 210건·7일
+  assert.strictEqual(got(ok, 'fl-att', '2026-12-16'), 50000); // 6일 이상 5만
+  assert.strictEqual(ok.weeks[0].overPay, 60 * 1700);
+  const no = run(week('2026-12-16', [11, 26, 35, 8, 17, 30, 82]), c, { acc: 95 }); // 209건
+  assert.strictEqual(got(no, 'fl-att', '2026-12-16'), 0);
+  assert.strictEqual(no.weeks[0].overPay, 0);
+  assert.match(no.weeks[0].overOff, /기준 주 210건/);
+});
