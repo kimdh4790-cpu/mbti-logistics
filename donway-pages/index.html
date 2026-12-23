@@ -15114,8 +15114,9 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
         dws.forEach(function(d){var n=per[d]||0;if(n<mn2)miss.push(_DW_DOW[d]+' '+(mn2-n)+'건');});
         it.dows=dws;it.dayCnt=dws.map(function(d){return per[d]||0;});
         it.note=dws.map(function(d){return _DW_DOW[d]+' '+(per[d]||0)+'건';}).join(' · ')+' (각 '+mn2+'건 이상)';
-        if(!miss.length&&dws.length&&aok){it.ok=true;it.amt=amt;}
-        else if(!miss.length&&dws.length){it.note+=gt;}
+        // 요일(주말) 이벤트는 그날 건수와 수락률만 봄 — 주 210건(일평균) 조건 없음 (사용자 2026-12-23 '주말프모잖아', 이창현 주 153건·토 53·일 40)
+        if(!miss.length&&dws.length&&ap){it.ok=true;it.amt=amt;}
+        else if(!miss.length&&dws.length){it.note+=gateTxt(ap,a,1e9,0);}
         else it.hint=miss.join(' · ')+' 더 하면 '+W(amt)+'원';
       }else if(e.type==='ref'){
         // 친구 초대 (예: 초대 후 각 200건 달성 시 각 10만, 친구 1명당 4주) — 초대일이 든 주부터 N주 동안 주 min건 이상이면 친구 수 × amt
