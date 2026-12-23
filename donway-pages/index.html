@@ -15131,11 +15131,15 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
       }else if(e.type==='att'){
         // 출근 일수 단계 (예: 주 4일 1만 · 5일 3만 · 6일 10만) — 도달한 단계 중 가장 높은 한 가지만
         var st=_dwEvSteps(e),mn=Math.max(0,+e.min||0),cur=null,nx=null;
-        st.forEach(function(s){if(w.workDays>=s.d)cur=s;else if(!nx)nx=s;});
+        // 일평균 조건이 있으면 단계마다 주 건수 기준 = 일평균 × 그 단계 출근일 (35건이면 4일 140·5일 175·6일 210건). 출근일과 건수를 둘 다 채운 가장 높은 단계 하나
+        //  (사용자 2026-12-23 '이창현 주4일 출근이벤트 적용안되?', '전기사 모두 적용되게' — 예전엔 모든 단계에 주 210건)
+        var stNeed=function(s){return avgN?Math.ceil(avgN*s.d):0;},dOk=null;
+        st.forEach(function(s){if(w.workDays>=s.d){dOk=s;if(w.count>=stNeed(s))cur=s;}else if(!nx)nx=s;});
         it.steps=st;it.days=0;
-        it.note=w.workDays+'일 출근'+(mn?' · '+w.count+'건 (기준 '+mn+'건 이상)':'')+(cur?' → '+cur.d+'일 단계':'');
-        if(cur&&w.count>=mn&&aok){it.ok=true;it.amt=cur.a;it.unit=cur.a;}
-        else if(cur&&w.count>=mn){it.note+=gt;}
+        it.note=w.workDays+'일 출근'+(mn?' · '+w.count+'건 (기준 '+mn+'건 이상)':'')+(cur?' → '+cur.d+'일 단계'+(avgN?' (주 '+stNeed(cur)+'건 이상)':''):'');
+        if(cur&&w.count>=mn&&ap){it.ok=true;it.amt=cur.a;it.unit=cur.a;}
+        else if(cur&&w.count>=mn){it.note+=gateTxt(ap,a,1e9,0);}
+        else if(!cur&&dOk&&avgN){it.note+=' · 주 '+w.count+'건 ('+st[0].d+'일 단계 기준 주 '+stNeed(st[0])+'건 미만), 미적용';}
         if(nx)it.hint='출근 '+(nx.d-w.workDays)+'일 더 하면 '+W(nx.a)+'원'+(cur&&it.ok?' (지금 '+W(cur.a)+'원)':'')+(mn&&w.count<mn?' · '+(mn-w.count)+'건 더':'');
         else if(cur&&w.count<mn)it.hint=(mn-w.count)+'건 더 하면 '+W(cur.a)+'원';
       }else if(e.type==='dow'){
@@ -15145,8 +15149,9 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
         dws.forEach(function(d){var n=per[d]||0;if(n<mn2)miss.push(_DW_DOW[d]+' '+(mn2-n)+'건');});
         it.dows=dws;it.dayCnt=dws.map(function(d){return per[d]||0;});
         it.note=dws.map(function(d){return _DW_DOW[d]+' '+(per[d]||0)+'건';}).join(' · ')+' (각 '+mn2+'건 이상)';
-        if(!miss.length&&dws.length&&aok){it.ok=true;it.amt=amt;}
-        else if(!miss.length&&dws.length){it.note+=gt;}
+        // 요일(주말) 이벤트는 그날 건수와 수락률만 봄 — 주 210건(일평균) 조건 없음 (사용자 2026-12-23 '주말프모잖아', 이창현 주 153건·토 53·일 40)
+        if(!miss.length&&dws.length&&ap){it.ok=true;it.amt=amt;}
+        else if(!miss.length&&dws.length){it.note+=gateTxt(ap,a,1e9,0);}
         else it.hint=miss.join(' · ')+' 더 하면 '+W(amt)+'원';
       }else if(e.type==='ref'){
         // 친구 초대 (예: 초대 후 각 200건 달성 시 각 10만, 친구 1명당 4주) — 초대일이 든 주부터 N주 동안 주 min건 이상이면 친구 수 × amt
@@ -21642,7 +21647,7 @@ function _cpDrvMainHtml(){
   var dn=Math.round(S.done*10)/10,pn=Math.round(S.perf*10)/10,A=pn+S.rej>0?Math.round(pn/(pn+S.rej)*1000)/10:null;
   var card=!W.length?'<div style="background:var(--bg2);border-radius:16px;padding:22px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6;margin-bottom:14px">'+(isNow?'이번 주는 아직 쌓인 기록이 없어요.<br>하루가 지나면 전날 기록이 여기 쌓여요. ‹ 를 누르면 지난주를 볼 수 있어요.':'이 주는 기록이 없어요.')+'</div>':_clPvCard({title:isNow?'이번 주 내 배달':_cpWkName(cw)==='지난주'?'지난주 내 배달':(md(cw)+' 주 내 배달'),tag:W.length+'일 쌓임',sub:md(WK.ws)+' ~ '+md(WK.we)+' · 배달정보 누적',acc:A,done:dn,pk:S.pk,perfNote:1,
     stats:[['총 건수',dn,'건'],['실적',S.hasCpd?Math.round(S.perf*10)/10:null,'건'],['묶음배달',S.hasMulti?S.multi:null,'건'],['거절',Math.round(S.rej*10)/10,'건',S.rej?'color:#ff6b6b':''],['취소',S.can,'건'],['총 거리',S.km?Math.round(S.km*10)/10:null,'km']],
-    foot:'쿠팡이츠 · 날마다 전날 기록이 쌓여요. 자세한 건 배달정보 탭에서 볼 수 있어요'});
+    foot:(function(){var lv=W.filter(function(x){return x.live&&x.at;})[0];if(!lv)return '';var t=new Date(lv.at+9*3600000).toISOString().slice(11,16),old=Date.now()-lv.at>90*60000;return '오늘 숫자는 '+t+'에 받은 값이에요'+(old?' (그 뒤로는 아직 새 값이 안 들어왔어요)':'')+'. ';})()+'쿠팡이츠 · 날마다 전날 기록이 쌓여요. 자세한 건 배달정보 탭에서 볼 수 있어요'});
   // 날짜별 막대 (이번 주)
   var mx=Math.max.apply(null,W.map(function(x){return +x.r.done||0;}).concat([1])); // 막대 = 총 건수 (2026-12-14)
   var rows=W.slice().reverse().map(function(x){var v=+x.r.done||0;return '<div style="display:grid;grid-template-columns:64px 1fr 52px;align-items:center;gap:8px;font-size:13px"><span style="color:var(--text3)">'+md(x.date)+'</span><div style="height:10px;border-radius:999px;background:var(--border);overflow:hidden"><div style="width:'+Math.round(v/mx*100)+'%;height:100%;background:#c9a84c"></div></div><b style="text-align:right;font-variant-numeric:tabular-nums">'+_clF(v)+'건</b></div>';}).join('');
@@ -21666,16 +21671,22 @@ function _cpDrvHistRows(){
   // 오늘(쿠팡 하루 = KST−6시간)은 폰 실시간 수집 값으로 바로 쌓아 보여 줌 — 새 주가 시작되면 그날부터 보이게 (사용자 2026-12-16 "16일부터 다시 데이타 쌓여야")
   // 이 폰 저장(localStorage)에는 넣지 않음: 다음 날 서버 기록(실시간 마감·엑셀)이 정식 값
   var _lt=D0.at?new Date(D0.at).getTime():0,M=(D0.mine||[]).filter(function(o){return o&&(!uid||!o.u||o.u===uid);});
-  if(D0.v&&_lt&&Date.now()-_lt<=90*60000&&M.length){
-    var td=new Date(_lt+3*3600000).toISOString().slice(0,10),R1=function(x){return Math.round(x*10)/10;};
+  // 수집이 잠깐 멈춰도(로그인 풀림 등) 오늘 마지막으로 받은 숫자는 계속 보여 줌 (2026-12-23 기사 "아깐 오늘 일한 게 떴는데 지금은 안 보여요")
+  // → 90분 제한 대신 '쿠팡 하루가 같은 날'이면 보여 주고, 이 폰에도 오늘 것 한 줄만 따로 기억(다음 날이면 버림)
+  var _tdNow=new Date(Date.now()+3*3600000).toISOString().slice(0,10),_LV=uid?'dwCpLv_'+uid:'',_liveOk=false;
+  if(D0.v&&_lt&&new Date(_lt+3*3600000).toISOString().slice(0,10)===_tdNow&&M.length){
+    var td=_tdNow,R1=function(x){return Math.round(x*10)/10;};_liveOk=true;
     if(!H.some(function(x){return x.date===td;})){
       var r={n:M[0].n,hs:[],done:0,cpd:0,rej:0,can:0,pk:{},live:1};
       M.forEach(function(o){(o.hs||[o.h]).forEach(function(h){if(h&&r.hs.indexOf(h)<0)r.hs.push(h);});r.done+=+o.done||0;r.rej+=+o.rej||0;r.can+=+o.can||0;
         [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].forEach(function(p){if(+p[1])r.pk[p[0]]=R1((r.pk[p[0]]||0)+(+p[1]));});});
       r.done=R1(r.done);r.cpd=r.done;r.rej=R1(r.rej);r.can=R1(r.can);
-      H=H.concat([{date:td,src:'live',live:1,r:r}]);
+      H=H.concat([{date:td,src:'live',live:1,at:_lt,r:r}]);
+      if(_LV){try{localStorage.setItem(_LV,JSON.stringify({date:td,at:_lt,r:r}));}catch(e){}}
     }
   }
+  if(!_liveOk&&_LV){var _c=null;try{_c=JSON.parse(localStorage.getItem(_LV)||'null');}catch(e){}
+    if(_c&&_c.date===_tdNow&&_c.r&&!H.some(function(x){return x.date===_tdNow;}))H=H.concat([{date:_c.date,src:'live',live:1,at:_c.at,r:_c.r}]);}
   return H.slice().sort(function(a,b){return a.date<b.date?1:-1;});
 }
 // 주(수~화) 시작일
