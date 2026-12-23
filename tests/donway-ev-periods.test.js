@@ -155,3 +155,17 @@ test('모이담: 친구 초대 등록 없는 기사도 이벤트 4 줄이 해당
   const o = mk('다른대리점'), r2 = o.calc(d, 0, 210, o.c, 1000000, { manual: {}, rider: '테스트' });
   assert.strictEqual(r2.evItems.filter(x => x.id === 'evinv200').length, 0);
 });
+
+test('12/15까지 초대한 짝은 12/16 주 정산서에서도 예전 규칙 이름으로 나옴 (2026-12-23 최충연 "4주 1,000건 적용 +10만")', () => {
+  const c = cfg();
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '테스트', to: '친구', d: '2026-12-08' }];
+  const r = run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 30]), c, { wkCnt: { '친구': { '2026-12-16': 205 } } });
+  const it = r.evItems.filter(x => x.id === 'evinv200');
+  assert.strictEqual(it.length, 1);
+  assert.deepStrictEqual([it[0].ok, it[0].amt], [true, 100000]);
+  assert.strictEqual(it[0].name, F.OLD.find(e => e.id === 'evinv200').name);
+  // 12/16부터 초대한 짝은 새 규칙 이름 그대로
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '테스트', to: '친구', d: '2026-12-16' }];
+  const n = run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 30]), c, { wkCnt: { '친구': { '2026-12-16': 205 } } }).evItems.filter(x => x.id === 'evinv200');
+  assert.strictEqual(n[0].name, '친구 초대 4주 1,000건');
+});

@@ -15127,12 +15127,13 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
         var rk=Object.keys(wkCnt||{}).concat(ids),RK=function(x){return _dwRefKey(x,rk,typeof window!=='undefined'?window._dwRefDrvs:null);}; // 손으로 넣은 새 기사 이름 → 정산 키 (2026-12-16)
         // 초대마다 초대일이 든 주의 기간 설정을 씀 (2026-12-16): 15일까지 초대 = 주마다 200건·10만, 16일 주부터 초대 = 4주 합계 1,000건·40만(sum)
         var sumL=[],sumG=aok?sum:0; // 날짜만 등록(예전 방식)분은 이 기간 조건
+        var rnm=[],RN=function(E){var n=E&&E.name;if(n&&rnm.indexOf(n)<0)rnm.push(n);}; // 실제로 적용된 초대 규칙 이름 (2026-12-23: 12.08 초대가 12.16 주에 '4주 1,000건' 이름으로 나옴)
         (Array.isArray(e.pairs)?e.pairs:[]).forEach(function(p){if(!p)return;var pb=RK(p.by),pto=RK(p.to),me=ids.indexOf(String(pb))>=0?'by':ids.indexOf(String(pto))>=0?'to':'';if(!me)return;
           var E=_dwRefEvAt(cfg,e,p.d),pg=('_acc' in E)?((!E._acc||(a!=null&&a>=E._acc))&&(!E._avg||avgOf(w.count,w.workDays||0)>=E._avg)):aok,pt=me==='by'?pto:pb,mk=me==='by'?pb:pto,TE=_dwEvTiers(E),nE=Math.max(1,Math.round(+E.weeks||4)),s0=_dwEatsWeekKey(p.d,cfg&&cfg.weekStart);if(!s0)return;
           if(E.sum){ // 4주 합계: 4주째 주 정산에서 한 번 판정. 두 사람 각각 min건 이상이면 각자 amt
             var wl=_dwRefWeeks(s0,nE),wi=wl.indexOf(w.week);if(wi<0)return;
             var sm=0,sf=0;wl.slice(0,wi+1).forEach(function(k){sm+=k===w.week?w.count:(+(((wkCnt||{})[mk]||{})[k])||0);sf+=+(((wkCnt||{})[pt]||{})[k])||0;});
-            var mE=Math.max(0,+E.min||0);act++;sumL.push(pt+' '+sf+'건');mn3=mE;
+            var mE=Math.max(0,+E.min||0);act++;RN(E);sumL.push(pt+' '+sf+'건');mn3=mE;
             // 4주 중간 주: 진행 상황만 (사용자 2026-12-17 '4주 기간을 체크해야 되니 몇 건을 해야 받을 수 있는지')
             if(wi<wl.length-1){var lwe=new Date(wl[wl.length-1]+'T00:00:00Z');lwe.setUTCDate(lwe.getUTCDate()+6);
               it.sum=1;it.prog=1;it.pamt=Math.max(0,+E.amt||0);it.tot=sm;it.min=mE;it.pay=_dwRefPayDay(lwe.toISOString().slice(0,10));(it.fl=it.fl||[]).push([pt,sf,Math.max(0,mE-sf)]);return;}
@@ -15140,7 +15141,8 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
             if(sm>=mE&&sf>=mE){okN++;if(pg)sumG+=Math.max(0,+E.amt||0);sum+=Math.max(0,+E.amt||0);}else if(sm>=mE)miss.push(pt+' 4주 '+sf+'건');
             it.sum=1;it.tot=sm;it.min=mE;return;}
           var en=new Date(s0+'T00:00:00Z');en.setUTCDate(en.getUTCDate()+7*nE);if(!(w.week>=s0&&w.week<en.toISOString().slice(0,10)))return;
-          var pn=+(((wkCnt||{})[pt]||{})[w.week])||0,t=null;TE.forEach(function(x){if(w.count>=x.min&&pn>=x.min)t=x;});act++;if(t){okN++;sum+=t.amt;if(pg)sumG+=t.amt;}else if(w.count>=TE[0].min)miss.push(pt+' '+pn+'건');});
+          var pn=+(((wkCnt||{})[pt]||{})[w.week])||0,t=null;TE.forEach(function(x){if(w.count>=x.min&&pn>=x.min)t=x;});act++;RN(E);if(t){okN++;sum+=t.amt;if(pg)sumG+=t.amt;}else if(w.count>=TE[0].min)miss.push(pt+' '+pn+'건');});
+        if(rnm.length)it.name=rnm.join(' · ');
         if(it.prog&&!it.fin&&act){it.cnt=act;var me0=Math.max(0,it.min-it.tot);
           it.note='4주 합계 '+W(it.tot)+'건 · '+it.fl.map(function(f){return '친구 '+f[0]+' '+W(f[1])+'건';}).join(', ')+' (기준 각자 '+W(it.min)+'건, '+it.pay.slice(5).replace('-','.')+' 지급)';
           it.hint='각자 '+W(it.min)+'건까지 '+(me0?'나 '+W(me0)+'건':'나 채움')+' · '+it.fl.map(function(f){return f[0]+' '+(f[2]?W(f[2])+'건 더':'채움');}).join(', ')+' (둘 다 채워야 각 '+W(it.pamt)+'원, '+it.pay.slice(5).replace('-','.')+' 지급)';
