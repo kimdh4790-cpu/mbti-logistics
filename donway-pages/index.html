@@ -14994,9 +14994,9 @@ function _dwEatsCalcDriver(days, coupang, totalOrders, cfg, coupangEx, opts){
     // 기본 추가지급에도 이벤트 조건(수락률·일평균) 적용 (overGate, 사용자 2026-12-08 모집 전단 '모든 프로모션 적용')
     w.overOff='';
     var GP=_dwEvPeriodOf(cfg,w.week); // 그 주에 적용되는 기간 세트 (2026-12-08)
-    if(GP.overGate&&w.over>0){var ga=('acc' in w)?w.acc:_dwEatsAcc(w.pcOn?w.pcRaw:w.count,w.rej),gn=+GP.evAcc||0,gv=+GP.evAvg||0,gneed=Math.ceil(gv*_DW_AVG_DAYS),gm=[];
+    if(GP.overGate&&w.over>0){var ga=('acc' in w)?w.acc:_dwEatsAcc(w.pcOn?w.pcRaw:w.count,w.rej),gn=+GP.evAcc||0,gv=+GP.evAvg||0,gm=[];
       if(gn&&(ga==null||ga<gn))gm.push('수락률 '+(ga==null?'-':ga)+'% (기준 '+gn+'%)');
-      if(gv&&w.pc<gneed)gm.push('주 '+Math.floor(w.pc)+'건 (기준 주 '+gneed+'건 = 일평균 '+gv+'건 × '+_DW_AVG_DAYS+'일)');
+      // 기본 추가지급(이벤트 1, 151건부터)은 일평균(주 210건) 조건 없이 수락률만 봄 (사용자 2026-12-23 '프로1번이 151건부터' → 210건 기준은 출근·주말 이벤트에만)
       if(gm.length){w.overOff=gm.join(' · ');w.overPay=0;}}
     w.gross=w.basePay+w.overPay;
     w.breakdown=[{kind:'base',label:_cpNoFee(cfg,w.week)?(w.rp!=null?'쿠팡 정산 예정금액(부가세 제외)'+(_cpSeFee(cfg)?' − 단가 수수료 '+_cpSeFee(cfg)+(cfg.marginType==='won'?'원':'%'):' (단가 수수료 0%)')+' · 쿠팡 총 지급 '+W(w.cp)+'원 중 쿠팡 쪽 공제 '+W(w.margin)+'원은 정산 예정금액에 이미 빠져 있음':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(+cfg.nfPct||0)+'%'):w.rp!=null?'쿠팡 라이더별 실지급액 (쿠팡 지급 '+W(w.cp)+'원 − 협력사 수수료·시간제보험 '+W(w.margin)+'원)':'쿠팡 지급 '+W(w.cp)+'원 − 마진 '+(cfg.marginType==='won'?W(mv)+'원 × '+w.count+'건':(Math.round(mv*100)/100)+'%'),count:w.count,pay:w.basePay}];
