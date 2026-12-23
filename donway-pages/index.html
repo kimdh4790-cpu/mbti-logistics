@@ -15952,7 +15952,7 @@ function _cpStmtAdmin(r,c){
     +'<div class="bs-extra"><span>회사 수입 ('+_cpCoTxt(c,1,r.ev)+')</span><b class="'+((r.company||0)>=0?'pos':'neg')+'">'+((r.company||0)>=0?'+':'−')+W(Math.abs(r.company||0))+'원</b></div>')
     +(det?'<details><summary class="bs-sub" style="cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:700">쿠팡 지급 구성 (엑셀 종합 시트)</summary>'+det+'</details>':'<div class="bs-sub">쿠팡 지급 구성은 엑셀을 다시 올리면 보여요 (종합 시트)</div>')+'</div>';
   var sn=r.name.replace(/[^a-zA-Z0-9가-힣]/g,'_');
-  h+='<div style="display:grid;gap:8px"><h4>일자별 <span class="bs-badge na">대리점만</span></h4><div class="bs-sub">거절·취소는 <b>실시간 현황</b> 탭의 라이더 현황 붙여넣기로 들어와요.</div><div class="bs-box"><table><thead><tr><th>날짜</th><th>건수</th><th>거절</th><th>취소</th><th>정산액</th></tr></thead><tbody>'
+  h+='<div style="display:grid;gap:8px"><h4>일자별 (근무한 날 기준) <span class="bs-badge na">대리점만</span></h4><div class="bs-sub">날짜는 <b>근무한 날</b>이에요 (지급한 날 아님). 거절·취소는 <b>실시간 현황</b> 탭의 라이더 현황 붙여넣기로 들어와요.</div><div class="bs-box"><table><thead><tr><th>근무한 날</th><th>건수</th><th>거절</th><th>취소</th><th>정산액</th></tr></thead><tbody>'
     +r.days.map(function(d){var id=d.date.replace(/-/g,'')+'_'+sn;return '<tr><td>'+esc(d.date.slice(5))+' ('+_bmDow(d.date)+')</td><td>'+W(d.orders)+'</td>'
       +'<td>'+W(d.rejected)+'</td><td>'+W(d.cancelled)+'</td>'
       +'<td>'+W(d.amount)+'</td></tr>';}).join('')
