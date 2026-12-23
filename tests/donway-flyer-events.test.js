@@ -40,13 +40,13 @@ test('출근 5일·금요일 20건: 출근 3만 + 토·일 2만', () => {
 test('주 210건(일평균 35 × 6일) 미만이면 이벤트 미적용, 기본 추가지급(이벤트 1)은 주 건수만 봄 (2026-12-23)', () => {
   // 6일 × 30 = 180건, 일평균 30
   const r = run(mk([30, 30, 30, 30, 30, 30, 0]), cfg());
-  assert.strictEqual(r.ev, 0);
+  assert.strictEqual(r.ev, 30000); // 6일·180건 → 6일 단계(210건) 미달, 5일 단계(175건) 3만 (2026-12-23 단계별 건수 기준)
   assert.strictEqual(r.over, 30 * 1700);
   assert.ok(!r.weeks[0].overOff);
   // overGate 끄면 기본 추가지급은 조건 없이
   const r2 = run(mk([30, 30, 30, 30, 30, 30, 0]), cfg({ overGate: false }));
   assert.strictEqual(r2.over, 30 * 1700);
-  assert.strictEqual(r2.ev, 0);
+  assert.strictEqual(r2.ev, 30000);
 });
 test('수락률 90% 미만이면 미적용', () => {
   const days = mk([40, 40, 40, 40, 40, 40, 0]); days[0].rejected = 30; // 240/(270) = 88.9%
