@@ -180,3 +180,14 @@ test('일평균 35건 = 주 210건(35 × 6일) 기준: 7일 나와 210건이면 
   assert.strictEqual(no.weeks[0].overPay, 59 * 1700); // 이벤트 1(151건부터)은 210건 조건 없음
   assert.strictEqual(run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 0]), c, { acc: 80 }).weeks[0].overPay, 0); // 수락률 90% 조건은 그대로
 });
+
+test('주말 이벤트(요일)는 주 210건 조건 없이 그날 건수·수락률만 (사용자 2026-12-23 "주말프모잖아", 이창현 주 153건·토 53·일 40)', () => {
+  const c = cfg();
+  const d = week('2026-12-16', [22, 5, 0, 53, 40, 33, 0]); // 수·목·(금 0)·토 53·일 40·월
+  const ok = run(d, c, { acc: 95 });
+  const wkAmt = ok.evItems.filter(x => x.type === 'dow' && x.ok && x.week === '2026-12-16').reduce((s, x) => s + x.amt, 0);
+  assert.strictEqual(wkAmt, 20000); // 토·일 각 35건 2만 (금·토·일 3만은 금 0건이라 미달)
+  assert.strictEqual(got(ok, 'fl-att', '2026-12-16'), 0); // 출근 이벤트는 주 210건 기준 그대로
+  const low = run(d, c, { acc: 80 });
+  assert.strictEqual(low.evItems.filter(x => x.type === 'dow' && x.ok).length, 0); // 수락률 90%는 그대로
+});
