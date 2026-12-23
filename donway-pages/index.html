@@ -6146,14 +6146,17 @@ if(window.location.hash==='#join'){
       var _isDriverEmail=user.email&&user.email.endsWith('@donway.internal');
       (_isDriverEmail
         ? user.getIdToken().then(function(tok){
-            return fetch('/api/my-driver-profile',{headers:{'Authorization':'Bearer '+tok}});
-          }).then(function(r){return r.json();}).then(function(j){
+            // 연결이 잠깐 끊겨도 '준비 중' 빈 화면이 되지 않게 두 번 더 시도 (2026-12-23)
+            var _try=function(n){return fetch('/api/my-driver-profile',{headers:{'Authorization':'Bearer '+tok}}).then(function(r){return r.json();}).then(function(j){if(j&&!j.ok&&j.error!=='driver_not_found'&&j.error!=='driver_deleted'&&n>0)throw new Error(j.error||'retry');return j;}).catch(function(e){if(n<=0)throw e;return new Promise(function(res){setTimeout(res,1200);}).then(function(){return _try(n-1);});});};
+            return _try(2);
+          }).then(function(j){
             if(j.ok&&j.dealerId)return{dealerId:j.dealerId,role:'driver',name:j.name||'',phone:j.phone||'',companyName:j.companyName||'',platform:j.platform||'',dlvDriver:!!j.delivery,termsVersion:j.termsVersion||''};
             // 대리점이 삭제한(퇴사) 배달 기사 (2026-12-10): 로그아웃
             if(j.error==='driver_deleted'){try{alert('소속 대리점에서 삭제된 계정이에요. 대리점에 문의해 주세요.');}catch(e){}_auth.signOut();return{_dlvDeleted:true};}
             // API 실패시에도 role:driver 강제 (companies 체크 우회를 위해)
-            return{dealerId:user.uid,role:'driver'};
-          }).catch(function(){return{dealerId:user.uid,role:'driver'};})
+            // 기사 명단에서 이 로그인 계정을 못 찾음 → 빈 '준비 중' 대신 안내 화면 (_dwNoDrvProfile, 2026-12-23)
+            return{dealerId:user.uid,role:'driver',_noDrvProfile:(j&&j.error==='driver_not_found')?'notfound':'error'};
+          }).catch(function(){return{dealerId:user.uid,role:'driver',_noDrvProfile:'network'};})
         : _db.doc('users/'+user.uid).get().then(function(snap){
             var d=snap.exists?snap.data():{};
             // ★ dealerId 누락 방어 — 없으면 자동 보정 (딜러 계정 전용)
@@ -32214,7 +32217,20 @@ function _initFCMReceiver(){
   } catch(e){}
 }
 
+// 기사 로그인 계정은 있는데 대리점 기사 명단과 연결이 안 된 경우 (가입이 중간에 멈춤·연락처가 다름 등) 안내 (2026-12-23)
+function _dwNoDrvProfile(){
+  var why=_CU&&_CU._noDrvProfile,ph=String((_CU&&_CU.email)||'').split('@')[0].split('.')[0].replace(/[^0-9]/g,'');
+  var t=document.getElementById('page-title');if(t)t.textContent='기사 정보 확인';
+  var msg=why==='notfound'
+    ?'<b style="font-size:16px">기사 등록 정보를 찾지 못했어요</b><div style="margin-top:10px;font-size:14px;line-height:1.6;color:var(--text2)">로그인은 됐지만, 대리점 기사 명단에 이 번호'+(ph?' ('+ph+')':'')+'로 연결된 기사가 없어요.<br>대리점 관리자에게 <b>배달 기사 관리</b>에서 연락처 확인과 <b>비밀번호 재설정</b>을 요청해 주세요.</div>'
+    :'<b style="font-size:16px">기사 정보를 불러오지 못했어요</b><div style="margin-top:10px;font-size:14px;line-height:1.6;color:var(--text2)">인터넷 연결을 확인하고 다시 시도해 주세요.</div>';
+  document.getElementById('content').innerHTML='<div class="card" style="max-width:420px;margin:24px auto;padding:24px;text-align:center">'+msg
+    +'<div style="display:flex;gap:8px;margin-top:24px"><button onclick="location.reload()" style="flex:1;min-height:44px;border:none;border-radius:8px;background:var(--brand);color:#fff;font-size:14px;font-weight:700">다시 시도</button>'
+    +'<button onclick="_auth.signOut()" style="flex:1;min-height:44px;border:none;border-radius:8px;background:var(--bg3);color:var(--text);font-size:14px">로그아웃</button></div>'
+    +'<div style="margin-top:12px;font-size:12px;color:var(--text3)">확인 코드: '+(why||'')+'</div></div>';
+}
 function goPage(page, _fromPopstate){
+  if(_CU&&_CU._noDrvProfile&&!(typeof isSuperAdmin==='function'&&isSuperAdmin())){window._currentPage=page;_dwNoDrvProfile();return;}
   // ★ 기사·직원 계정은 대리점 배달대행 화면(정산·기사관리·현황입력 등)을 열 수 없음 → 본인 정산서로 (2026-11-25)
   if(_dwIsDriverAcct()&&_DW_ADMIN_PAGES.indexOf(page)>=0)page='delivery_input';
   // 첫 호출 시 히스토리 초기화 — 뒤로가기 앱 종료 방지
