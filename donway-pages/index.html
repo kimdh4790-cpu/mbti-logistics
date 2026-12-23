@@ -14898,7 +14898,9 @@ function _dwEatsCfg(){
     if(!e)return e;
     if(e.type==='ref'&&e.id==='evinv200'&&!e.sum&&+e.min===200&&+e.amt===100000&&!(e.tiers&&e.tiers.length))return Object.assign({},e,_DW_REF_MONTH);
     if(e.type==='att'&&e.id==='fl-att'&&JSON.stringify(_dwEvSteps(e))==='[{"d":4,"a":10000},{"d":5,"a":30000},{"d":6,"a":100000}]')return Object.assign({},e,{steps:[{d:4,a:10000},{d:5,a:30000},{d:6,a:50000}],amt:50000});
-    if(e.type==='dow'&&(e.id==='fl-dow2'||e.id==='fl-dow3')&&+e.min===30)return Object.assign({},e,{min:35,name:String(e.name||'').replace('30건','35건')});
+    if(e.type==='dow'&&(e.id==='fl-dow2'||e.id==='fl-dow3')&&+e.min===30)e=Object.assign({},e,{min:35,name:String(e.name||'').replace('30건','35건')});
+    // 모이담 12/16 주부터 주말 이벤트는 합계로 (사용자 2026-12-23 '이틀이면 70건'): 토·일 합계 70건, 금·토·일 합계 105건. 설정 저장이 표시를 지워도 읽을 때 다시 붙임
+    if(e.type==='dow'&&(e.id==='fl-dow2'||e.id==='fl-dow3')&&_dwIsMoidam()){var nd=_dwEvDows(e).length;return Object.assign({},e,{tot:1,name:String(e.name||'').replace(/각 (\d+)건/,function(m,n){return '합계 '+(+n*nd)+'건';})});}
     return e;})});});
   // 모이담 주말·친구 초대 바로잡기 (사용자 2026-12-16 최충연 정산서 '금토일이 빠졌잖아', '2만원 3만원 이벤트는 다르게 잡혀 있는데'):
   //  이름 없는 친구 초대 줄(+30,000)이 따로 생기고 이벤트 3 금·토·일 3만이 빠져 있었음 → 친구 초대는 전단 친구 초대(evinv200) 하나로 합치고(등록은 그대로 옮김),
@@ -15149,9 +15151,12 @@ function _dwEvRun(weeks,cfg,evs,need,avgN,manual,rider,wkCnt,items){
         // 요일별 건수 (예: 토·일 각 30건 이상 2만) — 정한 요일마다 그날 건수가 min 이상이어야 달성
         var dws=_dwEvDows(e),mn2=Math.max(0,+e.min||0),dn=w.dayN||{},per={},miss=[];
         Object.keys(dn).forEach(function(ds){var dw=new Date(ds+'T00:00:00Z').getUTCDay();per[dw]=(per[dw]||0)+(+dn[ds]||0);});
-        dws.forEach(function(d){var n=per[d]||0;if(n<mn2)miss.push(_DW_DOW[d]+' '+(mn2-n)+'건');});
-        it.dows=dws;it.dayCnt=dws.map(function(d){return per[d]||0;});
-        it.note=dws.map(function(d){return _DW_DOW[d]+' '+(per[d]||0)+'건';}).join(' · ')+' (각 '+mn2+'건 이상)';
+        // 합계 방식(e.tot, 사용자 2026-12-23 '하루라도가 아닌 이틀이면 70건'): 그 요일들 건수 합계 ≥ min × 요일 수, 그 요일에 모두 출근(1건 이상)해야 함
+        var totN=0,totNeed=mn2*dws.length;dws.forEach(function(d){totN+=per[d]||0;});
+        if(e.tot){dws.forEach(function(d){if(!(per[d]>0))miss.push(_DW_DOW[d]+' 출근');});if(totN<totNeed)miss.push('합계 '+(totNeed-totN)+'건');}
+        else dws.forEach(function(d){var n=per[d]||0;if(n<mn2)miss.push(_DW_DOW[d]+' '+(mn2-n)+'건');});
+        it.dows=dws;it.dayCnt=dws.map(function(d){return per[d]||0;});if(e.tot){it.tot=1;it.totNeed=totNeed;}
+        it.note=dws.map(function(d){return _DW_DOW[d]+' '+(per[d]||0)+'건';}).join(' · ')+(e.tot?' = 합계 '+totN+'건 (합계 '+totNeed+'건 이상)':' (각 '+mn2+'건 이상)');
         // 요일(주말) 이벤트는 그날 건수와 수락률만 봄 — 주 210건(일평균) 조건 없음 (사용자 2026-12-23 '주말프모잖아', 이창현 주 153건·토 53·일 40)
         if(!miss.length&&dws.length&&ap){it.ok=true;it.amt=amt;}
         else if(!miss.length&&dws.length){it.note+=gateTxt(ap,a,1e9,0);}
@@ -15311,7 +15316,7 @@ function _dwEvLabel(e){
   if(e.type==='per')return '주 '+(+e.from||1)+'건부터 건당 '+W(e.amt)+'원';
   if(e.type==='week')return '주 '+(+e.days||0)+'일 출근 + '+(+e.min||0)+'건 이상 '+W(e.amt)+'원';
   if(e.type==='att')return '주 '+_dwEvSteps(e).map(function(s){return s.d+'일 '+W(s.a)+'원';}).join(' / ')+((+e.min||0)?' ('+e.min+'건 이상)':'')+' · 높은 단계 1개';
-  if(e.type==='dow')return _dwEvDows(e).map(function(d){return _DW_DOW[d];}).join('·')+' 각 '+(+e.min||0)+'건 이상 '+W(e.amt)+'원';
+  if(e.type==='dow')return _dwEvDows(e).map(function(d){return _DW_DOW[d];}).join('·')+(e.tot?' 모두 출근 · 합계 '+((+e.min||0)*_dwEvDows(e).length)+'건 이상 ':' 각 '+(+e.min||0)+'건 이상 ')+W(e.amt)+'원';
   if(e.type==='ref')return e.sum?'초대 후 '+(+e.weeks||4)+'주 합계 각각 '+W(e.min)+'건 달성 시 각자 '+W(e.amt)+'원 ('+(+e.weeks||4)+'주째 정산)':'초대 후 '+(+e.weeks||4)+'주 동안 주 '+(+e.min||0)+'건 달성 시 1명당 '+W(e.amt)+'원';
   return (e.name||'직접 입력')+' 1회 '+W(e.amt)+'원';
 }
@@ -15594,8 +15599,8 @@ var _DW_FLYER_OLD=[
 ];
 var _DW_FLYER_EVENTS=[
   {id:'fl-att',type:'att',name:'출근 이벤트',steps:[{d:4,a:10000},{d:5,a:30000},{d:6,a:50000}],min:0,amt:50000},
-  {id:'fl-dow2',type:'dow',name:'토·일 각 35건',dows:[6,0],min:35,amt:20000},
-  {id:'fl-dow3',type:'dow',name:'금·토·일 각 35건',dows:[5,6,0],min:35,amt:30000},
+  {id:'fl-dow2',type:'dow',name:'토·일 합계 70건',dows:[6,0],min:35,amt:20000,tot:1},
+  {id:'fl-dow3',type:'dow',name:'금·토·일 합계 105건',dows:[5,6,0],min:35,amt:30000,tot:1},
   Object.assign({id:'evinv200',type:'ref'},_DW_REF_MONTH)
 ];
 window._dwFlyerFill=function(k){
