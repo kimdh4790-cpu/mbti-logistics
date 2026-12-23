@@ -138,7 +138,7 @@ test('쿠팡이츠 기사 정산서: 기사 앱은 본인 것만, 화면에 쿠�
   const card = cut('function _dwCpeDriverCard(', 'function _dwCpeMarkRead(');
   for (const k of ['coupang', 'company', '마진', 'days']) assert.ok(!card.includes(k), k);
   assert.ok(src.includes("html+=(showCp?_dwCpeSettleTab(s):'')+(s._notMine?_dwNotMineHtml():_dwBmSettleTab(s))+_shDrvBlock(s);"));
-  assert.ok(!cut('function write(ref,ym,drivers){', 'var jobs=').includes('merge:false'));
+  assert.ok(!cut('function write(ref,ym,drivers,mg){', 'var jobs=').includes('merge:false'));
 });
 
 test('정산서 기록 보관: 기본 5년·원본 13개월, 5년 미만 설정 불가, 기간 끝 기준으로 오래된 것 판정', () => {
