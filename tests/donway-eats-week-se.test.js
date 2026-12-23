@@ -73,3 +73,21 @@ test('계산(off)이라도 주 정산 파일 기준이 아닌 주는 전체에 �
   const r = run('off', false);
   assert.strictEqual(r.emp, Math.round((897815 + 192100) * 0.008));
 });
+
+// 2026-12-23: 12.16~12.22 주 파일 — 정교현 오배달 차감 9,210원, 류근복 시간제보험 15,983원, 수영중앙 관리비 151,230원
+const api2 = new Function('var window={_ddHubs:["수영중앙","동래중앙"]};' + ['_cpWkCuts', '_cpMgmtSum', '_cpHubName'].map(fn).join('\n') + '\nreturn {cuts:_cpWkCuts,mg:_cpMgmtSum,win:window};')();
+test('주 정산 파일의 차감·시간제보험은 정산서 줄로 (주 파일 기준 주만)', () => {
+  const det = { '2026-12-16': [{ k: '정산금액', v: 111477 }, { k: '차감내역', v: -9210 }, { k: '⑥시간제보험', v: 0 }, { k: '정산 예정금액', v: 100827 }] };
+  assert.deepStrictEqual(api2.cuts({ week: '2026-12-16', seW: 1 }, det), [{ k: '쿠팡 차감 (오배달 등)', v: 9210 }]);
+  assert.deepStrictEqual(api2.cuts({ week: '2026-12-16' }, det), []); // 주 파일 기준이 아닌 주는 기본 지급에 안 빠져 있으니 줄도 없음
+  assert.deepStrictEqual(api2.cuts({ week: '2026-12-16', seW: 1 }, { '2026-12-16': [{ k: '⑥시간제보험', v: -15983 }] }), [{ k: '시간제보험', v: 15983 }]);
+});
+test('쿠팡 관리비는 보이는 주·고른 거점만 회사 수입에 더함', () => {
+  api2.win._cpMgmt = { '수영중앙': { '2026-12-16': 151230, '2026-12-09': 1000 }, '동래중앙(Z)': { '2026-12-16': 0 } };
+  const rows = [{ weeks: [{ week: '2026-12-16' }] }];
+  assert.strictEqual(api2.mg(rows), 151230);
+  api2.win._dlvHub = '동래중앙';
+  assert.strictEqual(api2.mg(rows), 0);
+  api2.win._dlvHub = '수영중앙';
+  assert.strictEqual(api2.mg(rows), 151230);
+});
