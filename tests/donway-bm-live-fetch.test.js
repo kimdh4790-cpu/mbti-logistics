@@ -108,7 +108,7 @@ test('자동 수집 시간 09:00~24:00 (2026-12-07)', () => {
 
 test('월 누적: 날짜마다 마지막 값을 더함, 거점 필터 (2026-12-07)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'donway-pages', 'index.html'), 'utf8');
-  const i = src.indexOf('function _blMonSum('), j = src.indexOf('window._blMonLoad=', i);
+  const i = src.indexOf('function _blMonSum('), j = src.indexOf('function _blMonNow(', i);
   const sum = new Function(src.slice(i, j) + '\nreturn _blMonSum;')();
   const days = { '2026-12-01': { 서원A: [['kmg', '김민규', 30, 2, 1], ['lee', '이영희', 10, 0, 0]], 상당A: [['kmg', '김민규', 5, 1, 0]] },
     '2026-12-02': { 서원A: [['kmg', '김민규', 20, 0, 1]] } };
@@ -221,4 +221,30 @@ test('통로: socks5 입력, AWS 값 교체, 본사 통로 전환', () => {
   assert.strictEqual(c.cpProxy.password, 'b');
   const h = applyHq({ proxy: old, cpProxy: old, key: 'k' });
   assert.deepStrictEqual(h, { proxy: { server: 'socks5://127.0.0.1:1055' }, key: 'k' });
+});
+
+test('지난 날짜 채우기: 라이더별 배달내역 응답 → 줄, 날짜 목록, 채울 일수', () => {
+  const { histRows, histDates, histDays } = require('../bm-live-fetch/parse');
+  const rows = histRows({ totalPage: 1, data: [
+    { phoneNumber: '010-0000-0000', userId: 'rider01', name: '홍길동', deliveryAcceptanceCount: { foodComplete: 23, totalComplete: 27, allDayComplete: 28, totalReject: 7, totalCancel: 2 } },
+    { userId: '', name: '김철수', deliveryAcceptanceCount: { totalComplete: 5, totalReject: 0 } },
+    { userId: 'x', name: '' },
+  ] });
+  assert.deepStrictEqual(rows, [['rider01', '홍길동', 27, 7, 2, [23, 0, 0, 0, 0, 0, 0, 0, 0]], ['김철수', '김철수', 5, 0, 0]]);
+  // 종류별·시간대별 상세 (2026-12-17 기사 앱 메인·배달정보): 시간대 칸 이름이 달라도 morning/lunch/dinner/night 로 찾고, 없으면 시간별 배열로 묶음
+  const { histDet } = require('../bm-live-fetch/parse');
+  const C = { foodComplete: 20, bmartComplete: 4, storeComplete: 1, totalComplete: 25, allDayComplete: 27, slaOutComplete: 2, foodReject: 3, bmartReject: 1, storeReject: 0, totalReject: 4, foodCancel: 1, bmartCancel: 0, storeCancel: 0, totalCancel: 1, morningReject: 9 };
+  assert.deepStrictEqual(histDet(Object.assign({ morningComplete: 5, lunchComplete: 6, dinnerComplete: 7, nightComplete: 7 }, C)), [20, 4, 1, 3, 1, 0, 1, 0, 0, 5, 6, 7, 7, 2]);
+  assert.deepStrictEqual(histDet(C, { hourlyCompleted: [{ hour: 8, count: 2 }, { hour: 9, count: 5 }, { hour: 13, count: 6 }, { hour: 19, count: 7 }, { hour: 23, count: 7 }, { hour: 0, count: 1 }] }), [20, 4, 1, 3, 1, 0, 1, 0, 0, 5, 6, 7, 7, 2]);
+  assert.deepStrictEqual(histDet(C), [20, 4, 1, 3, 1, 0, 1, 0, 0]);
+  assert.strictEqual(histDet({ totalComplete: 5 }), null);
+  assert.ok(!JSON.stringify(rows).includes('010'));
+  assert.deepStrictEqual(histRows(null), []);
+  const at = (d, h) => Date.UTC(2026, 11, d, h - 9, 0);
+  assert.deepStrictEqual(histDates(3, at(17, 16)), ['2026-12-16', '2026-12-15', '2026-12-14']);
+  assert.deepStrictEqual(histDates(2, at(17, 3)), ['2026-12-15', '2026-12-14']); // 06시 전은 전날이 '오늘'
+  assert.strictEqual(histDays(0, at(17, 16)), 7);
+  assert.strictEqual(histDays(at(17, 15), at(17, 16)), 3);
+  assert.strictEqual(histDays(at(14, 2), at(17, 16)), 6);
+  assert.strictEqual(histDays(at(1, 0) - 60 * 864e5, at(17, 16)), 35);
 });

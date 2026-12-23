@@ -18,7 +18,8 @@ if ! sudo grep -q 'socks5-server=127.0.0.1:1055' "$F" 2>/dev/null; then
   sleep 4
 fi
 if [ -n "$TS_KEY" ]; then
-  sudo tailscale up --authkey="$TS_KEY" --hostname=donway-oracle --accept-dns=false
+  # 새 키를 주면 다른 Tailscale 계정으로도 다시 붙게(2026-12-17 통로 폰·계정 교체): 예전 로그인·예전 출구 노드 값을 지우고 새로 로그인
+  sudo tailscale up --authkey="$TS_KEY" --hostname=donway-oracle --accept-dns=false --reset --force-reauth
   sleep 3
 fi
 # 출구 노드로 켜진 본사 기기 고르기 (켜져 있는 것 중 첫 번째)

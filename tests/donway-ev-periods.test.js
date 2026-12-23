@@ -29,14 +29,14 @@ test('12/9 주(지금 전단): 주 6일 200건 10만 + 금·토·일 3만, 수�
   assert.strictEqual(got(r, 'fl-att'), 0);
   assert.strictEqual(r.over, (204 - 150) * 1700);
 });
-test('12/16 주(새 전단): 출근 단계 + 요일, 일평균 35 미만이면 이벤트·추가지급 모두 없음', () => {
+test('12/16 주(새 전단): 출근 단계 + 요일, 주 210건 미만이면 이벤트 없음, 추가지급(이벤트 1)은 151건부터 그대로 (2026-12-23)', () => {
   const r = run(week('2026-12-16', [40, 40, 40, 40, 40, 40, 0]), cfg());
   assert.strictEqual(got(r, 'fl-att'), 50000); // 새 전단 주 6일 5만 (2026-12-16)
   assert.strictEqual(got(r, 'fl-dow3'), 30000);
   assert.strictEqual(got(r, 'ev6d200'), 0);
   const r2 = run(week('2026-12-16', [34, 34, 34, 34, 34, 34, 0]), cfg());
   assert.strictEqual(r2.ev, 0);
-  assert.strictEqual(r2.over, 0);
+  assert.strictEqual(r2.over, (204 - 150) * 1700);
 });
 test('두 주가 한 달 정산에 같이 있어도 주마다 자기 기간 규칙', () => {
   const days = week('2026-12-09', [34, 34, 34, 34, 34, 34, 0]).concat(week('2026-12-16', [34, 34, 34, 34, 34, 34, 0]));
@@ -44,7 +44,7 @@ test('두 주가 한 달 정산에 같이 있어도 주마다 자기 기간 규�
   assert.strictEqual(got(r, 'ev6d200', '2026-12-09'), 100000);
   assert.strictEqual(got(r, 'fl-dow3', '2026-12-09'), 30000);
   assert.strictEqual(got(r, 'fl-att', '2026-12-16') + got(r, 'fl-dow3', '2026-12-16'), 0); // 새 전단 주는 일평균 34 < 35
-  assert.strictEqual(r.over, (204 - 150) * 1700); // 앞 주만 추가지급
+  assert.strictEqual(r.over, (204 - 150) * 1700 * 2); // 추가지급은 두 주 모두 (이벤트 1은 주 건수만, 2026-12-23)
 });
 test('친구 초대 등록은 두 기간이 함께 씀 (기본 세트에만 있어도 새 기간 주에 적용)', () => {
   const c = cfg();
@@ -154,4 +154,29 @@ test('모이담: 친구 초대 등록 없는 기사도 이벤트 4 줄이 해당
   assert.deepStrictEqual([it.length, it[0].na, it[0].ok], [1, 1, false]);
   const o = mk('다른대리점'), r2 = o.calc(d, 0, 210, o.c, 1000000, { manual: {}, rider: '테스트' });
   assert.strictEqual(r2.evItems.filter(x => x.id === 'evinv200').length, 0);
+});
+
+test('12/15까지 초대한 짝은 12/16 주 정산서에서도 예전 규칙 이름으로 나옴 (2026-12-23 최충연 "4주 1,000건 적용 +10만")', () => {
+  const c = cfg();
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '테스트', to: '친구', d: '2026-12-08' }];
+  const r = run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 30]), c, { wkCnt: { '친구': { '2026-12-16': 205 } } });
+  const it = r.evItems.filter(x => x.id === 'evinv200');
+  assert.strictEqual(it.length, 1);
+  assert.deepStrictEqual([it[0].ok, it[0].amt], [true, 100000]);
+  assert.strictEqual(it[0].name, F.OLD.find(e => e.id === 'evinv200').name);
+  // 12/16부터 초대한 짝은 새 규칙 이름 그대로
+  c.events.find(e => e.id === 'evinv200').pairs = [{ by: '테스트', to: '친구', d: '2026-12-16' }];
+  const n = run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 30]), c, { wkCnt: { '친구': { '2026-12-16': 205 } } }).evItems.filter(x => x.id === 'evinv200');
+  assert.strictEqual(n[0].name, '친구 초대 4주 1,000건');
+});
+
+test('일평균 35건 = 주 210건(35 × 6일) 기준: 7일 나와 210건이면 통과, 209건이면 미달 (사용자 2026-12-23 "35*6일=210건 안되면 미달")', () => {
+  const c = cfg();
+  const ok = run(week('2026-12-16', [11, 26, 35, 8, 17, 30, 83]), c, { acc: 95 }); // 최충연 210건·7일
+  assert.strictEqual(got(ok, 'fl-att', '2026-12-16'), 50000); // 6일 이상 5만
+  assert.strictEqual(ok.weeks[0].overPay, 60 * 1700);
+  const no = run(week('2026-12-16', [11, 26, 35, 8, 17, 30, 82]), c, { acc: 95 }); // 209건
+  assert.strictEqual(got(no, 'fl-att', '2026-12-16'), 0);
+  assert.strictEqual(no.weeks[0].overPay, 59 * 1700); // 이벤트 1(151건부터)은 210건 조건 없음
+  assert.strictEqual(run(week('2026-12-16', [30, 30, 30, 30, 30, 30, 0]), c, { acc: 80 }).weeks[0].overPay, 0); // 수락률 90% 조건은 그대로
 });

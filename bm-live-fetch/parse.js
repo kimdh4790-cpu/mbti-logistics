@@ -132,6 +132,11 @@ function enrichRiders(riders, body) {
     if (g('rejected.total') != null) o.rej = g('rejected.total');
     if (g('canceled.total') != null) o.can = g('canceled.total');
     if (g('completed.food') != null) { o.food = g('completed.food'); o.bmart = g('completed.bmart'); o.store = g('completed.store'); }
+    // 종류별 거절·취소도 같이 (2026-12-17 기사 앱 배달정보): det = [완료 푸드,비마트,스토어, 거절 푸드,비마트,스토어, 취소 푸드,비마트,스토어]
+    if (g('completed.food') != null && g('rejected.food') != null) {
+      const z = k => Math.max(0, Math.round(g(k) || 0));
+      o.det = [z('completed.food'), z('completed.bmart'), z('completed.store'), z('rejected.food'), z('rejected.bmart'), z('rejected.store'), z('canceled.food'), z('canceled.bmart'), z('canceled.store')];
+    }
     if (o.done != null && o.rej != null) o.acc = o.done + o.rej > 0 ? Math.round(o.done / (o.done + o.rej) * 1000) / 10 : null;
     for (const k of Object.keys(f)) {
       const v = String(f[k]).trim();
@@ -158,4 +163,54 @@ function inWindow(ms) {
   return h >= 9 || (h === 0 && m < 15);
 }
 
-module.exports = { parse, looksValid, SLOTS, parseRiderTable, enrichRiders, parseRiderDetail, inWindow };
+// 지난 날짜 채우기 (2026-12-17 '끊긴 시점에서 다시 데이터 불러올 수 있게'): 배민 '라이더별 배달내역' 응답 → [[아이디, 이름, 완료, 거절, 취소]]
+// 완료·거절은 SLA 합계(수락률 계산과 같은 기준). 휴대폰번호는 읽지 않음
+// 6번째 칸(2026-12-17 기사 앱 메인·배달정보): 종류별·시간대별 상세 histDet
+function histRows(body) {
+  const num = (c, ks) => { for (const k of ks) if (c && c[k] != null && !isNaN(+c[k])) return Math.max(0, Math.round(+c[k])); return 0; };
+  return ((body && Array.isArray(body.data)) ? body.data : []).map(x => {
+    const c = (x && x.deliveryAcceptanceCount) || {};
+    const n = String((x && x.name) || '').trim(), id = String((x && x.userId) || '').trim();
+    const row = [id || n, n, num(c, ['totalComplete', 'totalCompleted']), num(c, ['totalReject', 'totalRejected']), num(c, ['totalCancel', 'totalCanceled'])];
+    const det = histDet(c, x);
+    if (det) row.push(det);
+    return row;
+  }).filter(r => r[1]);
+}
+// 상세 = [완료 푸드,비마트,스토어, 거절 푸드,비마트,스토어, 배차취소 푸드,비마트,스토어, 아침점심피크,오후논피크,저녁피크,심야논피크, 시간외]
+// 종류별 칸 이름은 2026-12-17 확인(foodComplete·bmartReject…). 시간대 칸 이름은 응답이 잘려 못 봤으므로 이름에 morning/lunch/dinner/night 가 든 숫자 칸을 찾고,
+// 없으면 시간별 배열([{hour,count}])을 9-13·13-17·17-20·20-24시로 묶음. 그것도 없으면 종류별 9칸만
+function histDet(c, row) {
+  if (!c || typeof c !== 'object' || c.foodComplete == null) return null;
+  const v = k => (c[k] != null && !isNaN(+c[k])) ? Math.max(0, Math.round(+c[k])) : 0;
+  const det = ['foodComplete', 'bmartComplete', 'storeComplete', 'foodReject', 'bmartReject', 'storeReject', 'foodCancel', 'bmartCancel', 'storeCancel'].map(v);
+  const srcs = [c, row || {}];
+  const find = re => { for (const o of srcs) for (const k of Object.keys(o)) if (re.test(k) && !/reject|cancel|fault/i.test(k) && typeof o[k] === 'number') return Math.max(0, Math.round(o[k])); return null; };
+  let sl = [find(/morning/i), find(/lunch/i), find(/dinner/i), find(/night/i)];
+  if (sl.some(x => x == null)) {
+    sl = null;
+    for (const o of srcs) for (const k of Object.keys(o)) {
+      const a = o[k];
+      if (sl || !Array.isArray(a) || !a.length || !a.every(h => h && typeof h.hour === 'number' && typeof h.count === 'number')) continue;
+      sl = [0, 0, 0, 0];
+      a.forEach(h => { const i = h.hour >= 9 && h.hour < 13 ? 0 : h.hour >= 13 && h.hour < 17 ? 1 : h.hour >= 17 && h.hour < 20 ? 2 : h.hour >= 20 && h.hour < 24 ? 3 : -1; if (i >= 0) sl[i] += Math.max(0, Math.round(h.count)); });
+    }
+  }
+  return sl ? det.concat(sl, [v('slaOutComplete')]) : det;
+}
+// 오늘(한국 시간, 06시 전은 전날로 셈) 앞의 n일 날짜 목록 — 오늘은 실시간 수집 몫이라 뺌
+function histDates(n, ms) {
+  const k = new Date((ms == null ? Date.now() : ms) + 9 * 3600e3);
+  const t0 = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()) - (k.getUTCHours() < 6 ? 864e5 : 0);
+  const out = [];
+  for (let i = 1; i <= Math.max(0, Math.min(90, n | 0)); i++) out.push(new Date(t0 - i * 864e5).toISOString().slice(0, 10));
+  return out;
+}
+// 며칠 치를 채울지: 평소엔 하루 한 번 최근 3일, 수집이 끊겼다 이어지면 끊긴 기간 + 2일(최대 35일)
+function histDays(lastOkMs, ms) {
+  const now = ms == null ? Date.now() : ms;
+  if (!lastOkMs) return 7;
+  return Math.max(3, Math.min(35, Math.ceil((now - lastOkMs) / 864e5) + 2));
+}
+
+module.exports = { histDet, histRows, histDates, histDays, parse, looksValid, SLOTS, parseRiderTable, enrichRiders, parseRiderDetail, inWindow };

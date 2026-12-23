@@ -803,6 +803,32 @@ async function makeFirebaseCustomToken(sa, uid) {
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${hdr}.${pay}`));
   return `${hdr}.${pay}.${b64urlBuf(sig)}`;
 }
+// 쿠팡이츠 로그인 풀림 알림 (2026-12-17): 대리점 계정으로 알림을 허용한 기기(companies.fcmToken + fcmTokens)로 보냄
+//  반환 'ok n' = n대에 보냄, 'none' = 알림 받을 기기 없음, 'fail 코드' = 기기는 있는데 전송 실패(알림 꺼짐·오래된 등록)
+async function _cpLoginPush(tok, did, reason, test) {
+  try {
+    const co = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/companies/${did}?mask.fieldPaths=fcmToken&mask.fieldPaths=fcmTokens&mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${tok}`}});
+    const cf = co.ok ? ((await co.json()).fields||{}) : {};
+    const list = [];
+    const add = v => { if (v && typeof v === 'string' && v.length > 20 && list.indexOf(v) < 0) list.push(v); };
+    add(cf.fcmToken?.stringValue);
+    (cf.fcmTokens?.arrayValue?.values||[]).forEach(x => add(x.stringValue || x.mapValue?.fields?.token?.stringValue));
+    if (!list.length) return 'none';
+    const nm = cf.companyName?.stringValue || cf.name?.stringValue || '';
+    const otp = reason === 'otp';
+    const title = (nm?'['+nm+'] ':'') + (test ? '알림 시험' : '쿠팡이츠 로그인 필요');
+    const body = test ? '이 폰으로 쿠팡이츠 로그인 풀림 알림이 와요.' : otp ? '메일로 온 쿠팡 인증번호를 DONWAY 쿠팡이츠 실시간 현황 화면에 넣어 주세요. (5분 안에)' : '수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.';
+    let ok = 0, bad = 0;
+    for (const ft of list.slice(0, 5)) {
+      const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:ft,
+        notification:{title,body},
+        data:{type:'cp_login'},android:{priority:'high',notification:{tag:'cp-login'}},
+        webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'yongcha-push',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
+      if (r.ok) ok++; else bad = r.status;
+    }
+    return ok ? 'ok ' + ok : 'fail ' + bad;
+  } catch (e) { return 'fail 0'; }
+}
 async function getAccessToken(env) {
   if (!env.FIREBASE_SA_KEY) throw new Error('FIREBASE_SA_KEY not set');
   const sa  = JSON.parse(env.FIREBASE_SA_KEY);
@@ -7335,10 +7361,33 @@ service cloud.firestore {
           const _bnU = await verifyFirebaseToken(request, env);
           if (!_bnU) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_bnH});
           const _bnFcm = String(_bnBody.token||'');
-          if (_bnFcm.length < 20) return new Response(JSON.stringify({ok:false,error:'token'}),{status:400,headers:_bnH});
+          // 알림 켜고 끄기 (사용자 2026-12-17 '알림 ON,OFF 기능'): 기사가 끄면 drivers.pushOff=true + 토큰 비움 → 모든 기사 알림(30분 현황·정산서 도착)이 안 감.
+          // 꺼 둔 동안에는 앱이 자동으로 다시 등록하는 토큰을 받지 않고, 기사가 직접 켤 때(on:true)만 다시 저장. state:true 는 지금 상태만 돌려줌
+          // detach:true (사용자 2026-12-17 '로그인 로그아웃했는데도 또 뜨네'): 로그아웃하는 기기의 토큰이 지금 저장된 토큰과 같을 때만 비움. pushOff 는 안 바꿈
+          const _bnMode = _bnBody.off === true ? 'off' : _bnBody.state === true ? 'state' : _bnBody.detach === true ? 'detach' : _bnBody.on === true ? 'on' : '';
+          if (_bnMode !== 'off' && _bnMode !== 'state' && _bnFcm.length < 20) return new Response(JSON.stringify({ok:false,error:'token'}),{status:400,headers:_bnH});
           const _bnTok = await getAccessToken(env);
           const _bnQ = await fetch(`${_bnBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_bnU.uid}}},limit:5}})});
           const _bnRows = (await _bnQ.json().catch(()=>[])) || [];
+          const _bnDocs = (Array.isArray(_bnRows)?_bnRows:[]).filter(r => r.document);
+          const _bnWasOff = _bnDocs.some(r => r.document.fields?.pushOff?.booleanValue === true);
+          if (_bnMode === 'state') return new Response(JSON.stringify({ok:true,off:_bnWasOff,has:_bnDocs.some(r => (r.document.fields?.fcmToken?.stringValue||'').length >= 20)}),{headers:_bnH});
+          if (_bnMode === 'detach') {
+            let _bnDn = 0;
+            for (const _bnRow of _bnDocs) {
+              if ((_bnRow.document.fields?.fcmToken?.stringValue||'') !== _bnFcm) continue;
+              await fetch(`https://firestore.googleapis.com/v1/${_bnRow.document.name}?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=fcmUpdatedAt`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{fcmToken:{stringValue:''},fcmUpdatedAt:{stringValue:new Date().toISOString()}}})});
+              _bnDn++;
+            }
+            return new Response(JSON.stringify({ok:true,detached:_bnDn}),{headers:_bnH});
+          }
+          if (_bnMode === 'off' || _bnMode === 'on') {
+            for (const _bnRow of _bnDocs) {
+              await fetch(`https://firestore.googleapis.com/v1/${_bnRow.document.name}?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=fcmUpdatedAt&updateMask.fieldPaths=pushOff`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bnTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{fcmToken:{stringValue:_bnMode === 'on' ? _bnFcm : ''},fcmUpdatedAt:{stringValue:new Date().toISOString()},pushOff:{booleanValue:_bnMode === 'off'}}})});
+            }
+            return new Response(JSON.stringify({ok:_bnDocs.length>0,off:_bnMode === 'off',updated:_bnDocs.length}),{headers:_bnH});
+          }
+          if (_bnWasOff) return new Response(JSON.stringify({ok:true,off:true,updated:0}),{headers:_bnH});
           let _bnN = 0;
           for (const _bnRow of (Array.isArray(_bnRows)?_bnRows:[])) {
             if (!_bnRow.document) continue;
@@ -7444,14 +7493,16 @@ service cloud.firestore {
         const _blUid = _blU.uid || _blU.localId || '';
         const _blTok = await getAccessToken(env);
         const _blBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
-        let _blOk = !!(await requireDealerOf(request, env, _blDid));
+        let _blOk = !!(await requireDealerOf(request, env, _blDid)), _blMe = null, _blMeName = '';
         if (!_blOk && _blUid) {
           const _blQ = await fetch(`${_blBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_blUid}}},limit:5}})});
           const _blRows = (await _blQ.json().catch(()=>[])) || [];
-          _blOk = (Array.isArray(_blRows)?_blRows:[]).some(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid);
+          const _blMeD = ((Array.isArray(_blRows)?_blRows:[]).find(r => (r.document?.fields?.dealerId?.stringValue||'') === _blDid)||{}).document || null;
+          _blMe = _blMeD ? (_blMeD.fields || {}) : null; _blMeName = _blMeD ? String(_blMeD.name||'') : '';
+          _blOk = !!_blMe;
         }
         if (!_blOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_blH});
-        const _blRes = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=sharedAt&mask.fieldPaths=siteVals&mask.fieldPaths=siteRiders`,{headers:{'Authorization':`Bearer ${_blTok}`}});
+        const _blRes = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmlive?mask.fieldPaths=vals&mask.fieldPaths=sharedAt&mask.fieldPaths=siteVals&mask.fieldPaths=siteRiders&mask.fieldPaths=totAdj&mask.fieldPaths=histAt&mask.fieldPaths=totFrom`,{headers:{'Authorization':`Bearer ${_blTok}`}});
         if (!_blRes.ok) return new Response(JSON.stringify({ok:true,data:null}),{headers:_blH});
         const _blF = (await _blRes.json()).fields || {};
         let _blV = null; try { _blV = JSON.parse(_blF.vals?.stringValue||'null'); } catch(e) { _blV = null; }
@@ -7460,7 +7511,92 @@ service cloud.firestore {
         let _blR = {}; try { _blR = JSON.parse(_blF.siteRiders?.stringValue||'{}') || {}; } catch(e) { _blR = {}; }
         const _blMine = [];
         if (_blUid) Object.keys(_blR).forEach(k => ((_blR[k]||{}).list||[]).forEach(o => { if (o.u === _blUid) _blMine.push({site:k, at:(_blR[k]||{}).at||'', r:{n:o.n, st:o.st, done:o.done, rej:o.rej, can:o.can, acc:o.acc, food:o.food, bmart:o.bmart, store:o.store}}); }));
-        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,mine:_blMine,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
+        // 기사 본인의 날짜별 기록 (2026-12-17 '메인·배달정보도 자동으로 들어오는 숫자로'): days=1 이면 월 누적(bmmonth)에서 본인 줄만 골라
+        // 지난 주 수요일~오늘 치를 [[날짜,완료,거절,취소,상세|null]] 로 돌려줌. 다른 기사 줄은 보내지 않음
+        let _blDays = null, _blMon = null;
+        if (_blMe &&url.searchParams.get('days') === '1') {
+          try {
+            const _bdIds = {}, _bdName = (_blMe.name?.stringValue||'').trim();
+            const _bdBid = (_blMe.bmUserId?.stringValue||'').trim().toLowerCase(); if (_bdBid) _bdIds[_bdBid] = 1;
+            Object.keys(_blR).forEach(k => ((_blR[k]||{}).list||[]).forEach(o => { if (o.u === _blUid && o.id) _bdIds[String(o.id).toLowerCase()] = 1; }));
+            const _bdHasId = Object.keys(_bdIds).length > 0;
+            const _bdK = new Date(Date.now() + 9*3600e3 - (new Date(Date.now()+9*3600e3).getUTCHours() < 6 ? 864e5 : 0));
+            const _bdTo = _bdK.toISOString().slice(0,10);
+            const _bdFrom = new Date(_bdK.getTime() - (((_bdK.getUTCDay() - 3 + 7) % 7) + 7) * 864e5).toISOString().slice(0,10);
+            let _bdNameOk = null; // 이름으로 찾는 건 같은 이름 기사가 이 대리점에 한 명일 때만
+            const _bdOut = {}, _bdMon = _bdTo.slice(0,7);
+            // 재직 중 총 건수 (사용자 2026-12-17 '월 계산이 아닌 재직 중 총 건수'): 자동 수집 자료가 있는 모든 달의 본인 완료 합계.
+            // 지난 달들 합계는 하루에 한 번만 다시 세어 drivers.bmTotPrev {m:지난달, n, d, at} 에 적어 두고, 이번 달은 매번 더함
+            let _bdMonN = 0, _bdMonD = 0, _bdPrevN = 0, _bdPrevD = 0;
+            const _bdPm = m => { const t = new Date(Date.UTC(+m.slice(0,4), +m.slice(5,7)-2, 1)); return t.toISOString().slice(0,7); };
+            let _bdPc = null; try { _bdPc = JSON.parse(_blMe.bmTotPrev?.stringValue||'null'); } catch(e) { _bdPc = null; }
+            // 적어 둔 값은 하루 안 + 그 뒤로 지난 날짜가 새로 채워지지 않았을 때만 씀(v:2 — 채우기 전에 적어 둔 예전 값은 버림)
+            const _bdPcAt = Date.parse((_bdPc && _bdPc.at)||'') || 0;
+            // 세기 시작하는 날 (사용자 2026-12-17 '대리점 주 정산 파일 등록된 시점부터 쌓이게'): 대리점이 처음 올린 주 정산 파일의 주 시작일.
+            // 대리점 화면이 delivery_sessions/{did}_bmlive.totFrom 에 적어 둠. 그 앞 날짜는 총 건수에 안 넣음(없으면 전부)
+            const _bdTotFrom = /^\d{4}-\d{2}-\d{2}$/.test(_blF.totFrom?.stringValue||'') ? _blF.totFrom.stringValue : '';
+            const _bdPcOk = !!(_bdPc && _bdPc.v === 2 && (_bdPc.f||'') === _bdTotFrom && _bdPc.m === _bdPm(_bdMon) && Date.now() - _bdPcAt < 864e5 && _bdPcAt > (Date.parse(_blF.histAt?.stringValue||'')||0));
+            const _bdMs = [...new Set([_bdFrom.slice(0,7), _bdMon])];
+            if (_bdPcOk) { _bdPrevN = +_bdPc.n||0; _bdPrevD = +_bdPc.d||0; }
+            else { let m = _bdPm(_bdMon); for (let i = 0; i < 24; i++) { if (!_bdMs.includes(m)) _bdMs.push(m); m = _bdPm(m); } }
+            _bdMs.sort().reverse(); // 최근 달부터, 기록이 끊기는 달에서 멈춤
+            let _bdGap = 0, _bdFail = false;
+            const _bdKeys = Object.assign({}, _bdIds); // 이 기사 줄의 키 — 대리점이 직접 고친 건수(bmtotadj)를 찾는 데 씀
+            for (const m of _bdMs) {
+              if (_bdGap >= 2 && m < _bdFrom.slice(0,7)) break;
+              const r = await fetch(`${_blBase}/delivery_sessions/${_blDid}_bmmonth_${m}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_blTok}`}});
+              if (!r.ok) { if (r.status === 404) _bdGap++; else _bdFail = true; continue; }
+              _bdGap = 0;
+              let days = {}; try { days = JSON.parse(((await r.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { days = {}; }
+              for (const d of Object.keys(days)) {
+                const _bdInR = d >= _bdFrom && d <= _bdTo, _bdInM = d.slice(0,7) === _bdMon && d <= _bdTo && d >= _bdTotFrom, _bdInP = !_bdPcOk && d.slice(0,7) < _bdMon && d >= _bdTotFrom;
+                if (!_bdInR && !_bdInM && !_bdInP) continue;
+                let _bdAny = false;
+                for (const st of Object.keys(days[d]||{})) {
+                  const L = (Array.isArray(days[d][st]) ? days[d][st] : []).filter(Array.isArray);
+                  let mine = L.filter(x => _bdIds[String(x[0]).toLowerCase()]);
+                  // 대리점 화면(주별 기록 기사별 보기)과 같은 기준: 아이디가 맞는 줄 + 이름이 같은 줄(이 대리점에 그 이름 기사가 한 명일 때만)
+                  // (사용자 2026-12-17 '일단 대리점 기준으로 맞춰' — 지난 날짜 줄은 배민 아이디, 실시간 줄은 다른 번호로 적혀 아이디만으로는 빠지는 날이 있었음)
+                  if (_bdName) {
+                    const nm = L.filter(x => x[1] === _bdName && !_bdIds[String(x[0]).toLowerCase()]);
+                    if (nm.length) {
+                      if (_bdNameOk === null) {
+                        const q = await fetch(`${_blBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_blDid}}},{fieldFilter:{field:{fieldPath:'name'},op:'EQUAL',value:{stringValue:_bdName}}}]}},select:{fields:[{fieldPath:'uid'}]},limit:5}})});
+                        const qj = await q.json().catch(()=>[]);
+                        _bdNameOk = q.ok && Array.isArray(qj) && qj.filter(x => x.document).length === 1;
+                      }
+                      if (_bdNameOk) mine = mine.concat(nm);
+                    }
+                  }
+                  mine.forEach(x => {
+                    _bdKeys[String(x[0]).trim().toLowerCase()] = 1;
+                    if (_bdInM) { _bdMonN += +x[2]||0; _bdAny = true; }
+                    if (_bdInP) { _bdPrevN += +x[2]||0; _bdAny = true; }
+                    if (!_bdInR) return;
+                    const o = _bdOut[d] || (_bdOut[d] = {done:0, rej:0, can:0, det:undefined});
+                    o.done += +x[2]||0; o.rej += +x[3]||0; o.can += +x[4]||0;
+                    const t = Array.isArray(x[5]) ? x[5] : null;
+                    // 상세(종류별·시간대별)는 상세가 있는 줄끼리만 더함 — 이름으로 붙은 줄에 상세가 없어도 있는 상세는 남김
+                    if (t) { if (o.det) { const n = Math.min(o.det.length, t.length) >= 14 ? 14 : 9; o.det = o.det.slice(0,n).map((v,i) => v + (+t[i]||0)); } else o.det = t.slice(); }
+                    else if (o.det === undefined) o.det = null;
+                  });
+                }
+                if (_bdAny) { if (_bdInM) _bdMonD++; else if (_bdInP) _bdPrevD++; }
+              }
+            }
+            if (!_bdPcOk && !_bdFail && /\/drivers\/[^\/]+$/.test(_blMeName)) {
+              try { await fetch(`https://firestore.googleapis.com/v1/${_blMeName}?updateMask.fieldPaths=bmTotPrev&currentDocument.exists=true`,{method:'PATCH',headers:{'Authorization':`Bearer ${_blTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{bmTotPrev:{stringValue:JSON.stringify({v:2, f:_bdTotFrom, m:_bdPm(_bdMon), n:_bdPrevN, d:_bdPrevD, at:new Date().toISOString()})}}})}); } catch(e) {}
+            }
+            // 대리점이 총 건수를 직접 고친 경우 (사용자 2026-12-17 '대리점에서 나온 데이터는 수동으로 조작할 수 있게'):
+            // delivery_sessions/{did}_bmlive.totAdj {기사 키(소문자): 더할 건수} 를 자동 합계에 더함. 자동 수집 값 자체는 안 바꿈
+            // (처음엔 따로 둔 문서 _bmtotadj 였으나 대리점 화면에서 없는 문서 읽기가 막혀 '불러오지 못했어요'가 떠, 늘 있는 실시간 문서로 옮김)
+            let _bdAdj = 0;
+            try { const a = JSON.parse(_blF.totAdj?.stringValue||'{}') || {}; Object.keys(_bdKeys).forEach(k => { const v = Math.round(+a[k]); if (isFinite(v)) _bdAdj += v; }); } catch(e) { _bdAdj = 0; }
+            _blMon = ['all', Math.max(0, _bdPrevN + _bdMonN + _bdAdj), _bdPrevD + _bdMonD];
+            _blDays =Object.keys(_bdOut).sort().map(d => [d, _bdOut[d].done, _bdOut[d].rej, _bdOut[d].can, _bdOut[d].det || null]);
+          } catch(e) { _blDays = null; }
+        }
+        return new Response(JSON.stringify({ok:true,data:_blV,sites:_blS,mine:_blMine,days:_blDays,mon:_blMon,sharedAt:_blF.sharedAt?.stringValue||''}),{headers:_blH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_blH}); }
     }
 
@@ -7488,6 +7624,48 @@ service cloud.firestore {
         const _bpB = await request.json().catch(()=>null);
         if (!_bpB || typeof _bpB !== 'object') return _bpErr(400,'bad body');
         const _bpNow = new Date().toISOString();
+        // 지난 날짜 채우기 (사용자 2026-12-17 '끊긴 시점에서 다시 데이터 불러올 수 있게'): 수집기가 배민 '라이더별 배달내역'을 날짜별로 읽어 보냄
+        // {hist:{site, days:{'YYYY-MM-DD':[[아이디,이름,완료,거절,취소]]}}} → 월 누적(bmmonth)의 지난 날짜 칸. 오늘 칸은 안 건드림(실시간 수집 몫).
+        // 이미 있는 값보다 합계가 클 때만 채움 — 빠진 날·중간에 끊긴 날만 메우고, 멀쩡한 날을 작은 값으로 덮지 않음
+        if (_bpB.hist && typeof _bpB.hist === 'object') {
+          const _bhT = (x,l) => String(x==null?'':x).replace(/[<>]/g,'').slice(0,l).trim();
+          const _bhN = x => Math.max(0, Math.min(1e5, Math.round(+x||0)));
+          const _bhSite = _bhT(_bpB.hist.site,20) || '기본';
+          const _bhIn = (_bpB.hist.days && typeof _bpB.hist.days === 'object' && !Array.isArray(_bpB.hist.days)) ? _bpB.hist.days : {};
+          const _bhKst = new Date(Date.now()+9*3600e3);
+          const _bhToday = new Date(_bhKst.getTime() - (_bhKst.getUTCHours() < 6 ? 864e5 : 0)).toISOString().slice(0,10);
+          const _bhSum = a => (Array.isArray(a)?a:[]).reduce((s,x)=>s+(+x[2]||0)+(+x[3]||0)+(+x[4]||0),0);
+          // 6번째 칸(2026-12-17 기사 앱 메인·배달정보): 종류별 9칸 또는 종류별+시간대별 14칸. 합계가 같아도 상세가 더 자세하면 바꿔 넣음
+          const _bhDet = a => (Array.isArray(a) && (a.length === 9 || a.length === 14)) ? a.map(_bhN) : null;
+          const _bhRank = a => (Array.isArray(a)?a:[]).reduce((m,x)=>Math.max(m, Array.isArray(x&&x[5]) ? x[5].length : 0),0);
+          const _bhBy = {};
+          Object.keys(_bhIn).slice(0,45).forEach(d => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= _bhToday) return;
+            const rows = (Array.isArray(_bhIn[d]) ? _bhIn[d] : []).slice(0,300)
+              .map(r => { if (!Array.isArray(r)) return null; const o = [_bhT(r[0],40) || _bhT(r[1],30), _bhT(r[1],30), _bhN(r[2]), _bhN(r[3]), _bhN(r[4])], x = _bhDet(r[5]); if (x) o.push(x); return o; }).filter(r => r && r[1]);
+            if (rows.length) (_bhBy[d.slice(0,7)] = _bhBy[d.slice(0,7)] || {})[d] = rows;
+          });
+          const _bhFilled = [];
+          for (const m of Object.keys(_bhBy).slice(0,3)) {
+            const doc = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_bpDid}_bmmonth_${m}`;
+            const r = await fetch(`${doc}?mask.fieldPaths=days`,{headers:{'Authorization':`Bearer ${_bpTok}`}});
+            if (!r.ok && r.status !== 404) continue; // 읽기 실패면 덮어쓰지 않음
+            let days = {};
+            if (r.ok) { try { days = JSON.parse(((await r.json()).fields||{}).days?.stringValue||'{}') || {}; } catch(e) { continue; } }
+            if (typeof days !== 'object' || Array.isArray(days)) continue;
+            let ch = 0;
+            Object.keys(_bhBy[m]).forEach(d => {
+              const _bhNew = _bhSum(_bhBy[m][d]), _bhOld = _bhSum((days[d]||{})[_bhSite]);
+              if (_bhNew > _bhOld || (_bhNew === _bhOld && _bhNew > 0 && _bhRank(_bhBy[m][d]) > _bhRank((days[d]||{})[_bhSite]))) { (days[d] = days[d] || {})[_bhSite] = _bhBy[m][d]; ch++; _bhFilled.push(d); }
+            });
+            // 문서가 너무 커지면(기사 수백 명) 상세 칸은 빼고 저장 — 수락률용 완료·거절·취소는 그대로
+            if (ch && JSON.stringify(days).length > 800000) Object.keys(days).forEach(d => Object.keys(days[d]||{}).forEach(st => { if (Array.isArray(days[d][st])) days[d][st] = days[d][st].map(x => Array.isArray(x) ? x.slice(0,5) : x); }));
+            if (ch) await fetch(doc,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{type:{stringValue:'bm_month'},dealerId:{stringValue:_bpDid},month:{stringValue:m},days:{stringValue:JSON.stringify(days)},updatedAt:{stringValue:_bpNow}}})});
+          }
+          // 지난 날짜가 새로 채워지면 표시를 남김 → 기사 앱 '총 건수'의 지난 달 합계(drivers.bmTotPrev)를 다시 세게 함 (2026-12-17 대리점 1,113 vs 기사 앱 854)
+          if (_bhFilled.length) { try { await fetch(`${_bpDoc}?updateMask.fieldPaths=histAt`,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{histAt:{stringValue:_bpNow}}})}); } catch(e) {} }
+          return new Response(JSON.stringify({ok:true,at:_bpNow,filled:_bhFilled.sort()}),{headers:_bpH});
+        }
         let _bpF;
         if (_bpB.needLogin) {
           _bpF = {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_bpNow}, autoErr:{stringValue:String(_bpB.reason||'login').slice(0,60)}};
@@ -7524,6 +7702,7 @@ service cloud.firestore {
             const _bpList = _bpB.riders.slice(0,300).map(R => {
               R = R || {};
               const o = {n:t(R.n,30).trim(), st:t(R.st,10).trim(), done:n(R.done), rej:n(R.rej), can:n(R.can), acc:n(R.acc), food:n(R.food), bmart:n(R.bmart), store:n(R.store)};
+              if (Array.isArray(R.det) && R.det.length === 9) o.det = R.det.map(x => Math.max(0, Math.min(1e5, Math.round(+x||0)))); // 종류별 완료·거절·취소 (2026-12-17 기사 앱 배달정보)
               const id = /^[A-Za-z][\w.-]{2,40}$/.test(String(R.id||'')) ? String(R.id) : '';
               const ph = String(R.ph||'').replace(/\D/g,'').slice(0,11);
               if (id) o.id = id;
@@ -7568,7 +7747,7 @@ service cloud.firestore {
             const _bmOld = ((_bmDays[_bmDay]||{})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본']) || [];
             const _bmSum = a => a.reduce((s,x)=>s+(+x[2]||0)+(+x[3]||0)+(+x[4]||0),0);
             if (new Date(Date.now()+9*3600e3).getUTCHours() < 6 && _bmSum(_bmOld) > _bmL.reduce((s,o)=>s+(+o.done||0)+(+o.rej||0)+(+o.can||0),0)) throw 0;
-            (_bmDays[_bmDay] = _bmDays[_bmDay] || {})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본'] = _bmL.map(o => [o.id || o.n, o.n, +o.done||0, +o.rej||0, +o.can||0]);
+            (_bmDays[_bmDay] = _bmDays[_bmDay] || {})[String(_bpB.site==null?'':_bpB.site).replace(/[<>]/g,'').slice(0,20).trim() || '기본'] = _bmL.map(o => { const x = [o.id || o.n, o.n, +o.done||0, +o.rej||0, +o.can||0]; if (Array.isArray(o.det)) x.push(o.det); return x; });
             await fetch(_bmDoc,{method:'PATCH',headers:{'Authorization':`Bearer ${_bpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{type:{stringValue:'bm_month'},dealerId:{stringValue:_bpDid},month:{stringValue:_bmMon},days:{stringValue:JSON.stringify(_bmDays)},updatedAt:{stringValue:_bpNow}}})});
           } catch(e) { /* 누적 실패는 무시 */ }
         }
@@ -7627,6 +7806,50 @@ service cloud.firestore {
         return new Response(JSON.stringify({ok:true}),{headers:_otH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_otH}); }
     }
+    // 알림 시험 (2026-12-17 '알림 안 옴'): 대리점이 자기 폰에서 눌러 로그인 풀림 알림이 이 기기로 오는지 바로 확인
+    if (path === '/api/cp-push-test' && method === 'POST') {
+      const _ptH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      try {
+        const _ptB = await request.clone().json().catch(()=>({}));
+        const _ptDid = String(_ptB.dealerId||'');
+        if (!_ptDid || /[\/?#\s]/.test(_ptDid) || _ptDid.length>80) return new Response(JSON.stringify({ok:false,error:'dealerId'}),{status:400,headers:_ptH});
+        if (!(await requireDealerOf(request, env, _ptDid))) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_ptH});
+        const _ptR = await _cpLoginPush(await getAccessToken(env), _ptDid, '', true);
+        return new Response(JSON.stringify({ok:true,res:_ptR}),{headers:_ptH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_ptH}); }
+    }
+    // 수집 폰 다시 로그인 시작 (사용자 2026-12-19 "알림을 그때 안 보면 끝? 버튼 누르면 로그인 할 수 있게"): 사람이 누른 요청만 남김.
+    // 수집 폰 확장이 1분 안에 받아 로그인 화면을 새로 열고 [로그인]을 누름 → 새 인증번호 메일 → 사람이 번호를 넣음
+    if (path === '/api/cp-relogin' && method === 'POST') {
+      const _rlH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      try {
+        const _rlB = await request.clone().json().catch(()=>({}));
+        const _rlDid = String(_rlB.dealerId||'');
+        if (!_rlDid || /[\/?#\s]/.test(_rlDid) || _rlDid.length>80) return new Response(JSON.stringify({ok:false,error:'dealerId'}),{status:400,headers:_rlH});
+        if (!(await requireDealerOf(request, env, _rlDid))) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_rlH});
+        const _rlTok = await getAccessToken(env);
+        const _rlAt = Date.now();
+        const _rlW = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_rlDid}_cplive?updateMask.fieldPaths=loginReq&updateMask.fieldPaths=loginRes`,{method:'PATCH',headers:{'Authorization':`Bearer ${_rlTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{loginReq:{stringValue:JSON.stringify({at:_rlAt})},loginRes:{stringValue:''}}})});
+        if (!_rlW.ok) return new Response(JSON.stringify({ok:false,error:'저장 실패'}),{status:500,headers:_rlH});
+        return new Response(JSON.stringify({ok:true,at:_rlAt}),{headers:_rlH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_rlH}); }
+    }
+    // 수집 폰 원격 실행 (사용자 2026-12-21 "일반폰으로도 돌릴 수 있게"): 대리점이 DONWAY 화면에서 누른 [지금 수집]·[정산서 지금 받기]를 적어 두면 수집 폰이 1분 안에 가져감
+    if (path === '/api/cp-cmd' && method === 'POST') {
+      const _ccH = {'Content-Type':'application/json','Cache-Control':'no-store'};
+      try {
+        const _ccB = await request.clone().json().catch(()=>({}));
+        const _ccDid = String(_ccB.dealerId||'');
+        const _ccC = _ccB.cmd === 'settle' ? 'settle' : _ccB.cmd === 'now' ? 'now' : '';
+        if (!_ccC || !_ccDid || /[\/?#\s]/.test(_ccDid) || _ccDid.length>80) return new Response(JSON.stringify({ok:false,error:'dealerId'}),{status:400,headers:_ccH});
+        if (!(await requireDealerOf(request, env, _ccDid))) return new Response(JSON.stringify({ok:false,error:'Unauthorized'}),{status:401,headers:_ccH});
+        const _ccTok = await getAccessToken(env);
+        const _ccAt = Date.now();
+        const _ccW = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/delivery_sessions/${_ccDid}_cplive?updateMask.fieldPaths=cmdReq`,{method:'PATCH',headers:{'Authorization':`Bearer ${_ccTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{cmdReq:{stringValue:JSON.stringify({c:_ccC,at:_ccAt})}}})});
+        if (!_ccW.ok) return new Response(JSON.stringify({ok:false,error:'저장 실패'}),{status:500,headers:_ccH});
+        return new Response(JSON.stringify({ok:true,at:_ccAt,c:_ccC}),{headers:_ccH});
+      } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_ccH}); }
+    }
     if (path === '/api/cp-otp-pull' && method === 'POST') {
       const _opH = {'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'};
       try {
@@ -7643,12 +7866,25 @@ service cloud.firestore {
         let _opDiff = _opWant.length === _opGot.length ? 0 : 1;
         for (let i=0;i<_opGot.length;i++) _opDiff |= (_opGot.charCodeAt(i) ^ (_opWant.charCodeAt(i)||0));
         if (!_opWant || _opDiff) return new Response(JSON.stringify({ok:false,error:'key mismatch'}),{status:401,headers:_opH});
-        const _opR = await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?mask.fieldPaths=otpCode`,{headers:{'Authorization':`Bearer ${_opTok}`}});
-        let _opO = null; try { _opO = JSON.parse((_opR.ok ? (((await _opR.json()).fields||{}).otpCode?.stringValue) : '') || 'null'); } catch(e) {}
-        if (!_opO || !_opO.c) return new Response(JSON.stringify({ok:true,code:''}),{headers:_opH});
+        const _opPatch = (k, v) => fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?updateMask.fieldPaths=${k}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_opTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{[k]:{stringValue:v}}})});
+        // 수집 폰이 '다시 로그인' 결과를 알려 줌 (눌렀음·인증번호 화면·아이디 비어 있음 등) → 대리점 화면에 그대로 보여 줌
+        const _opB = await request.clone().json().catch(()=>({}));
+        if (_opB && _opB.res) { await _opPatch('loginRes', JSON.stringify({r:String(_opB.res).replace(/[^a-z]/g,'').slice(0,12),at:Date.now()})); return new Response(JSON.stringify({ok:true}),{headers:_opH}); }
+        const _opR = await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?mask.fieldPaths=otpCode&mask.fieldPaths=loginReq&mask.fieldPaths=cmdReq`,{headers:{'Authorization':`Bearer ${_opTok}`}});
+        const _opFl = _opR.ok ? ((await _opR.json()).fields||{}) : {};
+        let _opO = null; try { _opO = JSON.parse(_opFl.otpCode?.stringValue || 'null'); } catch(e) {}
+        // 사람이 DONWAY 화면에서 [수집 폰 다시 로그인 시작]을 누른 요청 (15분 안, 한 번만 전달)
+        let _opQ = null; try { _opQ = JSON.parse(_opFl.loginReq?.stringValue || 'null'); } catch(e) {}
+        const _opRe = !!(_opQ && _opQ.at && !_opQ.got && Date.now() - (+_opQ.at||0) < 15*60e3);
+        if (_opRe) await _opPatch('loginReq', JSON.stringify({at:+_opQ.at,got:Date.now()}));
+        // 사람이 누른 [지금 수집]·[정산서 지금 받기] (15분 안, 한 번만 전달, 확장 1.1.23부터 cmd:1 로 물어봄)
+        let _opC = null; try { _opC = JSON.parse(_opFl.cmdReq?.stringValue || 'null'); } catch(e) {}
+        const _opCmd = (_opB && _opB.cmd && _opC && _opC.at && !_opC.got && (_opC.c==='now'||_opC.c==='settle') && Date.now() - (+_opC.at||0) < 15*60e3) ? _opC.c : '';
+        if (_opCmd) await _opPatch('cmdReq', JSON.stringify({c:_opCmd,at:+_opC.at,got:Date.now()}));
+        if (!_opO || !_opO.c) return new Response(JSON.stringify({ok:true,code:'',relogin:_opRe,cmd:_opCmd}),{headers:_opH});
         await fetch(`${_opBase}/delivery_sessions/${_opDid}_cplive?updateMask.fieldPaths=otpCode`,{method:'PATCH',headers:{'Authorization':`Bearer ${_opTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{otpCode:{stringValue:''}}})});
         const _opFresh = Date.now() - (+_opO.at||0) < 5*60e3;
-        return new Response(JSON.stringify({ok:true,code:_opFresh?String(_opO.c):''}),{headers:_opH});
+        return new Response(JSON.stringify({ok:true,code:_opFresh?String(_opO.c):'',relogin:_opRe,cmd:_opCmd}),{headers:_opH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_opH}); }
     }
 
@@ -7686,19 +7922,8 @@ service cloud.firestore {
         if (_cpB.needLogin) {
           Object.assign(_cpF, {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_cpNow}, autoErr:{stringValue:t(_cpB.reason||'login',60)}});
           // 로그인 풀림 → 대리점 폰에 앱 알림 (사용자 2026-12-17: 6시간마다 인증번호는 사람이 넣음 → 그 순간을 바로 알게). 확장이 1시간에 1번만 보냄
-          try {
-            const _cpCo = await fetch(`${_cpBase}/companies/${_cpDid}?mask.fieldPaths=fcmToken&mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${_cpTok}`}});
-            const _cpCf = _cpCo.ok ? ((await _cpCo.json()).fields||{}) : {};
-            const _cpFt = _cpCf.fcmToken?.stringValue || '';
-            if (_cpFt) {
-              const _cpNm = _cpCf.companyName?.stringValue || _cpCf.name?.stringValue || '';
-              const _cpOtp = _cpB.reason === 'otp';
-              await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:_cpFt,
-                notification:{title:(_cpNm?'['+_cpNm+'] ':'')+'쿠팡이츠 로그인 필요',body:_cpOtp?'메일로 온 쿠팡 인증번호를 DONWAY 쿠팡이츠 실시간 현황 화면에 넣어 주세요. (5분 안에)':'수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.'},
-                data:{type:'cp_login'},android:{priority:'high',notification:{tag:'cp-login'}},
-                webpush:{headers:{Urgency:'high'},notification:{icon:'/donway-icon-192.png',tag:'cp-login',renotify:true,silent:false,vibrate:[300,100,300]},fcm_options:{link:'https://donway.ai.kr/settle'}}}})});
-            }
-          } catch (e) {}
+          const _cpPr = await _cpLoginPush(_cpTok, _cpDid, _cpB.reason, false);
+          Object.assign(_cpF, {pushRes:{stringValue:_cpPr}, pushAt:{stringValue:_cpNow}}); // 알림이 실제로 갔는지 카드에 보여 줌 (2026-12-17 '알림 안 옴')
         } else {
           const V = _cpB.vals || {}, T = V.today || {}, W = V.week || {};
           const v = {range:t(V.range,40),

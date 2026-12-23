@@ -37,3 +37,10 @@ test('거점 수락률 칸이 비어 저장돼도 기본 80%', () => {
   win._bsCfg.hubs.서원A = { acc: NaN };
   assert.strictEqual(api._bsC('서원A').acc, 80);
 });
+test('거점 전용 설정에 이벤트가 없으면 공통 이벤트를 씀, 있으면 거점 것 (2026-12-17)', () => {
+  const p2 = { id: 'q', type: 'per', name: '301건부터', from: 301, amt: 1000 };
+  win._bsCfg.hubs.서원A = { tiers: [{ min: 1, rate: 3200 }], events: [], evAcc: 0 };
+  assert.deepStrictEqual(api._bsC('서원A').events.map(e => e.id), ['p']);
+  win._bsCfg.hubs.서원A = { events: [p2], evAcc: 0 };
+  assert.deepStrictEqual(api._bsC('서원A').events.map(e => e.id), ['q']);
+});

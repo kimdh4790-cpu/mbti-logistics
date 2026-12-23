@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const { parse, looksValid, parseRiderTable, enrichRiders, parseRiderDetail, inWindow } = require('./parse');
+const { parse, looksValid, parseRiderTable, enrichRiders, parseRiderDetail, inWindow, histRows, histDates, histDays } = require('./parse');
 
 const DIR = __dirname;
 const URL_LIVE = 'https://deliverycenter.baemin.com/delivery/history';
@@ -38,9 +38,20 @@ async function headText(page) {
   const i = t.indexOf('실시간 운영 현황');
   return i > 0 ? t.slice(0, i) : t.slice(0, 400);
 }
+// 배민 공지 팝업 닫기 (2026-12-17: '협력사의 의견을 들려주세요' 공지가 화면을 가려 거점 전환이 안 됨)
+// '오늘 그만 보기'를 누름. 공지가 여러 장이면 없어질 때까지 몇 번 반복
+async function closeNotice(page) {
+  for (let i = 0; i < 5; i++) {
+    const b = page.getByText('오늘 그만 보기', { exact: false }).first();
+    if (!(await b.isVisible().catch(() => false))) break;
+    await b.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(700);
+  }
+}
 async function switchSite(page, name) {
   if ((await headText(page)).indexOf(name) >= 0) return true;
   try {
+    await closeNotice(page);
     await page.getByText('협력사 변경', { exact: false }).first().click({ timeout: 10000 });
     await page.waitForTimeout(1500);
     const opts = page.getByText(name, { exact: false });
@@ -60,6 +71,7 @@ async function switchSite(page, name) {
     await page.goto(URL_LIVE, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(() => /수락률[^%]{0,20}?\d[\d.,]*\s*%/.test(document.body.innerText.replace(/\s+/g, ' ')), null, { timeout: 45000 });
     await page.waitForTimeout(1500);
+    await closeNotice(page);
   } catch (e) { return false; }
   return (await headText(page)).indexOf(name) >= 0;
 }
@@ -177,6 +189,94 @@ async function showAllRiders(page) {
   } catch (e) {}
 }
 
+// 지난 날짜 채우기 준비(2026-12-17 사용자 '끊긴 시점에서 다시 데이터 불러올 수 있게'): node fetch.js --probe
+// '라이더별 배달내역'·'일별 배달내역' 화면이 어떤 주소·데이터로 이뤄졌는지만 확인. DONWAY 로는 아무것도 안 보냄.
+// 이름·아이디·전화번호 같은 글자 값은 shape() 로 가려서(글자 수만) 찍으므로 결과를 캡처해도 개인정보가 안 나감
+async function probe(page) {
+  const seen = [];
+  page.on('response', async r => {
+    try {
+      const t = r.request().resourceType(), u = r.url();
+      if ((t !== 'xhr' && t !== 'fetch') || u.indexOf('api-deliverycenter.baemin.com') < 0) return;
+      if (/feature-flag|popups/.test(u)) return;
+      const q = u.replace(/([?&][^=&]*(?:name|phone|tel)[^=&]*=)[^&]*/gi, '$1(가림)');
+      const b = r.status() < 400 ? await r.json().catch(() => null) : null;
+      seen.push(r.status() + ' ' + r.request().method() + ' ' + q + '\n    ' + JSON.stringify(shape(b, 0)).slice(0, 900));
+    } catch (e) {}
+  });
+  for (const menu of ['라이더별 배달내역', '일별 배달내역']) {
+    seen.length = 0;
+    try {
+      await closeNotice(page);
+      await page.getByText(menu, { exact: true }).first().click({ timeout: 10000 });
+      await page.waitForTimeout(6000);
+      await closeNotice(page);
+      const info = await page.evaluate(() => ({
+        th: [...document.querySelectorAll('table th')].map(x => x.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 60),
+        inputs: [...document.querySelectorAll('input')].map(x => (x.type || '') + '|' + (x.placeholder || '') + '|' + (/^[\d\-. ~:]*$/.test(x.value) ? x.value : '글자' + x.value.length)).slice(0, 20),
+        buttons: [...document.querySelectorAll('button')].map(x => x.innerText.replace(/\s+/g, ' ').trim()).filter(x => x && x.length < 12).slice(0, 30),
+        rows: document.querySelectorAll('table tbody tr').length,
+      }));
+      log('[확인] ' + menu + '\n  주소: ' + page.url().split('?')[0] + '\n  표 머리글: ' + info.th.join(' / ') + '\n  줄 수: ' + info.rows +
+        '\n  입력 칸: ' + info.inputs.join(' , ') + '\n  버튼: ' + info.buttons.join(' , ') + '\n  데이터 요청:\n  ' + (seen.join('\n  ') || '(없음)'));
+    } catch (e) { log('[확인] ' + menu + ' 실패: ' + e.message.split('\n')[0]); }
+  }
+}
+
+// 지난 날짜 채우기 (2026-12-17 사용자 '끊긴 시점에서 다시 데이터 불러올 수 있게')
+// 배민 '라이더별 배달내역' 화면을 열어, 화면이 스스로 보내는 요청과 같은 주소·같은 로그인으로 날짜만 하루씩 바꿔 읽음(화면에서 날짜를 골라 검색하는 것과 같음).
+// 기사별 완료·거절·취소를 DONWAY 월 누적의 지난 날짜 칸에 보냄. DONWAY 는 빠졌거나 덜 쌓인 날만 채움
+const URL_RIDER_HIST = 'https://deliverycenter.baemin.com/delivery/rider-history';
+const HIST_STATE = path.join(DIR, 'hist-state.json');
+function histState() { try { return JSON.parse(fs.readFileSync(HIST_STATE, 'utf8')) || {}; } catch (e) { return {}; } }
+async function backfill(page, site, dates, key) {
+  const name = site || '기본';
+  try {
+    const reqP = page.waitForRequest(r => /\/management\/rider-delivery-status\?/.test(r.url()), { timeout: 45000 });
+    await page.goto(URL_RIDER_HIST, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    const req = await reqP;
+    await closeNotice(page);
+    const all = await req.allHeaders(), hd = {};
+    for (const k of Object.keys(all)) {
+      if (/^(:|sec-|if-)|^(host|origin|referer|user-agent|cookie|connection|content-length|accept-encoding|accept-language|cache-control|pragma|priority)$/i.test(k)) continue;
+      hd[k] = all[k];
+    }
+    const base = req.url().split('?')[0];
+    const days = {};
+    let keysLogged = false;
+    for (const d of dates) {
+      const rows = [];
+      let bad = '';
+      for (let pg = 0; pg < 20 && !bad; pg++) {
+        const res = await page.evaluate(async a => {
+          try { const r = await fetch(a.u, { headers: a.h, credentials: 'include' }); return { st: r.status, j: r.ok ? await r.json() : null }; }
+          catch (e) { return { st: 0, j: null }; }
+        }, { u: base + '?page=' + pg + '&size=20&fromDate=' + d + '&toDate=' + d, h: hd });
+        if (!res || !res.j) { bad = String(res && res.st); break; }
+        rows.push(...histRows(res.j));
+        // 칸 이름만 한 번 기록(값·이름·전화번호 없음): 시간대 칸을 제대로 찾았는지 확인용
+        if (!keysLogged && res.j.data && res.j.data[0]) { keysLogged = true; log('[' + name + '] 라이더별 칸: ' + Object.keys(res.j.data[0].deliveryAcceptanceCount || {}).join(',').slice(0, 600)); }
+        if (pg + 1 >= (+res.j.totalPage || 1)) break;
+        await page.waitForTimeout(300);
+      }
+      if (bad) { log('[' + name + '] 지난 날짜 ' + d + ' 읽기 실패 (' + bad + ')'); continue; }
+      if (rows.length) days[d] = rows;
+      await page.waitForTimeout(300);
+    }
+    const got = Object.keys(days).sort();
+    if (!got.length) { log('[' + name + '] 지난 날짜: 읽은 자료 없음 (' + dates.length + '일 확인)'); return true; }
+    // 30일씩 나눠 보냄 (2026-12-17 '재직 중 총 건수' — --backfill=90 으로 석 달 치를 한 번에 채울 때 서버가 한 번에 받는 날 수를 넘지 않게)
+    let r = { status: 200, text: '' }, filled = '';
+    for (let i = 0; i < got.length && r.status < 300; i += 30) {
+      const part = {}; got.slice(i, i + 30).forEach(d => { part[d] = days[d]; });
+      r = await post({ hist: { site: site || '', days: part } }, key);
+      try { const f = (JSON.parse(r.text).filled || []).join(', '); if (f) filled += (filled ? ', ' : '') + f; } catch (e) {}
+    }
+    log('[' + name + '] 지난 날짜 ' + got.length + '일 읽음(' + got[0] + '~' + got[got.length - 1] + ') · 보냄 ' + r.status + ' · 새로 채운 날: ' + (filled || '없음') + ' · 시간대별 ' + (got.some(d => days[d].some(x => x[5] && x[5].length >= 14)) ? '읽음' : '못 읽음') + (r.status >= 300 ? ' | 응답 ' + r.text.slice(0, 120) : ''));
+    return r.status < 300;
+  } catch (e) { log('[' + name + '] 지난 날짜 채우기 실패: ' + String(e && e.message).split('\n')[0]); return false; }
+}
+
 async function main(quiet) {
   const cfg = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf8'));
   const statePath = path.join(DIR, 'bm-state.json');
@@ -240,6 +340,7 @@ async function main(quiet) {
       await page.waitForFunction(() => /수락률[^%]{0,20}?\d[\d.,]*\s*%/.test(document.body.innerText.replace(/\s+/g, ' ')), null, { timeout: 45000 });
     } catch (e) { ok = false; }
     await page.waitForTimeout(1500);
+    await closeNotice(page);
     const text = await page.evaluate(() => document.body.innerText);
     fs.writeFileSync(path.join(DIR, 'last-page.txt'), page.url() + '\n\n' + text);
 
@@ -258,9 +359,13 @@ async function main(quiet) {
       }
       return;
     }
+    if (process.argv.includes('--probe')) { await probe(page); return; }
     // 거점이 여러 개면 하나씩 바꿔 가며 읽음 (config.json sites, 없으면 지금 보이는 화면 하나만)
     const sites = Array.isArray(cfg.sites) && cfg.sites.length ? cfg.sites : [''];
     let sent = 0;
+    const hs = histState();
+    const bfM = process.argv.map(x => /^--backfill(?:=(\d+))?$/.exec(x)).find(Boolean);
+    const bfArg = bfM ? (bfM[1] ? Math.max(1, Math.min(90, +bfM[1])) : true) : 0;
     for (const site of sites) {
       if (site && !(await switchSite(page, site))) {
         log('[' + site + '] 거점으로 바꾸지 못함 — 협력사 변경 화면이 예상과 다를 수 있음');
@@ -291,10 +396,21 @@ async function main(quiet) {
       sent++;
       let pushed = ''; try { const j = JSON.parse(r.text); pushed = j.pushed != null ? ' · 앱 알림 ' + j.pushed + '명' : ''; } catch (e) {}
       log('[' + (site || '기본') + '] 보냄', r.status, '수락률', vals.acc + '%', '완료', vals.done, '거절', vals.rej, '취소', vals.can + pushed + (r.status >= 300 ? ' | 응답 ' + r.text.slice(0, 120) : ''));
+      // 지난 날짜 채우기: 하루 한 번(거점마다), 끊겼다 이어지면 끊긴 기간만큼. 'node fetch.js --backfill=14' 처럼 직접 시킬 수도 있음
+      if (r.status < 300) {
+        const today = histDates(1).length ? new Date(Date.parse(histDates(1)[0]) + 864e5).toISOString().slice(0, 10) : '';
+        const fk = site || '기본';
+        if (bfArg || (hs.fill || {})[fk] !== today) {
+          const nDays = bfArg ? (bfArg === true ? 7 : bfArg) : histDays(hs.lastOk);
+          if (await backfill(page, site, histDates(nDays), cfg.key)) { hs.fill = hs.fill || {}; hs.fill[fk] = today; }
+        }
+      }
     }
     if (apiSeen.size) log('배민 데이터 주소들:\n  ' + [...apiSeen].join('\n  '));
     // 쿠키가 갱신됐으면 저장해 두어 로그인 상태를 오래 유지
     if (sent) {
+      hs.lastOk = Date.now();
+      try { fs.writeFileSync(HIST_STATE, JSON.stringify(hs)); } catch (e) {}
       await ctx.storageState({ path: statePath }); fs.chmodSync(statePath, 0o600);
       const ss = await page.evaluate(() => JSON.stringify(Object.assign({}, sessionStorage))).catch(() => '');
       if (ss && ss.length > 2) { fs.writeFileSync(sessPath, ss); fs.chmodSync(sessPath, 0o600); }
