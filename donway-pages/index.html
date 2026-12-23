@@ -15930,7 +15930,7 @@ function _cpStmtAdmin(r,c){
     +(r.weeks||[]).map(function(w){return _cpWkCuts(w,r.weekDetail).map(function(x){return R(esc(x.k)+' · '+esc(w.week.slice(5).replace('-','.'))+' 주 <span class="bs-sub">(기본 지급에서 이미 뺌)</span>','<span class="neg">−'+W(x.v)+'원</span>','s');}).join('');}).join('')
     +(!r.ds&&(r.ev||r.over)?R(_cpMarginOff(c)?'기본 지급 (쿠팡 정산 예정금액)':'기본 지급 (쿠팡 지급 − 마진)',W(r.base)+'원')+(r.over?R(esc(_dwOverLabel(c))+' 추가지급','<span class="pos">+'+W(r.over)+'원</span>'):''):'')
     +_bsEvRows({ev:r.ev,evItems:_cpEvItemsLbl(r)},R,false,'적용 ')
-    +(r.ds?_dsRowsCore(r.ds,function(a,b,k){return R(k==='g'?'<span class="pos">'+a+'</span>':a,k==='g'?'<span class="pos">'+b+'</span>':b,k==='g'?'':k);},{wh:_dwPct(DC.taxRate).replace('%',''),emp:_dwPct(DC.empRate).replace('%',''),ind:_dwPct(DC.indRate).replace('%','')},DC.all,_dwBkLabel(DC),_dwDfTxt(DC,r.ds.n))+_dpSkipRows(r,R)+'</div>':'')
+    +(r.ds?_dsRowsCore(r.ds,function(a,b,k){return R(k==='g'?'<span class="pos">'+a+'</span>':a,k==='g'?'<span class="pos">'+b+'</span>':b,k==='g'?'':k);},{wh:_dwPct(DC.taxRate).replace('%',''),emp:_dwPct(DC.empRate).replace('%',''),ind:_dwPct(DC.indRate).replace('%','')},DC.all,_dwBkLabel(DC),_dwDfTxt(DC,r.ds.n))+'</div>':'')
     +(r.ds?'':R('<b>세전 합계'+(r.ev?' (이벤트 포함)':'')+'</b>','<b>'+W(r.preTax)+'원</b>')
     +(DC.all?R('원천징수·공과금','−'+W(r.tax33)+'원','m'):(r.tax33?R('원천징수 ('+_dwPct(DC.taxRate)+')','−'+W(r.tax33)+'원','m'):'')+R('고용보험 ('+_dwPct(DC.empRate)+')','−'+W(r.taxEmp)+'원','m')+R('산재보험 ('+_dwPct(DC.indRate)+')','−'+W(r.taxWork)+'원','m'))
     +(r.bk?R('세무 기장비 ('+esc(_dwBkLabel(DC))+(DC.bkType==='pct'?'':' × '+W(r.orders)+'건')+')','−'+W(r.bk)+'원','m'):'')
