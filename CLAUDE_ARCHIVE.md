@@ -897,3 +897,5 @@ SSH 키: ssh-key-2026-08-02
 - 2026-12-17: DONWAY 대리점 계정 로그아웃 때 이 기기 알림 토큰을 companies 문서에서 뗌(_fcmDetachThisDevice), 슈퍼어드민 열람 중에는 그 대리점에 기기 등록 안 함. 테스트 tests/donway-fcm-detach.test.js
 - 2026-12-17: 기사 로그아웃 때 서버(/api/driver-fcm-token detach)로 이 기기 토큰만 떼기. 기사 앱 자동 등록이 토큰을 기기에 안 적어 로그아웃해도 안 떼어지던 문제.
 - 2026-12-24: DONWAY 배민 일정산 — 달력에 적은 날 = 일한 날 방식(bm_cfg.dpSame, 값 없으면 에이치제이로지스만 켬). _dpWork가 배민만 달력 날짜로 읽고 이츠·다른 대리점은 그대로(전날). 배민 설정에 '달력 일정산 날짜' 고르기 추가.
+
+- 2026-12-24 배민 정산서 공제 직접 입력: 원천징수·고용·산재·소득세 줄에 기사별 금액 칸(주 문서 dedMan), 설정에 소득세 %(it2, 기본 0). donway-pages/index.html `_bsDed`·`_bsDedRows`·`_bsDedEdit`, 테스트 tests/donway-baemin-ded-manual.test.js
