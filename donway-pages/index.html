@@ -26274,6 +26274,13 @@ function pageHome(){
   })()
   +'</div>';
   // 배달대행만 쓰는 대리점: 인사말 아래는 실시간 수락률만 (사용자 2026-12-17 '회사명 밑에 전부 삭제하고 대신 수락률 실시간으로'). 택배 AI정산 업체 화면은 그대로
+  // 폰이 받아 둔 쿠팡이츠 정산서 자동 등록: 정산 화면을 열어야만 돌던 것 → DONWAY 첫 화면만 열어도, 켜 둔 동안 10분마다 (사용자 2026-12-24 "정산 읽어오는 게 안 돼, 항상 사람이 직접 등록")
+  // 자동 등록을 켠 대리점 본인만 (기사 계정·슈퍼어드민 열람 중에는 안 함). 등록 방식은 그대로(_cpFilesRegister)
+  if(window._cpFilesAuto&&_CU&&!_dwIsDriverAcct()&&!window._adminViewDealerId&&(_CU.dealerId||_CU.uid)){var _faDid=_CU.dealerId||_CU.uid;
+    var _faRun=function(){if(_dwIsDriverAcct()||window._adminViewDealerId)return;var t=+window._cpFaAt||0;if(Date.now()-t<5*60e3)return;window._cpFaAt=Date.now();window._cpFilesAuto(_faDid);};
+    setTimeout(_faRun,4000);
+    if(!window._cpFaTimer)window._cpFaTimer=setInterval(_faRun,10*60e3);
+  }
   if(_homeAccOn()){el.innerHTML=_hd+'<div id="home-acc"><div class="empty">수락률 불러오는 중…</div></div></div>';_homeAccInit(did);return;}
   // 회사 정보가 아직 안 읽혀 배달대행 전용인지 모를 때: 읽히면 한 번 다시 그림
   if(!window._cachedCompanyDoc&&!window._homeAccWait){var _n=0;window._homeAccWait=setInterval(function(){if(++_n>20||window._cachedCompanyDoc){clearInterval(window._homeAccWait);window._homeAccWait=null;if(_homeAccOn()&&document.getElementById('h-total-cnt')&&!document.getElementById('home-acc'))pageHome();}},500);}
