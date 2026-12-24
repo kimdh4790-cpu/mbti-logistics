@@ -251,7 +251,8 @@ function pkRanges(slots) {
   while (i < L.length) { if (!L[i].pk) { i++; continue; } let j = i; while (j + 1 < L.length && L[j + 1].pk && L[j + 1].m - L[j].m === 30) j++; if (i > 0 && j < L.length - 1) runs.push([L[i].m, L[j].m + 29]); i = j + 1; }
   const lu = runs.find(r => r[0] < 900), di = runs.find(r => r[0] >= 900);
   if (lu) { out['점심 피크'] = hm(lu[0]) + '~' + hm(lu[1]); if (lu[0] > 360) out['아침'] = '06:00~' + hm(lu[0] - 1); }
-  if (di) { out['저녁 피크'] = hm(di[0]) + '~' + hm(di[1]); out['저녁 논피크'] = hm(di[1] + 1) + '~01:59'; }
+  // 저녁 논피크 끝 = 이츠 하루 끝(다음 날 05:59, 사용자 2026-12-24 "익일 5:59까진데")
+  if (di) { out['저녁 피크'] = hm(di[0]) + '~' + hm(di[1]); out['저녁 논피크'] = hm(di[1] + 1) + '~05:59'; }
   if (lu) out['점심 논피크'] = hm(lu[1] + 1) + '~' + (di ? hm(di[0] - 1) : '16:59');
   else if (di) out['점심 논피크'] = '13:00~' + hm(di[0] - 1);
   return out;
