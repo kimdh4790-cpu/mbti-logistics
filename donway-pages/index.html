@@ -20891,9 +20891,11 @@ function _clCss(){return _blBotCss()+'<style>.cl-fs11 .cl-u{font-size:11px!impor
   +'.cl-h{font-size:14px;font-weight:800;margin:4px 0 0}</style>';}
 // 오늘의 실적 (어두운 카드, 배민 거점 카드와 같은 모션)
 // 마지막 수집이 90분 넘게 지나면 LIVE 대신 '멈춤 · n시간 전' (2026-12-15 03:40 숫자가 오후까지 LIVE 로 보였음)
-function _clLive(at){
+// 몇 분 전 값인지 같이 보여 줌 (사용자 2026-12-24 "실시간이 넘 늦다": 47분 전 값이 초록 LIVE로만 보였음). lim분(이츠 25·배민 40)을 넘으면 주황 'n분 전 값', 90분 넘으면 멈춤
+function _clLive(at,lim){
   var t=at?new Date(at).getTime():0,m=t?Math.floor((Date.now()-t)/60000):1e9;
-  if(m<=90)return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE</span>';
+  if(m<=(lim||25))return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3ddc97"><span class="blb-live"></span>LIVE · '+(m<1?'방금':m+'분 전')+'</span>';
+  if(m<=90)return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#f2a65a">'+m+'분 전 값</span>';
   var ago=m>=1e8?'수집 없음':m<120?m+'분 전':m<2880?Math.floor(m/60)+'시간 전':Math.floor(m/1440)+'일 전';
   return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#f2a65a">멈춤 · '+ago+'</span>';
 }
@@ -26198,7 +26200,7 @@ function _homeAccRidersHtml(P,cur,S){
       +(bad?'<span style="flex:none;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(220,38,38,.1);color:var(--red,#dc2626)">미달</span>':'')
       +'<b style="flex:none;min-width:58px;text-align:right;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:'+_accCol(o.acc,P.plat)+'">'+(o.acc==null?'-':_clF(o.acc)+'%')+'</b></div>';}).join('');
   var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;padding:10px"><button type="button" class="cl-pill" '+(S.pg?'':'disabled style="opacity:.4"')+' onclick="_homeAccPg('+(S.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(S.pg+1)+' / '+pages+'</span><button type="button" class="cl-pill" '+(S.pg<pages-1?'':'disabled style="opacity:.4"')+' onclick="_homeAccPg('+(S.pg+1)+')">다음</button></div>':'';
-  return '<div style="font-size:12px;color:var(--text3);margin:0 2px 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+_clLive(P.ridersAt||P.at)+'<span>'+P.name+' · '+esc(cur||'전체')+' · '+L.length+'명'+(low?' · <b style="color:var(--red,#dc2626)">'+P.th+'% 미달 '+low+'명</b>':'')+'</span></div>'
+  return '<div style="font-size:12px;color:var(--text3);margin:0 2px 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+_clLive(P.ridersAt||P.at,P.plat==='cpe'?25:40)+'<span>'+P.name+' · '+esc(cur||'전체')+' · '+L.length+'명'+(low?' · <b style="color:var(--red,#dc2626)">'+P.th+'% 미달 '+low+'명</b>':'')+'</span></div>'
     +'<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;overflow:hidden">'+rows+nav+'</div>'
     +'<div style="font-size:12px;color:var(--text3);margin:6px 2px 0">오늘 기준 · 완료 많은 순 · '+P.note+'</div>';
 }
@@ -26224,7 +26226,7 @@ function _homeAccHtml(d){
   var at=(X&&X.at)||P.at,low=X&&X.acc!=null&&X.acc<P.th;
   setTimeout(_blBotAnim,30);
   h+='<div class="blb-in" style="background:#08101f;color:#fff;border-radius:16px;padding:16px;display:grid;gap:12px;margin-bottom:12px;font-family:Pretendard,-apple-system,sans-serif">'
-    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+esc(cur||'전체')+' 수락률'+_clLive(at)+'</div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+esc(cur||'전체')+' 수락률'+_clLive(at,P.plat==='cpe'?25:40)+'</div>'
     +'<div style="font-size:12px;color:rgba(255,255,255,.6)">'+P.name+(at?' · '+_blHm(at)+' 수집':'')+' · 기준 '+P.th+'%</div></div>'
     +(low?'<span style="flex:none;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,107,107,.18);color:#fca5a5;white-space:nowrap">'+P.th+'% 미달</span>':'')+'</div>';
   if(P.needLogin)h+='<div style="background:rgba(255,107,107,.15);color:#fca5a5;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;line-height:1.5">'+P.name+' 로그인이 풀려 수집이 멈췄어요. 다시 로그인하면 이어서 들어와요.</div>';
