@@ -899,3 +899,4 @@ SSH 키: ssh-key-2026-08-02
 - 2026-12-24: DONWAY 배민 일정산 — 달력에 적은 날 = 일한 날 방식(bm_cfg.dpSame, 값 없으면 에이치제이로지스만 켬). _dpWork가 배민만 달력 날짜로 읽고 이츠·다른 대리점은 그대로(전날). 배민 설정에 '달력 일정산 날짜' 고르기 추가.
 
 - 2026-12-24 배민 정산서 공제 직접 입력: 원천징수·고용·산재·소득세 줄에 기사별 금액 칸(주 문서 dedMan), 설정에 소득세 %(it2, 기본 0). donway-pages/index.html `_bsDed`·`_bsDedRows`·`_bsDedEdit`, 테스트 tests/donway-baemin-ded-manual.test.js
+- 2026-12-24 (저녁) 배민 공제 직접 입력을 금액 칸에서 비율(%) 칸으로 변경: dedMan[라이더].{incP,empP,indP,it2P}, r.pc. 금액 키는 읽기만 유지

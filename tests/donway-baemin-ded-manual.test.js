@@ -47,12 +47,36 @@ test('직접 입력을 지우면 자동으로 돌아감', () => {
   delete r.dedMan; api._bsDed(r, c);
   assert.strictEqual(r.inc, inc); assert.strictEqual(r.net, net); assert.strictEqual(r.dm, undefined);
 });
-test('대리점 정산서: 네 줄 모두 금액 칸, 비운 칸은 자동 금액을 안내', () => {
+test('비율 직접 입력(대리점 정정 2026-12-24 저녁): 적은 %로 계산하고 그 %가 그대로 보임', () => {
+  const c = api._bsC(), r = api._bsCalc(rd, { done: 330, rej: 10 }, c), auto = { emp: r.emp, ind: r.ind };
+  r.dedMan = { incP: 5, it2P: 2 }; api._bsDed(r, c);
+  assert.strictEqual(r.inc, Math.round(r.gross * 0.05));
+  assert.strictEqual(r.it2, Math.round(r.gross * 0.02));
+  assert.deepStrictEqual([r.emp, r.ind], [auto.emp, auto.ind]);
+  assert.deepStrictEqual(r.pc, { inc: 5, it2: 2 });
+  assert.strictEqual(r.net, r.gross - r.inc - r.emp - r.ind - r.it2);
+  const h = api._bsDedRows(r, R);
+  assert.ok(h.includes('원천징수 (5%)=−' + r.inc.toLocaleString() + '원'));
+  assert.ok(h.includes('고용보험 (0.8%)') && h.includes('소득세 (2%)'));
+  assert.ok(!/3\.3%/.test(h));
+});
+test('비율 0%도 직접 입력, 비율이 금액 값보다 우선', () => {
+  const c = api._bsC(), r = api._bsCalc(rd, null, c);
+  r.dedMan = { empP: 0, inc: 40000, incP: 3 }; api._bsDed(r, c);
+  assert.strictEqual(r.emp, 0);
+  assert.strictEqual(r.inc, Math.round(r.gross * 0.03));
+  assert.strictEqual(r.dm, undefined);
+  assert.ok(api._bsDedRows(r, R).includes('고용보험 (0%)=−0원'));
+});
+test('대리점 정산서: 네 줄 모두 괄호 안 % 칸, 비운 칸은 설정 %를 안내, 금액은 오른쪽에 그대로', () => {
   const c = api._bsC(), r = api._bsCalc(rd, null, c); r.key = "k'1";
+  r.dedMan = { incP: 5 }; api._bsDed(r, c);
   const h = api._bsDedRows(r, R, true);
   assert.strictEqual((h.match(/_bsDedEdit\(/g) || []).length, 4);
-  assert.ok(h.includes('placeholder="' + r.inc.toLocaleString() + '"'));
+  assert.ok(h.includes('value="5" placeholder="3.3"'));
+  assert.ok(h.includes('value="" placeholder="0.8"'));
   assert.ok(h.includes("_bsDedEdit('k\\'1','it2'"));
+  assert.ok(h.includes('=−' + r.inc.toLocaleString() + '원'));
 });
 test('예전에 보낸 정산서(소득세 값 없음)는 그대로', () => {
   const h = api._bsDedRows({ inc: 100, emp: 10, ind: 5, rates: { wh: 3.3, emp: 0.8, ind: 0.88 } }, R);
