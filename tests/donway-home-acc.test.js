@@ -89,7 +89,7 @@ test('대시보드: 배달대행 전용이면 정산 현황·연동 현황 대�
 
 test('시간대 칸에 몇 시~몇 시 (이츠 5칸 · 배민 4칸)', () => {
   const h = api._clPeaksHtml({ peaks: PK });
-  ['06:00~10:59', '11:00~12:59', '13:00~16:59', '17:00~19:59', '20:00~01:59'].forEach((t) => assert.ok(h.includes('>' + t + '<'), t));
+  ['06:00~10:59', '11:00~12:59', '13:00~16:59', '17:00~19:59', '20:00~05:59'].forEach((t) => assert.ok(h.includes('>' + t + '<'), t));
   assert.ok(api._clPeaksHtml({ peaks: [{ n: '아침', tm: '07~10시', tg: 1, done: 1 }] }).includes('>07~10시<'));
   assert.strictEqual(api._clPkTm({ n: '밤 논피크' }), '');
   const [B] = api._homeAccRows({ cp: null, bm: { siteVals: bmSites } });
