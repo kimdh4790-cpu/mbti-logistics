@@ -11,9 +11,9 @@ function fn(name) {
   for (let k = j; k < src.length; k++) { const c = src[k]; if (c === '{') d++; else if (c === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   throw new Error(name);
 }
-const names = ['_accCol', '_clF', '_clAcc', '_clCss', '_clLive', '_clPeaksHtml', '_blHm', '_blBotCss', '_blSitesOf', '_homeAccJ', '_homeAccCp', '_homeAccBmPk', '_homeAccRows', '_homeAccRing', '_homeAccRidersHtml', '_homeAccHtml'];
+const names = ['_accCol', '_clF', '_clAcc', '_clCss', '_clLive', '_clPkTm', '_clPeaksHtml', '_blHm', '_blBotCss', '_blSitesOf', '_homeAccJ', '_homeAccCp', '_homeAccBmPk', '_homeAccRows', '_homeAccRing', '_homeAccRidersHtml', '_homeAccHtml'];
 const win = {};
-const api = new Function('window', 'var _BL_BOTN=["아침점심피크","오후 논피크","저녁 피크","심야 논피크"];var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});},_blBotAnim=function(){};'
+const api = new Function('window', 'var _BL_BOTN=["아침점심피크","오후 논피크","저녁 피크","심야 논피크"];' + src.match(/\nvar _BL_SLOTS=.*;/)[0] + src.match(/\nvar _CL_PK_TM=\{.*?\};/)[0] + 'var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});},_blBotAnim=function(){};'
   + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')(win);
 const now = new Date().toISOString();
 const PK = [['아침', 6, 5], ['점심 피크', 35, 34.2], ['점심 논피크', 40, 31.6], ['저녁 피크', 85, 81.6], ['저녁 논피크', 54, 2.6]].map(([n, tg, done], i) => ({ n, tg, done, left: Math.round((tg - done) * 10) / 10, pct: Math.round(done / tg * 1000) / 10, st: i === 4 ? '진행중' : '종료' }));
@@ -85,4 +85,13 @@ test('대시보드: 배달대행 전용이면 정산 현황·연동 현황 대�
   const home = fn('pageHome');
   const i = home.indexOf('_homeAccOn()'), j = home.indexOf('정산 현황');
   assert.ok(i > 0 && i < j && /_homeAccInit\(did\);return;/.test(home));
+});
+
+test('시간대 칸에 몇 시~몇 시 (이츠 5칸 · 배민 4칸)', () => {
+  const h = api._clPeaksHtml({ peaks: PK });
+  ['06:00~10:59', '11:00~12:59', '13:00~16:59', '17:00~19:59', '20:00~01:59'].forEach((t) => assert.ok(h.includes('>' + t + '<'), t));
+  assert.ok(api._clPeaksHtml({ peaks: [{ n: '아침', tm: '07~10시', tg: 1, done: 1 }] }).includes('>07~10시<'));
+  assert.strictEqual(api._clPkTm({ n: '밤 논피크' }), '');
+  const [B] = api._homeAccRows({ cp: null, bm: { siteVals: bmSites } });
+  assert.deepStrictEqual(B.hubs[0].pk.map((x) => x.tm), ['9~13시', '13~17시', '17~20시', '20~24시']);
 });
