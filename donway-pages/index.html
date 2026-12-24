@@ -20934,19 +20934,22 @@ function _clMyPeaksHtml(mine,v){
   var npShown=false;
   var cards=P.map(function(p){var on=/진행/.test(p.st||''),x=val(p.n),sub='';
     if(x==null&&/논피크/.test(p.n)&&!npShown){npShown=true;x=Math.round(np*10)/10;sub='점심·저녁 논피크 합';}else if(x==null&&/논피크/.test(p.n))sub='위 논피크에 포함';
-    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+(p.tm?'<br><i style="font-style:normal;font-weight:500;font-size:11px;color:var(--text3)">'+esc(p.tm)+'</i>':'')+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
+    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+(_clPkTm(p)?'<br><i style="font-style:normal;font-weight:500;font-size:11px;color:var(--text3)">'+esc(_clPkTm(p))+'</i>':'')+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
       +'<div class="p">'+(x==null?'-':_clF(x)+'<i style="font-style:normal;font-size:13px">건</i>')+'</div>'
       +'<div class="r"><span>'+(sub||'내가 완료')+'</span><b></b></div>'
       +'<div class="r"><span>거점 목표 / 완료</span><b>'+_clF(p.tg)+' / '+_clF(p.done)+'</b></div></div>';}).join('');
   return '<div class="cl-h">시간대별 내 완료 건수</div><div class="cl-pk">'+cards+'</div>'+(has?'':'<div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.5">아침·점심 논피크·저녁 논피크를 따로 보려면 수집 폰 확장을 1.1.11로 올려야 해요. 지금은 쿠팡 기사 표의 점심피크·저녁피크·논피크 3칸 기준이에요.</div>');
 }
+// 시간대 칸 이름 아래 '몇 시~몇 시' (사용자 2026-12-24 "시간대별 안에 몇시부터 몇시까지인지 넣어줘"). 수집 값에 시간(p.tm)이 있으면 그 값, 없으면 이츠 기본 시간표
+var _CL_PK_TM={'아침':'6~11시','점심피크':'11~13시','점심논피크':'13~17시','저녁피크':'17~20시','저녁논피크':'20~새벽 2시'};
+function _clPkTm(p){return (p&&p.tm)||_CL_PK_TM[String((p&&p.n)||'').replace(/\s+/g,'')]||'';}
 // 피크타임 5칸: 목표/완료·남은 건수·달성률 막대. 진행중 칸 강조, 끝났는데 남은 건 빨강
 function _clPeaksHtml(v){
   var P=(v&&v.peaks)||[];if(!P.length)return '';
   return '<div class="cl-h">피크타임별 현황</div><div class="cl-pk">'+P.map(function(p){
     var on=/진행/.test(p.st||''),left=p.left!=null?p.left:(p.tg!=null&&p.done!=null?Math.max(0,p.tg-p.done):null),bad=/종료|미달/.test(p.st||'')&&left>0;
     var pct=p.pct!=null?+p.pct:(p.tg?Math.round((p.done||0)/p.tg*1000)/10:null),w=Math.max(0,Math.min(100,pct||0));
-    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+(p.tm?'<br><i style="font-style:normal;font-weight:500;font-size:11px;color:var(--text3)">'+esc(p.tm)+'</i>':'')+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
+    return '<div class="cl-pc'+(on?' on':'')+'"><div class="t"><span>'+esc(p.n)+(_clPkTm(p)?'<br><i style="font-style:normal;font-weight:500;font-size:11px;color:var(--text3)">'+esc(_clPkTm(p))+'</i>':'')+'</span>'+(p.st?'<span class="cl-bg'+(on?' on':'')+'">'+esc(p.st)+'</span>':'')+'</div>'
       +'<div class="p" style="color:'+(pct>=100?'#a07d22':bad?'var(--red,#dc2626)':'var(--text)')+'">'+(pct==null?'-':_clF(pct)+'%')+'</div><div class="cl-bar"><i style="width:'+w+'%"></i></div>'
       +'<div class="r"><span>목표 / 완료</span><b>'+_clF(p.tg)+' / '+_clF(p.done)+'</b></div><div class="r"><span>남은 건수</span><b style="'+(bad?'color:var(--red,#dc2626)':'')+'">'+_clF(left)+'</b></div></div>';}).join('')+'</div>';
 }
@@ -26180,7 +26183,7 @@ function _homeAccRing(acc,plat,size,lab){
 }
 // 배민 시간대 칸(아침점심피크·오후 논피크·저녁 피크·심야 논피크) → 이츠 시간대 카드와 같은 모양
 function _homeAccBmPk(v){
-  return ((v&&v.slots)||[]).map(function(s,i){s=s||{};return {n:_BL_BOTN[i]||('시간대 '+(i+1)),tg:s.tg,done:s.done,pct:s.tg?Math.round((+s.done||0)/s.tg*1000)/10:(s.pct!=null?+s.pct:null)};}).filter(function(x){return x.tg!=null||x.done!=null;});
+  return ((v&&v.slots)||[]).map(function(s,i){s=s||{};return {n:_BL_BOTN[i]||('시간대 '+(i+1)),tm:_BL_SLOTS[i]?_BL_SLOTS[i].h.replace('-','~'):'',tg:s.tg,done:s.done,pct:s.tg?Math.round((+s.done||0)/s.tg*1000)/10:(s.pct!=null?+s.pct:null)};}).filter(function(x){return x.tg!=null||x.done!=null;});
 }
 // 탭 (사용자 2026-12-17 '이츠 배민 탭 따로, 거기에 거점 탭 따로, 시간대별 현황까지'): 위 = 쿠팡이츠 | 배민, 그 아래 = 전체 · 거점, 고른 곳의 수락률 + 시간대별 현황
 window._homeAccTab=function(p){var S=window._homeAccSt||(window._homeAccSt={hub:{}});S.plat=p;S.pg=0;_homeAccDraw();};
