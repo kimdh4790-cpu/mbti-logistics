@@ -240,6 +240,23 @@ function readTablesInPage() {
 }
 const findTable = (tables, re) => tables.find(t => re.test(t.cols.join(' | ')));
 
-const _cpApi = { PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, parsePkTable, pkLabel, inWindow, readTablesInPage, findTable };
+// 1.1.26 '시간대별 기록' 표의 '피크타임' 딱지 → 시간대별 몇 시~몇 시 (사용자 2026-12-24: "12:30 끝나는 걸로 나오는데 12:59분까지", "주말은 그때그때 다르니 항상 실시간으로")
+// slots = [{ t:'HH:MM', pk:딱지 있음 }] (30분 칸, 화면 순서). 딱지가 이어진 구간: 15시 전 시작 = 점심 피크, 이후 = 저녁 피크. 끝 = 마지막 칸 + 29분.
+// 표 가장자리에 닿은 구간은 잘렸을 수 있어 버림. 못 읽은 칸은 넣지 않음(앱이 기본값을 보여 줌)
+function pkRanges(slots) {
+  const L = (slots || []).filter(x => x && /^\d{1,2}:\d{2}$/.test(x.t)).map(x => { const m = x.t.split(':'); return { m: +m[0] * 60 + +m[1], pk: !!x.pk }; });
+  const out = {}; if (L.length < 3) return out;
+  const hm = v => { v = ((v % 1440) + 1440) % 1440; return String(Math.floor(v / 60)).padStart(2, '0') + ':' + String(v % 60).padStart(2, '0'); };
+  const runs = []; let i = 0;
+  while (i < L.length) { if (!L[i].pk) { i++; continue; } let j = i; while (j + 1 < L.length && L[j + 1].pk && L[j + 1].m - L[j].m === 30) j++; if (i > 0 && j < L.length - 1) runs.push([L[i].m, L[j].m + 29]); i = j + 1; }
+  const lu = runs.find(r => r[0] < 900), di = runs.find(r => r[0] >= 900);
+  if (lu) { out['점심 피크'] = hm(lu[0]) + '~' + hm(lu[1]); if (lu[0] > 360) out['아침'] = '06:00~' + hm(lu[0] - 1); }
+  if (di) { out['저녁 피크'] = hm(di[0]) + '~' + hm(di[1]); out['저녁 논피크'] = hm(di[1] + 1) + '~01:59'; }
+  if (lu) out['점심 논피크'] = hm(lu[1] + 1) + '~' + (di ? hm(di[0] - 1) : '16:59');
+  else if (di) out['점심 논피크'] = '13:00~' + hm(di[0] - 1);
+  return out;
+}
+function applyTm(v, map) { if (v && v.peaks && map) for (const p of v.peaks) if (map[p.n]) p.tm = map[p.n]; return v; }
+const _cpApi = { pkRanges, applyTm, PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, parsePkTable, pkLabel, inWindow, readTablesInPage, findTable };
 // 노드(cp-fetch.js·시험)와 크롬 확장 프로그램(cp-ext, 화면 안에서 실행) 둘 다에서 씀
 if (typeof module !== 'undefined' && module.exports) module.exports = _cpApi; else globalThis.CpParse = _cpApi;

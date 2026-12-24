@@ -121,6 +121,30 @@
     try { await chrome.storage.local.set({ dbgText: '[' + tag + '] ' + location.pathname + '\n' + body().replace(/\d[\d-]{6,}/g, '#').slice(0, 20000), dbgAt: Date.now() }); } catch (e) {}
   }
 
+  // '시간대별 기록' 표의 시간 칸과 '피크타임' 딱지를 자리(가로 위치)로 맞춤. 읽기만 함
+  function readPkSlots() {
+    const all = Array.from(document.body.querySelectorAll('*')).filter(e => !e.children.length);
+    const tms = all.filter(e => /^\d{1,2}:\d{2}$/.test(tx(e))).map(e => ({ e, r: e.getBoundingClientRect() })).filter(x => x.r.width > 0);
+    // 같은 줄 = 같은 표 줄(tr). 표가 아니면 세로 위치가 비슷한 것끼리(딱지가 있는 칸은 시간이 조금 아래로 밀림)
+    const rows = new Map(); tms.forEach(x => { const k = x.e.closest('tr') || Math.round(x.r.top / 40); if (!rows.has(k)) rows.set(k, []); rows.get(k).push(x); });
+    const row = Array.from(rows.values()).sort((a, b) => b.length - a.length)[0] || [];
+    if (row.length < 3) return [];
+    const y = row[0].r.top;
+    const bd = all.filter(e => tx(e) === '피크타임').map(e => { const c = e.closest('th,td'); return (c && tx(c) === '피크타임' ? c : e).getBoundingClientRect(); }).filter(r => r.width > 0 && Math.abs(r.top - y) < 90);
+    return row.sort((a, b) => a.r.left - b.r.left).map(x => {
+      const c = (x.e.closest('th,td') || x.e).getBoundingClientRect(), mid = x.r.left + x.r.width / 2;
+      return { t: tx(x.e), pk: bd.some(b => { const bm = b.left + b.width / 2; return (bm >= c.left && bm <= c.right) || (mid >= b.left && mid <= b.right); }) };
+    });
+  }
+  let pkSeen = '';
+  function dashNow() {
+    const v = P.parseDash(body());
+    try { const sl = readPkSlots(), mp = P.pkRanges(sl); P.applyTm(v, mp);
+      const d = sl.length + '칸 · 딱지 ' + sl.filter(x => x.pk).map(x => x.t).join(',') + ' → ' + (Object.keys(mp).map(k => k + ' ' + mp[k]).join(' / ') || '못 읽음(기본값)');
+      if (d !== pkSeen) { pkSeen = d; chrome.storage.local.set({ pkTm: { at: Date.now(), d: d.slice(0, 400) } }); } } catch (e) {}
+    return v;
+  }
+
   async function readDash() {
     const t = body();
     const vals = P.parseDash(t);
@@ -149,7 +173,7 @@
     for (const x of L) for (const p of x.peaks) {
       let o = v.peaks.find(q => q.n === p.n);
       if (!o) { o = { n: p.n, pct: null, left: null, tg: null, done: null, st: '' }; v.peaks.push(o); }
-      o.tg = add(o.tg, p.tg); o.done = add(o.done, p.done); o.left = add(o.left, p.left);
+      o.tg = add(o.tg, p.tg); o.done = add(o.done, p.done); o.left = add(o.left, p.left); if (p.tm && !o.tm) o.tm = p.tm;
     }
     for (const o of v.peaks) { ['tg', 'done', 'left'].forEach(k => { if (o[k] != null) o[k] = r1(o[k]); }); if (o.tg) o.pct = r1(o.done / o.tg * 100); }
     v.agg = true;
@@ -175,7 +199,7 @@
     if (!full) {
       // 사람이 직접 연 화면: 누르지 않음. 거점 탭이 있으면 보내지 않음(1시간 차례에 보냄)
       if (names.length) { step('사람이 보는 화면이라 안 누름'); return; }
-      const v = P.parseDash(body());
+      const v = dashNow();
       if (!P.looksValid(v)) return send({ kind: 'bad', diag: Object.assign(diag(body()), { snip: snip() }) });
       v.hubs = P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/));
       return save(v, null, null, true);
@@ -188,7 +212,7 @@
     const hubs = (await tryStep('협력사 표', () => P.parseHubTable(P.findTable(P.readTablesInPage(), /거절율/)))) || [];
     // 거점 목록은 협력사 표에 있는 이름을 우선 (위쪽 탭 줄에 다른 글자가 섞여도 안전)
     if (hubs.length) { const tn = hubs.map(h => h.n).filter(n => btn(n, true)); if (tn.length) names.splice(0, names.length, ...tn); }
-    const allV = P.parseDash(body());
+    const allV = dashNow();
     // 2) 거점 탭마다: 오늘의 실적·시간대별 + 라이더 현황
     const sites = {}, riders = [], seen = new Set();
     for (const nm of names) {
@@ -198,7 +222,7 @@
       await tryStep(nm + ' 탭', () => press(b));
       await waitFor(() => looseDash(body()), 15000);
       await scrollAll();
-      const sv = P.parseDash(body());
+      const sv = dashNow();
       if (P.looksValid(sv)) sites[nm] = sv; else { errs.push(nm + ' 숫자 없음'); await keepText(nm + ' 숫자 없음'); }
       const cur = sumSites(sites) || (P.looksValid(allV) ? allV : null);
       if (cur) { cur.hubs = hubs.length ? hubs : names.map(n => ({ n })); await save(cur, sites, riders.length ? riders : null, false); }

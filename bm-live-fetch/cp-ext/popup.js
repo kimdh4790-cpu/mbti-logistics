@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'keepBeat', 'keepBack', 'otpDiag', 'cpCred', 'credBad', 'ck', 'touchAt', 'touchN', 'pkInfo']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'keepBeat', 'keepBack', 'pkTm', 'otpDiag', 'cpCred', 'credBad', 'ck', 'touchAt', 'touchN', 'pkInfo']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -24,6 +24,7 @@ async function show() {
   if (s.settleRes && s.settleRes.at) L.push(['정산서 (' + t(s.settleRes.at) + '): ' + (s.settleRes.lines && s.settleRes.lines.length ? s.settleRes.lines.join(' / ') : '새 파일 없음 (' + (s.settleRes.n || 0) + '개 확인)'), (s.settleRes.lines || []).some(x => /실패|오류|큼|빈/.test(x)) ? 'bad' : '']);
   if (!s.settleRes && s.settleSeen) L.push(['정산서 화면 봤지만 안 읽음 (' + t(s.settleSeen.at) + ' · ' + s.settleSeen.why + ')', '']);
   if (!s.settleRes && !s.settleSeen) L.push(['정산서: 아직 안 들름 → [정산서 지금 받기]로 시험할 수 있어요', '']);
+  if (s.pkTm) L.push(['피크 시간 (' + t(s.pkTm.at) + '): ' + s.pkTm.d, '']);
   { const kb = +s.keepBeat || 0, kOn = s.keepAt && Date.now() - kb < 90e3;
     L.push(kOn ? ['화면 꺼짐 대비: 켜짐 (' + t(s.keepAt) + '부터' + (s.keepBack ? ', ' + t(s.keepBack) + ' 스스로 다시 켬' : '') + ')', 'ok']
       : s.keepAt ? ['화면 꺼짐 대비: 꺼졌어요' + (kb ? ' (' + t(kb) + '까지 켜져 있었음)' : '') + ' → [화면 꺼도 계속 돌게 하기] > [시작]을 다시 눌러 주세요', 'bad']
