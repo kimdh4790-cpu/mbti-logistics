@@ -4,7 +4,7 @@
 'use strict';
 const DASH = 'https://partner.coupangeats.com/page/peak-dashboard';
 const API = 'https://donway.ai.kr/api/cp-live-push';
-const EVERY = 20; // 사용자 2026-12-17 "한시간이 아닌 20분 단위로" (그전 60분)
+const EVERY = 10; // 사용자 2026-12-24 "실시간 데이타가 넘 늦다" 카드 '10분마다' (그전 20분) · 사용자 2026-12-17 "한시간이 아닌 20분 단위로" (그전 60분)
 
 const st = {
   get: k => chrome.storage.local.get(k),
@@ -87,7 +87,7 @@ async function openDash(show) {
 }
 
 // 최근 기록 (2026-12-16: 밤새 로그인이 풀렸는데 언제·왜인지 알 수 없었음) — 시도·성공·로그인 풀림을 시각과 함께 24개까지
-async function hist(x) { try { const { hist: H } = await st.get('hist'); const L = (H || []).concat([[Date.now(), x]]).slice(-72); await st.set({ hist: L }); } catch (e) {} }
+async function hist(x) { try { const { hist: H } = await st.get('hist'); const L = (H || []).concat([[Date.now(), x]]).slice(-144); await st.set({ hist: L }); } catch (e) {} }
 // 로그인 풀림: 팝업 '!' + 최근 기록 + DONWAY 카드에 '로그인 풀림' (한 시간에 한 번만 보냄)
 async function loginLost() {
   const { loginSentAt, needLogin: was } = await st.get(['loginSentAt', 'needLogin']);
