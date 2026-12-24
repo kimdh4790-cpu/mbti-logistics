@@ -16,8 +16,19 @@ document.getElementById('go').onclick = async () => {
     if (!au) { au = new Audio(wav()); au.loop = true; au.volume = 1; }
     await au.play();
     st.innerHTML = '<b class="ok">켜짐.</b> 이 탭은 닫지 마세요. 이제 쿠팡이츠 탭으로 돌아가 화면을 꺼도 돼요. 알림줄에 재생 표시가 보이면 정상이에요.';
-    await chrome.storage.local.set({ keepAt: Date.now() });
+    await chrome.storage.local.set({ keepAt: Date.now(), keepBeat: Date.now() });
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: 'DONWAY 이츠 수집 유지 중' });
   } catch (e) { st.textContent = '시작 못 함: ' + (e && e.message || e); }
 };
-setInterval(() => { if (au && au.paused) st.innerHTML = '<b style="color:#ff8a8a">멈춤</b> — [시작]을 다시 눌러 주세요.'; }, 5000);
+// 1.1.25 (2026-12-24 폰 사진: '켜 둠(12:36)'인데 13:25~14:11, 14:18~15:06 동안 차례가 한 번도 안 돎).
+// 전화·다른 소리가 나면 안드로이드가 이 소리를 멈추고 다시 안 틀어 줌 → 멈추면 스스로 다시 틀고, 살아 있는 동안 30초마다 keepBeat 를 남겨 팝업이 진짜 상태를 보이게 함
+async function beat() {
+  if (!au) return;
+  if (au.paused) {
+    try { await au.play(); await chrome.storage.local.set({ keepBack: Date.now() }); }
+    catch (e) { st.innerHTML = '<b style="color:#ff8a8a">멈춤</b> — [시작]을 다시 눌러 주세요.'; return; }
+  }
+  st.innerHTML = '<b class="ok">켜짐.</b> 이 탭은 닫지 마세요. 이제 쿠팡이츠 탭으로 돌아가 화면을 꺼도 돼요.';
+  try { await chrome.storage.local.set({ keepBeat: Date.now() }); } catch (e) {}
+}
+setInterval(beat, 5000);
