@@ -157,7 +157,7 @@ async function otpWait(id) {
   try {
     const { key } = await st.get('key'); if (!key) return;
     while (Date.now() < otpEnd) {
-      await new Promise(r => setTimeout(r, 10e3));
+      await new Promise(r => setTimeout(r, 3e3)); // 1.1.29: 사람이 DONWAY에 넣은 번호를 더 빨리(3초) 집어넣게 (인증번호 유효시간 대비)
       let t; try { t = await chrome.tabs.get(id); } catch (e) { return; }
       if (!t || !isLoginUrl(t.url)) return; // 이미 넘어감
       const j = await pull(); const code = j.code || '';
