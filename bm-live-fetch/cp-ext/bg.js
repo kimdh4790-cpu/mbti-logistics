@@ -194,16 +194,26 @@ async function otpMail(id, asked) {
     await st.set({ mailAt: Date.now() });
     const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [!!asked], func: async asked => {
       const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      const pick = re => [...document.querySelectorAll('body *')].filter(e => vis(e) && re.test((e.innerText || '').trim())).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
-      const tab = pick(/^이메일로\s*인증$/);
-      if (!tab) return 'notab'; // 이메일 탭을 못 찾으면 아무것도 안 누름 (휴대전화 문자 요청을 잘못 누르지 않게)
-      const tap = e => (e.closest('button,a,[role=button]') || e).click();
-      tap(tab); await new Promise(r => setTimeout(r, 1200));
-      // 12/21 폰 팝업 '인증 화면' 줄: 이메일 탭에는 처음부터 [인증 재요청]만 보임(span) → 그것도 누름 (3분에 한 번만)
-      let b = pick(/^인증\s*(번호\s*)?(요청|받기|전송|발송)$/), how = 'mail';
-      if (!b) { b = pick(/^인증\s*(번호\s*)?재\s*요청$/); how = 'remail'; }
-      if (!b) return 'noreq';
-      tap(b); return how;
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const small = list => list.sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
+      const all = re => [...document.querySelectorAll('body *')].filter(e => vis(e) && re.test((e.innerText || '').trim()));
+      // 1) '이메일로 인증' 유형 탭을 최대 6초 기다렸다 누름 (화면이 늦게 그려져 1.1.29까지 못 찾던 noreq/notab 고침). 휴대전화·문자 쪽은 절대 안 누름
+      let tab = null;
+      for (let i = 0; i < 12 && !tab; i++) { tab = small(all(/^이메일(로)?\s*인증(받기)?$/)); if (!tab) await sleep(500); }
+      if (!tab) return 'notab';
+      (tab.closest('button,a,[role=button],[role=tab]') || tab).click();
+      // 2) 인증(번호) 요청/재요청/재전송 버튼을 최대 6초 기다렸다 누름. 휴대·문자·SMS 글자가 든 건 제외, 눌러도 안 되는(카운트다운) 버튼은 건너뜀
+      const reqRe = /^인증\s*(번호|코드)?\s*(요청|받기|전송|발송|재\s*요청|재\s*전송|재\s*발송)$/;
+      let b = null, how = '', sawDisabled = false;
+      for (let i = 0; i < 12 && !b; i++) {
+        const cands = all(reqRe).filter(e => !/휴대|문자|SMS/i.test(e.innerText || ''));
+        const ok = cands.filter(e => { const btn = e.closest('button,a,[role=button]') || e; return !btn.disabled && btn.getAttribute('aria-disabled') !== 'true'; });
+        if (ok.length) { b = small(ok); how = /재/.test(b.innerText || '') ? 'remail' : 'mail'; }
+        else { if (cands.length) sawDisabled = true; await sleep(500); }
+      }
+      if (!b) return sawDisabled ? 'wait' : 'noreq'; // wait = 재요청 버튼이 잠시 잠김(이미 메일 보냈을 때 카운트다운)
+      (b.closest('button,a,[role=button]') || b).click();
+      return how;
     } });
     const res = r && r.result;
     try {
@@ -216,8 +226,8 @@ async function otpMail(id, asked) {
       } });
       await st.set({ otpDiag: { at: Date.now(), res, d: d && d.result } });
     } catch (e) {}
-    await hist(res === 'mail' ? '인증 메일 요청 누름' : res === 'remail' ? '인증 메일 재요청 누름' : '인증 메일 요청 버튼 못 찾음 (' + res + ')');
-    if (res !== 'mail' && res !== 'remail') await st.set({ mailAt: 0 });
+    await hist(res === 'mail' ? '인증 메일 요청 누름' : res === 'remail' ? '인증 메일 재요청 누름' : res === 'wait' ? '인증 메일 이미 보냄 (재요청 잠시 잠김)' : '인증 메일 요청 버튼 못 찾음 (' + res + ')');
+    if (res !== 'mail' && res !== 'remail' && res !== 'wait') await st.set({ mailAt: 0 });
   } catch (e) {}
 }
 async function loginTabOpen() { try { const t = await chrome.tabs.query({}); return t.some(x => isLoginUrl(x.url)); } catch (e) { return false; } }
