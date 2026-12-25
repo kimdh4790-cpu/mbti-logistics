@@ -127,7 +127,14 @@ async function relogin() {
     else { const n = await chrome.tabs.create({ url: DASH, active: false }); id = n && n.id; }
   } catch (e) {}
   // 25초 뒤에도 로그인 화면이 아니면 이미 로그인된 것 → 알리고 바로 수집
-  setTimeout(async () => { try { const t = await chrome.tabs.get(id); if (t && t.url && !isLoginUrl(t.url) && /partner\.coupangeats\.com/.test(t.url)) { await pull('in'); await hist('이미 로그인돼 있음'); collect(false); } } catch (e) {} }, 25e3);
+  setTimeout(async () => { try {
+    const t = await chrome.tabs.get(id);
+    if (!t || !t.url || !/partner\.coupangeats\.com/.test(t.url) || isLoginUrl(t.url)) return;
+    let lg = false; // 1.1.28: 주소는 로그인처럼 안 생겼어도 화면 글자가 로그인/인증이면 '이미 로그인' 처리하지 않음
+    try { const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => { const x = (document.body && document.body.innerText) || ''; return /(로그인|비밀번호|인증\s*(번호|코드)|2단계)/.test(x) && !/로그아웃|피크타임별/.test(x); } }); lg = !!(r && r.result); } catch (e) {}
+    if (lg) { await loginLost(); await autoLogin(id); }
+    else { await pull('in'); await hist('이미 로그인돼 있음'); collect(false); }
+  } catch (e) {} }, 25e3);
 }
 async function lreqTick() {
   // 1.1.23 (사용자 2026-12-21 "일반폰으로도 돌릴 수 있게"): 로그인돼 있을 때도 1분마다 물어봄 → DONWAY 화면에서 사람이 누른 [지금 수집]·[정산서 지금 받기]를 받아 실행
@@ -228,7 +235,7 @@ async function autoLogin(id) {
     const { cpCred, credBad, credTry, credN } = await st.get(['cpCred', 'credBad', 'credTry', 'credN']);
     let tabUrl = ''; try { tabUrl = (await chrome.tabs.get(id)).url || ''; } catch (e) {}
     const retried = !!(credTry && Date.now() - credTry < 90e3);
-    const cred = (may && !credBad && !retried && (credN || 0) < 2 && cpCred && cpCred.i && cpCred.p && isLoginUrl(tabUrl)) ? cpCred : null;
+    const cred = (may && !credBad && !retried && (credN || 0) < 2 && cpCred && cpCred.i && cpCred.p) ? cpCred : null; // 1.1.28: isLoginUrl 조건 제거(2단계 화면 주소가 안 맞던 문제)
     const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [may && !retried, cred], func: (may, cred) => {
       const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
       const t = (document.body && document.body.innerText) || '';
@@ -250,7 +257,7 @@ async function autoLogin(id) {
     } });
     let res = r && r.result;
     // 넣고 누른 직후(90초 안)에는 다시 누르지 않음. 칸이 비워져 있으면(쿠팡이 거절) 또는 두 번 넣고도 인증 화면에 못 가면 멈춤
-    if (((retried && res === 'empty') || (!retried && (credN || 0) >= 2 && res === 'empty')) && cpCred && !credBad && isLoginUrl(tabUrl)) {
+    if (((retried && res === 'empty') || (!retried && (credN || 0) >= 2 && res === 'empty')) && cpCred && !credBad) {
       await st.set({ credBad: true, credTry: 0 }); await hist('저장한 아이디·비번으로 로그인 안 됨 → 자동 입력 멈춤 (팝업에서 다시 저장)');
       if (asked) await pull('nopw'); return;
     }
@@ -422,7 +429,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       await st.set({ diag: Object.assign({ at: Date.now(), kind: m.kind }, m.diag || {}) });
       badge('?', '#c9a84c');
     } else if (m.kind === 'login') {
+      // 1.1.28: 쿠팡 2단계 인증 화면이 partner.coupangeats.com 주소라 isLoginUrl 에 안 걸려 onUpdated 가 autoLogin 을 못 켰음
+      // → content.js 가 글자로 로그인 화면을 알아보고 보낸 'login' 신호로도 autoLogin 을 돌림(메일 요청·인증칸 채우기 시작)
       await loginLost();
+      const tid = sender && sender.tab && sender.tab.id;
+      if (tid) setTimeout(function(){ autoLogin(tid); }, 1500);
     }
   })();
   return !!(m && (m.cmd === 'now' || m.cmd === 'scout' || m.cmd === 'settleNow'));

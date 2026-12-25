@@ -24,6 +24,8 @@
   const send = m => { try { const p = chrome.runtime.sendMessage(m); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
   // 뒤쪽에 인사(팝업 '화면 연결 O' 용, 답은 안 기다림)
   send({ kind: 'hello', path: location.pathname.slice(0, 60) });
+  // 1.1.28: 화면이 로그인/2단계 인증이면 수집을 기다리지 말고 바로 알림 → 뒤쪽(bg.js)이 autoLogin 으로 메일 요청까지 시작
+  try { const _b0 = body(); if (!isDash(_b0) && isLogin(_b0)) send({ kind: 'login', otp: /2단계|인증\s*(번호|코드)|이메일로\s*인증|OTP/i.test(_b0), url: location.origin + location.pathname }); } catch (e) {}
   // 30분 차례로 연 화면이면 full (그때만 탭·버튼을 눌러 거점별·라이더까지 읽음. 사람이 볼 때는 누르지 않음)
   // 1.0.3 폰에서 뒤쪽 답(sendResponse)이 안 와 멈춤 → 저장소를 직접 봄, 3초 안에 못 보면 full 로
   const withTimeout = (p, ms, dflt) => Promise.race([p, new Promise(r => setTimeout(() => r(dflt), ms))]);
@@ -191,7 +193,7 @@
     const ready = await waitFor(() => any(body()), 40000);
     step(ready ? '화면 보임' : '40초 지나 보이는 대로 읽음');
     const t0 = body();
-    if (!ready && isLogin(t0)) return send({ kind: 'login', url: location.origin + location.pathname });
+    if (!ready && isLogin(t0)) return send({ kind: 'login', otp: /2단계|인증\s*(번호|코드)|이메일로\s*인증|OTP/i.test(t0), url: location.origin + location.pathname });
     if (!ready) await keepText('40초 기다림');
     await sleep(2500);
     const names = hubNames();
