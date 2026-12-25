@@ -4,12 +4,34 @@
 'use strict';
 const DASH = 'https://partner.coupangeats.com/page/peak-dashboard';
 const API = 'https://donway.ai.kr/api/cp-live-push';
-const EVERY = 10; // 사용자 2026-12-24 "실시간 데이타가 넘 늦다" 카드 '10분마다' (그전 20분) · 사용자 2026-12-17 "한시간이 아닌 20분 단위로" (그전 60분)
+let EVERY = 10; // 사용자 2026-12-24 "실시간 데이타가 넘 늦다" 카드 '10분마다' (그전 20분) · 사용자 2026-12-17 "한시간이 아닌 20분 단위로" (그전 60분)
 
 const st = {
   get: k => chrome.storage.local.get(k),
   set: o => chrome.storage.local.set(o),
 };
+
+// ── 원격 설정 (2026-12-26 사용자 "재설치 그만"): 자주 바뀌는 값(간격·대기·수집 방식)을 서버 JSON에서 받아 폰 재설치 없이 고침.
+// 모질라 정책상 '코드'는 못 받지만 '설정값'(데이터)은 됨. 못 받으면 아래 기본값으로 그대로 돎(끊김 없음).
+const CONFIG_URL = 'https://raw.githubusercontent.com/kimdh4790-cpu/mbti-logistics/main/cp-live-config.json';
+const DEFAULTS = { every: 10, otpPoll: 3, menusPerCycle: 3, riderEvery: 1, loginRe: '', otpRe: '' };
+let CFG = Object.assign({}, DEFAULTS);
+async function loadCfg() {
+  try {
+    const r = await fetch(CONFIG_URL + '?t=' + Math.floor(Date.now() / 3e5), { cache: 'no-store' });
+    if (!r.ok) throw 0;
+    const j = await r.json();
+    if (!j || typeof j !== 'object') throw 0;
+    const next = Object.assign({}, DEFAULTS);
+    for (const k of Object.keys(DEFAULTS)) if (typeof j[k] === typeof DEFAULTS[k]) next[k] = j[k];
+    CFG = next; await st.set({ cfg: CFG, cfgAt: Date.now() });
+  } catch (e) {
+    try { const { cfg } = await st.get('cfg'); if (cfg && typeof cfg === 'object') CFG = Object.assign({}, DEFAULTS, cfg); } catch (e2) {}
+  }
+  if (typeof CFG.every === 'number' && CFG.every >= 1 && CFG.every <= 60 && CFG.every !== EVERY) {
+    EVERY = CFG.every; try { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); } catch (e) {}
+  }
+}
 const kstHour = () => new Date(Date.now() + 9 * 3600e3);
 function inWindow() { // 지금은 안 씀(24시간)
   const k = kstHour(), h = k.getUTCHours(), m = k.getUTCMinutes(); return h >= 9 || (h === 0 && m < 15); }
@@ -17,7 +39,7 @@ const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
 // 20분마다 읽으면 그게 곧 새로고침이라, 따로 하던 20분 새로고침(touch)은 끔
-function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); chrome.alarms.create('lreq', { periodInMinutes: 1 }); }
+function setup() { chrome.alarms.create('cp', { periodInMinutes: EVERY, delayInMinutes: 1 }); quiet(chrome.alarms.clear('touch')); chrome.alarms.create('lreq', { periodInMinutes: 1 }); chrome.alarms.create('cfg', { periodInMinutes: 60, delayInMinutes: 0.1 }); quiet(loadCfg()); }
 
 // ── 로그인 오래 유지 (사용자 2026-12-16 "최대한 사람 손 없이"): 2단계 인증을 대신 넘기지는 않고, 정상 사용처럼 자주 들르기만 함
 // 1) 20분마다 열려 있는 실시간 현황 탭을 새로고침만 함 (읽기·누르기 없음). 쿠팡 로그인이 '안 쓰면 풀리는' 방식이면 이걸로 유지됨
@@ -163,22 +185,51 @@ async function otpWait(id) {
       const j = await pull(); const code = j.code || '';
       if (j.relogin) { otpBusy = false; await relogin(); return; }
       if (!/^\d{4,8}$/.test(code)) continue;
-      const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [code], func: code => {
+      // ① 6자리를 칸에 제대로 넣고(React 등이 인식하게 input/change/keyup + 네이티브 setter, 한 칸짜리 6개면 하나씩)
+      //    ② [인증 완료]가 실제로 켜질 때까지 최대 4초 기다렸다 누름
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [code], func: async code => {
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
         const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-        const ins = [...document.querySelectorAll('input')].filter(e => vis(e) && !e.readOnly && !e.disabled && !/hidden|password|checkbox|radio|submit|button/.test(e.type || ''));
         const near = e => { const p = e.closest('label') || e.parentElement; return ((p && p.innerText) || '').slice(0, 40); };
-        const inp = ins.find(e => /one-time-code/.test(e.autocomplete || '')) || ins.find(e => /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || '')))
-          || ins.find(e => /인증\s*(코드|번호)/.test(near(e)) && !/이메일|휴대|아이디/.test(near(e))) || (ins.length === 1 ? ins[0] : null) || ins.filter(e => !e.value).pop() || null;
-        if (!inp) return 'noinput';
-        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(inp, code);
-        inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
-        // 버튼이 button 태그가 아닐 수도 있어 모든 요소에서 글자가 딱 맞는 가장 작은 것을 누름
-        const b = [...document.querySelectorAll('body *')].filter(e => vis(e) && /^(확인|인증|인증\s*완료|인증하기|다음|로그인|제출)$/.test((e.innerText || e.value || '').trim())).sort((x, y) => x.querySelectorAll('*').length - y.querySelectorAll('*').length)[0];
-        if (!b) return 'nobtn';
-        setTimeout(() => { (b.closest('button,a,[role=button]') || b).click(); }, 500); return 'ok';
+        const setNative = (el, v) => { const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; el.focus(); s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true })); };
+        const ed = [...document.querySelectorAll('input')].filter(e => vis(e) && !e.readOnly && !e.disabled && !/hidden|password|checkbox|radio|submit|button/.test(e.type || ''));
+        const digs = ed.filter(e => e.maxLength === 1);
+        if (digs.length >= 4 && digs.length >= code.length) { digs.slice(0, code.length).forEach((el, i) => setNative(el, code[i])); }
+        else {
+          const inp = ed.find(e => /one-time-code/.test(e.autocomplete || '')) || ed.find(e => /인증|코드|code|otp/i.test((e.placeholder || '') + (e.name || '') + (e.id || '')))
+            || ed.find(e => /인증\s*(코드|번호)/.test(near(e)) && !/이메일|휴대|아이디/.test(near(e))) || (ed.length === 1 ? ed[0] : null) || ed.filter(e => !e.value).pop() || null;
+          if (!inp) return 'noinput';
+          setNative(inp, code);
+        }
+        await sleep(300);
+        const find = () => [...document.querySelectorAll('body *')].filter(e => vis(e) && /^(인증\s*완료|확인|인증하기|다음|제출|로그인)$/.test((e.innerText || e.value || '').trim())).sort((x, y) => x.querySelectorAll('*').length - y.querySelectorAll('*').length)[0];
+        let el = find(); if (!el) return 'nobtn';
+        const btnOf = e => e.closest('button,a,[role=button]') || e;
+        let on = false; for (let i = 0; i < 10; i++) { el = find() || el; const bt = btnOf(el); if (bt && !bt.disabled && bt.getAttribute('aria-disabled') !== 'true') { on = true; break; } await sleep(400); }
+        btnOf(find() || el).click();
+        return on ? 'entered' : 'btndis'; // btndis = 끝까지 버튼이 안 켜졌는데도 눌러는 봄
       } });
       const res = r && r.result;
-      await hist(res === 'ok' ? '인증번호 받아 넣음 (원격 입력)' : '인증번호 받았는데 못 넣음 (' + res + ')');
+      if (res === 'noinput') { await hist('인증번호 칸 못 찾음 (noinput)'); return; }
+      if (res === 'nobtn') { await hist('인증 완료 버튼 못 찾음 (nobtn)'); return; }
+      // ③ 누른 뒤 로그인이 진짜 됐는지(로그인 화면을 벗어났는지) 최대 8초 확인
+      let left = false;
+      for (let i = 0; i < 16; i++) { await new Promise(r => setTimeout(r, 500)); let t; try { t = await chrome.tabs.get(id); } catch (e) { left = true; break; } if (!t || !isLoginUrl(t.url)) { left = true; break; } }
+      if (left) { await hist('재로그인 성공 (인증 완료까지 됨)'); return; }
+      // ④ 아직 로그인 화면 → 오류 글자·버튼 잠김 확인해 정확히 기록
+      let diag = res === 'btndis' ? 'btnlock' : 'stay';
+      try {
+        const [e2] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+          const b = (document.body && document.body.innerText) || '';
+          const m = b.match(/[^\n]{0,18}(틀렸|만료|유효하지|다시\s*시도|일치하지|실패|잘못)[^\n]{0,8}/);
+          const btn = [...document.querySelectorAll('body *')].find(e => /^(인증\s*완료|확인)$/.test((e.innerText || '').trim()));
+          const bt = btn && (btn.closest('button,a,[role=button]') || btn);
+          return { err: m ? m[0].trim() : '', locked: bt ? !!(bt.disabled || bt.getAttribute('aria-disabled') === 'true') : null };
+        } });
+        const d = e2 && e2.result;
+        if (d && d.err) diag = 'err:' + d.err; else if (d && d.locked) diag = 'btnlock';
+      } catch (e) {}
+      await hist(diag.slice(0, 4) === 'err:' ? ('인증 실패: ' + diag.slice(4)) : diag === 'btnlock' ? '인증 완료 버튼이 안 켜짐 (6자리 인식 실패로 보임)' : '6자리 넣고 완료 눌렀으나 로그인 안 됨 (코드 만료·오류 가능)');
       return;
     }
     await hist('인증번호 8분 기다렸는데 안 옴');
@@ -401,6 +452,7 @@ chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'check2') check(true);
   if (a.name === 'touch') touch();
   if (a.name === 'lreq') lreqTick();
+  if (a.name === 'cfg') quiet(loadCfg());
 });
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
