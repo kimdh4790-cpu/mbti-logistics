@@ -7,7 +7,7 @@ function lines(box, L) {
 }
 const t = ms => { const d = new Date(ms + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 async function show() {
-  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'keepBeat', 'keepBack', 'pkTm', 'otpDiag', 'cpCred', 'credBad', 'ck', 'touchAt', 'touchN', 'pkInfo']);
+  const s = await chrome.storage.local.get(['key', 'lastAt', 'lastStatus', 'lastText', 'lastPct', 'lastRiders', 'needLogin', 'tryAt', 'tryHow', 'diag', 'step', 'stepAt', 'navInfo', 'scout', 'settleRes', 'settleSeen', 'settleAt', 'hist', 'keepAt', 'keepBeat', 'keepBack', 'pkTm', 'otpDiag', 'cpCred', 'credBad', 'ck', 'touchAt', 'touchN', 'pkInfo', 'pastInfo', 'scanAt', 'scanOk']);
   if (s.key && !$('key').value) $('key').value = s.key;
   const L = [['버전 ' + chrome.runtime.getManifest().version, '']];
   if (!s.key) L.push(['연결 키를 넣어 주세요.', 'bad']);
@@ -36,6 +36,9 @@ async function show() {
   L.push(s.cpCred && s.cpCred.i ? (s.credBad ? ['쿠팡 로그인 정보: 저장한 것으로 로그인이 안 됐어요. 다시 저장해 주세요.', 'bad'] : ['쿠팡 로그인 정보: 저장됨 (풀리면 자동으로 넣어요)', 'ok']) : ['쿠팡 로그인 정보: 없음 (풀리면 폰에서 직접 로그인)', '']);
   if (s.otpDiag && s.otpDiag.d) L.push(['인증 화면 (' + t(s.otpDiag.at) + ' ' + s.otpDiag.res + '): 글자 ' + (s.otpDiag.d.T || []).join(' | ') + ' · 칸 ' + (s.otpDiag.d.I || []).join(' | ') + (s.otpDiag.d.fr ? ' · 틀 ' + s.otpDiag.d.fr : ''), '']);
   if (s.hist && s.hist.length) L.push(['최근 기록: ' + s.hist.slice(-8).reverse().map(h => t(h[0]) + ' ' + h[1]).join(' / '), '']);
+  if (s.pastInfo && s.pastInfo.at) { const pi = s.pastInfo;
+    L.push(['지난 날 다시 읽기 (' + t(pi.at) + '): ' + (!pi.found ? '날짜 줄 못 찾음' : (pi.opts || []).length ? '고를 수 있는 날 ' + (pi.from ? pi.from.slice(5) + '~' + pi.to.slice(5) : '없음') + (pi.got && pi.got.length ? ' · 읽음 ' + pi.got.join(', ') : '') + (pi.skip && pi.skip.length ? ' · 못 읽음 ' + pi.skip.join(', ') : '') + (pi.left ? ' · 남은 날 ' + pi.left + '일' : ' · 다 채움') : '날짜 목록이 안 열림') + (pi.err ? ' · ' + pi.err : ''), pi.err || !pi.found ? 'bad' : 'ok']); }
+  if (s.scanAt) L.push(['쿠팡 화면 구조 기록: ' + t(s.scanAt) + (s.scanOk ? ' 보냄' : ' 보내기 실패'), s.scanOk ? 'ok' : 'bad']);
   const sc = s.scout;
   if (sc && !sc.done && Date.now() - sc.at < 15 * 60e3) L.push(['하단 탭 읽는 중 (' + ((sc.out || []).length) + '개째). 쿠팡 화면으로 돌아가 1~2분 두면 이어서 읽어요. 끝나면 아래 글자 맨 위에 [하단 탭 모두 읽기 끝]이 떠요.', 'bad']);
   const d = s.diag;

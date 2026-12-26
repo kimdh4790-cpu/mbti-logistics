@@ -419,6 +419,8 @@ async function sendBody(body, tries) {
   await hist(ok ? '보냄' + (body.riders ? ' · 기사 ' + body.riders.length + '명' : '') : '보내기 실패');
   await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginOkAt: Date.now(), loginSentAt: 0, otpSentAt: 0, reloginAt: 0, mailAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
+  // 설치 뒤 한 번: 쿠팡 화면 5곳의 구조(칸 이름·버튼·날짜 목록)를 훑어 서버에 남김 (사용자 2026-12-26 "전부 봐야 알 거 아냐")
+  if (ok) { try { const { scanAuto } = await st.get('scanAuto'); const v = chrome.runtime.getManifest().version; if (scanAuto !== v) { await st.set({ scanAuto: v }); chrome.alarms.create('scan', { delayInMinutes: 4 }); } } catch (e) {} }
   cookieInfo();
   badge(ok ? '' : '오류', '#d64545');
 }
@@ -454,6 +456,14 @@ async function settleFetch(list) {
   await st.set({ settleSent: sent, settleRes: { at: Date.now(), n: list.length, lines: lines.slice(0, 12) } });
 }
 
+async function scanStart() {
+  const { want, settleWant, needLogin } = await st.get(['want', 'settleWant', 'needLogin']);
+  if (needLogin) return;
+  // 수집·정산서 읽는 중이면 3분 뒤로 미룸
+  if ((want && Date.now() - want < 6 * 60e3) || (settleWant && Date.now() - (settleWant.busy || settleWant.at || 0) < 5 * 60e3)) { chrome.alarms.create('scan', { delayInMinutes: 3 }); return; }
+  await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 });
+  await openDash(false);
+}
 async function retrySend() { const { pend } = await st.get('pend'); if (pend && pend.body) await sendBody(pend.body, pend.tries); }
 
 chrome.alarms.onAlarm.addListener(a => {
@@ -465,6 +475,7 @@ chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'touch') touch();
   if (a.name === 'lreq') lreqTick();
   if (a.name === 'cfg') quiet(loadCfg());
+  if (a.name === 'scan') scanStart();
 });
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -496,6 +507,31 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       // 시계 메뉴 표가 비면 거점 화면에서 읽은 라이더를 그대로 둠
       if (Array.isArray(m.riders) && m.riders.length) await st.set({ riders: { at: Date.now(), list: m.riders } });
       if (m.done) { await st.set({ step: '다 읽음' + (m.riders && m.riders.length ? ' · 기사 ' + m.riders.length + '명' : ''), stepAt: Date.now(), stepT: Date.now() }); chrome.alarms.create('flush', { delayInMinutes: 0.1 }); }
+    } else if (m.kind === 'ridersPast') {
+      // 지난 날 기사별 거절·취소 (1.1.34): 날짜를 붙여 따로 보냄. 서버가 이미 더 많은 기록을 갖고 있으면 서버가 안 덮음
+      const d = String(m.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      if (Array.isArray(m.riders) && m.riders.length) {
+        const r = await post({ past: { date: d, riders: m.riders } });
+        const ok = r.status >= 200 && r.status < 300;
+        await hist('지난 날 ' + d.slice(5) + (ok ? ' 다시 읽어 보냄 · 기사 ' + m.riders.length + '명' : ' 보내기 실패'));
+        if (!ok) return;
+      } else await hist('지난 날 ' + d.slice(5) + ' 기록 없음');
+      const { pastDone } = await st.get('pastDone'); const done = pastDone || {};
+      done[d] = Date.now();
+      const cut = new Date(Date.now() - 70 * 86400e3).toISOString().slice(0, 10);
+      Object.keys(done).forEach(k => { if (k < cut) delete done[k]; });
+      await st.set({ pastDone: done });
+    } else if (m.kind === 'pastInfo') {
+      // 날짜 고르기가 있는지·며칠 전까지 되는지 서버에 남김 (바뀌었을 때만)
+      const i = m.info || {};
+      const sig = JSON.stringify([i.found, i.opts, i.err, i.got, i.skip, i.newTxt]);
+      const { pickSig } = await st.get('pickSig');
+      if (sig !== pickSig) { const r = await post({ pick: i }); if (r.status >= 200 && r.status < 300) await st.set({ pickSig: sig }); }
+    } else if (m.kind === 'scan') {
+      const r = await post({ scan: { v: chrome.runtime.getManifest().version, pages: Array.isArray(m.pages) ? m.pages.slice(0, 10) : [] } });
+      const ok = r.status >= 200 && r.status < 300;
+      await st.set({ scanAt: Date.now(), scanOk: ok });
+      await hist('쿠팡 화면 구조 ' + (ok ? '보냄' : '보내기 실패'));
     } else if (m.kind === 'settleLinks') {
       await settleFetch(m.list);
     } else if (m.kind === 'seen' || m.kind === 'bad') {

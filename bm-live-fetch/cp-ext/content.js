@@ -254,6 +254,159 @@
     return readRiderPage();
   }
   // 시계 메뉴 화면: 협력사·이름·상태·거절/무시·취소·완료 표. 연락처는 연결용으로만 보내고 서버는 저장 안 함
+  // ── 지난 날짜 다시 읽기 (사용자 2026-12-26 "풀린 시점부터 다시 끌어오게"): 라이더 현황의 날짜 줄('12.26 6:00 ~ 12.27 5:59 (오늘) ▼')을 펼쳐
+  // 지난 날을 골라 그날 기사별 거절·취소·완료를 읽음. 날짜 고르기만 누름(쿠팡 값은 안 바꿈). 다 읽으면 오늘로 돌려 둠
+  const DL_RE = /(\d{1,2})\.(\d{1,2})\s*0?6:00\s*[~\-–]\s*(\d{1,2})\.(\d{1,2})\s*0?5:59/;
+  const cpToday = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10); // 쿠팡 하루 = 한국 06시 시작
+  const dlKey = t => {
+    const m = DL_RE.exec(String(t || '')); if (!m) return '';
+    const td = cpToday(); let y = +td.slice(0, 4); if (+m[1] > +td.slice(5, 7) + 1) y--;
+    return y + '-' + String(+m[1]).padStart(2, '0') + '-' + String(+m[2]).padStart(2, '0');
+  };
+  const isTodayTxt = t => /오늘/.test(t) || dlKey(t) === cpToday();
+  // 날짜 범위 글자가 든 가장 안쪽 칸들 (표 안은 뺌). 맨 앞 것이 지금 골라진 날짜 줄
+  function dateEls() {
+    const out = [];
+    for (const e of document.querySelectorAll('body *')) {
+      if (e.children.length > 8 || e.closest('table')) continue;
+      const t = tx(e); if (t.length > 60 || !DL_RE.test(t)) continue;
+      if ([...e.children].some(k => DL_RE.test(tx(k))) || !vis(e)) continue;
+      out.push(e);
+    }
+    return out;
+  }
+  const dateSel = () => [...document.querySelectorAll('select')].find(s => [...s.options].some(o => DL_RE.test(nrm(o.textContent)))) || null;
+  const curTxt = () => { const s = dateSel(); if (s) return s.selectedOptions[0] ? tx(s.selectedOptions[0]) : ''; const l = dateEls()[0]; return l ? tx(l) : ''; };
+  const tblSig = () => { const b = [...document.querySelectorAll('table tbody')].map(e => tx(e).slice(0, 1500)).join('|'); return b || body().replace(DL_RE, '').slice(0, 3000); };
+  const leafSet = () => { const s = new Set(); for (const e of document.querySelectorAll('body *')) { if (e.children.length || e.closest('table')) continue; const t = tx(e); if (t && t.length <= 24 && vis(e)) s.add(t); } return s; };
+  // 날짜 줄을 눌러 고를 수 있는 날짜 목록을 엶. info 를 주면 목록이 안 나올 때 새로 보인 글자를 단서로 남김
+  async function pickOpen(info) {
+    const sel = dateSel();
+    if (sel) return { sel, opts: [...sel.options].map(o => ({ o, txt: tx(o).slice(0, 44), d: dlKey(tx(o)) })).filter(x => x.d) };
+    const line = dateEls()[0]; if (!line) return { opts: [] };
+    // 목록이 이미 열려 있으면(닫기가 안 먹은 화면) 다시 누르지 않고 그대로 씀
+    { const all = dateEls(); if (all.length > 1) return { opts: all.slice(1).map(e => ({ e, txt: tx(e).slice(0, 44), d: dlKey(tx(e)) })).filter(x => x.d) }; }
+    const lt = tx(line), had = new Set(dateEls()), leaf0 = info ? leafSet() : null;
+    let opts = [];
+    const tries = [line.closest('button,[role=button],[role=combobox],a,label') || line];
+    const par = line.parentElement;
+    if (par) for (const k of par.children) if (k !== line && !k.contains(line) && vis(k) && tx(k).length < 3) tries.push(k); // 옆의 펼침 화살표
+    for (const el of tries.slice(0, 3)) {
+      try { el.click(); } catch (e) {}
+      await waitFor(() => { opts = dateEls().filter(e => !had.has(e)); return opts.some(e => tx(e) !== lt); }, 2500);
+      if (opts.length) break;
+    }
+    if (!opts.length && info) { const now = leafSet(); info.newTxt = [...now].filter(t => !leaf0.has(t)).slice(0, 30).map(x => mask(x)); }
+    return { opts: opts.map(e => ({ e, txt: tx(e).slice(0, 44), d: dlKey(tx(e)) })).filter(x => x.d) };
+  }
+  async function pickClose() { try { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (e) {} await sleep(400); }
+  // 목록에서 want 에 맞는 날짜를 고르고, 날짜 줄이 okLine 이 될 때까지 기다림
+  async function pickDate(want, okLine) {
+    const pk = await pickOpen(null);
+    const o = pk.opts.find(want);
+    if (!o) { await pickClose(); return false; }
+    if (pk.sel) {
+      try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(pk.sel, o.o.value); } catch (e) { pk.sel.value = o.o.value; }
+      pk.sel.dispatchEvent(new Event('input', { bubbles: true })); pk.sel.dispatchEvent(new Event('change', { bubbles: true }));
+    } else { try { (o.e.closest('li,[role=option],[role=menuitem],button,a,label') || o.e).click(); } catch (e) {} }
+    return await waitFor(() => { const t = curTxt(); return !!t && okLine(t); }, 7000);
+  }
+  const PAST_PER = 3; // 한 차례에 지난 날 3일까지만 (오래 걸리지 않게). 못 읽은 날은 다음 차례에 이어서
+  async function readPast(hdr, noData) {
+    const info = { found: false, label: '', opts: [], got: [], skip: [], err: '' };
+    try {
+      const k = new Date(Date.now() + 9 * 3600e3), hm = k.getUTCHours() * 60 + k.getUTCMinutes();
+      if (hm >= 345 && hm <= 380) return null; // 06시 앞뒤는 날짜가 넘어가는 중이라 쉼
+      const cur = curTxt();
+      if (!cur) { info.err = '날짜 줄을 못 찾음'; return info; }
+      info.found = true; info.label = cur.slice(0, 44);
+      if (!isTodayTxt(cur)) { info.err = '날짜 줄이 오늘이 아님'; return info; }
+      const today = dlKey(cur);
+      const pk = await pickOpen(info);
+      info.native = !!pk.sel;
+      info.opts = pk.opts.map(o => o.txt).slice(0, 40);
+      await pickClose();
+      const past = [...new Set(pk.opts.map(o => o.d).filter(d => d && d < today))].sort().reverse();
+      info.from = past[past.length - 1] || ''; info.to = past[0] || '';
+      if (!past.length) { if (!info.err) info.err = pk.opts.length ? '지난 날짜가 목록에 없음' : '날짜 목록이 안 열림'; return info; }
+      const g = await chrome.storage.local.get(['pastDone', 'pastTry']);
+      const done = g.pastDone || {}, tryN = g.pastTry || {};
+      info.left = past.filter(d => !done[d] && (tryN[d] || 0) < 3).length;
+      const todo = past.filter(d => !done[d] && (tryN[d] || 0) < 3).slice(0, PAST_PER);
+      for (const d of todo) {
+        window.__dwCpExt = Date.now();
+        step('지난 날 ' + d.slice(5).replace('-', '.') + ' 다시 읽는 중');
+        tryN[d] = (tryN[d] || 0) + 1;
+        try { await chrome.storage.local.set({ pastTry: tryN }); } catch (e) {}
+        const s0 = tblSig();
+        const picked = await pickDate(o => o.d === d, t => dlKey(t) === d && !/오늘/.test(t));
+        if (!picked) { info.skip.push(d.slice(5).replace('-', '.') + ' 못 고름'); continue; }
+        // 표가 그날 것으로 바뀔 때까지 기다림. 안 바뀌면 오늘 숫자일 수 있어 보내지 않음
+        const changed = await waitFor(() => tblSig() !== s0, 9000);
+        if (!changed) { info.skip.push(d.slice(5).replace('-', '.') + ' 표가 안 바뀜'); continue; }
+        await waitFor(() => { const t = body(); return noData(t) ? false : hdr(t); }, 12000);
+        await sleep(1500);
+        const L = [], seen = new Set();
+        const grab = async hub => {
+          await pickMaxRows(); await scrollAll();
+          for (const t of P.readTablesInPage()) for (const o of P.parseRiderTable(t)) {
+            if (!o.h && hub) o.h = hub;
+            const key = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
+            if (!seen.has(key)) { seen.add(key); L.push(o); }
+          }
+        };
+        const still = () => { const t = curTxt(); return dlKey(t) === d && !/오늘/.test(t); };
+        await grab('');
+        let bad = !still();
+        if (!bad && !L.length && !noData(body())) {
+          for (const nm of hubNames()) {
+            const b = btn(nm, true); if (!b) continue;
+            try { await press(b); } catch (e) {}
+            await waitFor(() => { const t = body(); return hdr(t) && !noData(t); }, 12000);
+            await sleep(1500);
+            if (!still()) { bad = true; break; }
+            await grab(nm);
+          }
+          const a = btn('전체', true); if (a) { try { await press(a); } catch (e) {} }
+        }
+        if (bad) { info.skip.push(d.slice(5).replace('-', '.') + ' 읽는 중 날짜가 바뀜'); continue; }
+        send({ kind: 'ridersPast', date: d, riders: L });
+        info.got.push(d.slice(5).replace('-', '.') + ' ' + L.length + '명');
+      }
+      if (todo.length && !isTodayTxt(curTxt())) await pickDate(o => /오늘/.test(o.txt) || o.d === today, isTodayTxt);
+    } catch (e) { info.err = String(e && e.message || e).slice(0, 60); }
+    return info;
+  }
+  // 화면 구조만 적음(칸 이름·버튼·탭·표 머리글·고를 수 있는 날짜). 표 안 줄·목록 줄(이름·연락처)은 안 적음
+  async function structOf() {
+    const o = { path: location.pathname.slice(0, 60) };
+    try {
+      const m = x => mask(x).slice(0, 30);
+      const rowLike = e => {
+        for (let p = e, i = 0; p && p !== document.body && i < 5; p = p.parentElement, i++) {
+          if (/^(TR|TBODY|TABLE)$/.test(p.tagName)) return true;
+          const par = p.parentElement;
+          if (par && par.children.length >= 6 && [...par.children].filter(c => c.tagName === p.tagName && c.className === p.className).length >= 6) return true;
+        }
+        return false;
+      };
+      const uniq = (sel, max, f) => { const s = []; for (const e of document.querySelectorAll(sel)) { if (s.length >= max) break; if (!vis(e) || (f && !f(e))) continue; const t = m(tx(e)); if (t && !s.includes(t)) s.push(t); } return s; };
+      o.head = uniq('h1,h2,h3,h4', 12, e => !rowLike(e));
+      o.btn = uniq('a,button,[role=tab],[role=button]', 50, e => !rowLike(e) && tx(e).length <= 24);
+      o.hubs = hubNames().map(m);
+      o.tbl = P.readTablesInPage().slice(0, 6).map(t => ({ cols: t.cols.slice(0, 24).map(m), rows: t.rows.length }));
+      o.inp = [...document.querySelectorAll('input,select,textarea')].filter(vis).slice(0, 20).map(e => (e.type || e.tagName).toLowerCase() + (e.placeholder ? ':' + m(e.placeholder) : '') + (e.tagName === 'SELECT' ? '[' + [...e.options].slice(0, 15).map(x => m(tx(x))).join('/') + ']' : ''));
+      o.date = uniq('body *', 6, e => { if (e.children.length > 8) return false; const t = tx(e), re = /\d{1,2}\s*[.월]\s*\d{1,2}.{0,24}[~\-–]/; return t.length <= 50 && re.test(t) && ![...e.children].some(c => re.test(tx(c))) && !rowLike(e); });
+      // 설정 화면에서는 아무것도 누르지 않음. 다른 화면은 날짜 줄만 펼쳐 보고 닫음
+      if (!/commission|setting/.test(location.pathname) && (dateSel() || dateEls()[0])) {
+        const inf = {}; const pk = await pickOpen(inf);
+        o.pick = pk.opts.map(x => x.txt).slice(0, 40);
+        if (inf.newTxt && inf.newTxt.length) o.pickNew = inf.newTxt;
+        await pickClose();
+      }
+    } catch (e) { o.err = String(e && e.message || e).slice(0, 60); }
+    return o;
+  }
   async function readRiderPage() {
     window.__dwCpExt = Date.now();
     let nv = '', tries = 0;
@@ -270,6 +423,21 @@
     const noData = t => /데이터\s*없음|불러오는\s*중|로딩/.test(t);
     const ok = await waitFor(() => { const t = body(); return hdr(t) && !noData(t); }, 30000);
     await sleep(2000);
+    // 지난 날짜가 골라진 채로 남아 있으면 오늘로 돌림. 못 돌리면 화면을 새로 열고, 그래도 안 되면 이번엔 기사 표를 안 보냄(지난 날 숫자를 오늘로 보내면 안 됨)
+    { const c0 = curTxt();
+      if (c0 && !isTodayTxt(c0)) {
+        step('날짜를 오늘로 돌리는 중');
+        const back = await pickDate(o => /오늘/.test(o.txt) || o.d === cpToday(), isTodayTxt);
+        if (!back) {
+          if (tries === 0) { location.reload(); return; }
+          step('날짜가 오늘이 아니라 기사 표 안 읽음');
+          send({ kind: 'riders', riders: [], done: true });
+          try { const { want } = await chrome.storage.local.get('want'); await chrome.storage.local.set({ fullFor: want, fullN: 99 }); } catch (e) {}
+          goHome(); return;
+        }
+        await waitFor(() => { const t = body(); return hdr(t) && !noData(t); }, 15000);
+        await sleep(1500);
+      } }
     const list = [], seen = new Set();
     const grab = async hub => {
       await pickMaxRows();
@@ -342,6 +510,9 @@
       try { await chrome.storage.local.set({ riders: { at: Date.now(), list }, ridersN: 9 }); } catch (e) {}
       send({ kind: 'riders', riders: list, done: true });
       step('다 읽음 · 기사 ' + list.length + '명');
+      // 오늘 것을 보낸 뒤 빠진 지난 날을 이어서 읽음
+      const pi = await readPast(hdr, noData);
+      if (pi) { try { await chrome.storage.local.set({ pastInfo: Object.assign({ at: Date.now() }, pi) }); } catch (e) {} send({ kind: 'pastInfo', info: pi }); }
     } else {
       await keepText((ok ? '기사별 표 못 읽음' : '기사별 표 안 보임') + ' · 메뉴 ' + (navDesc() || nv || '못 찾음'));
       step('기사별 표 못 읽음 (거점 숫자만 보냄)');
@@ -533,7 +704,8 @@
         await waitFor(full, 20000); await sleep(1500);
         await scrollAll();
         const label = sc.next === 0 ? '시작 화면' : '아래 메뉴 ' + sc.next + '번째 ' + location.pathname;
-        sc.out.push({ label, path: location.pathname.slice(0, 80), btns: '[메뉴] ' + navDesc() + ' || ' + mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000) });
+        const stc = await structOf(); stc.nav = sc.next;
+        sc.out.push({ label, path: location.pathname.slice(0, 80), btns: '[메뉴] ' + navDesc() + ' || ' + mask(shortList()).slice(0, 2500), text: mask(body()).slice(0, 9000), st: stc });
         sc.pending = false;
         if (sc.next === 0) sc.next = 1; // 첫 메뉴(홈)는 시작 화면과 같아서 건너뜀
         await scoutSet(sc); await scoutWrite(sc);
@@ -544,6 +716,7 @@
       if (!items.length || sc.next >= Math.min(sc.n || items.length, 8)) {
         if (!items.length) sc.out.push({ label: '아래 메뉴 못 찾음', path: location.pathname, btns: '', text: '' });
         sc.done = true; await scoutSet(sc); await scoutWrite(sc);
+        send({ kind: 'scan', pages: sc.out.map(x => x.st).filter(Boolean) });
         if (items[0]) { try { goNav(items[0]); } catch (e) {} } // 홈으로
         step('하단 탭 다 읽음 → 팝업에서 글자 복사');
         return;
