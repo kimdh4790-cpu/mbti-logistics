@@ -143,8 +143,11 @@ function parseRiderTable(tbl) {
   const g = re => colIdx(c, re);
   const iH = g(/협력사/), iRej = g(/거절|무시/), iCan = g(/취소/), iDone = g(/완료(?!.*건수)|종합.*완료/), iOrd = g(/순서\s*미준수/),
     iL = g(/점심\s*피크/), iD = g(/저녁\s*피크/), iNp = g(/논피크/);
+  // 1.1.35 '상태' 칸 (사용자 2026-12-26 "누가 배달중인지 오프인지"): 글자 그대로 보냄(뜻 풀이는 DONWAY 화면에서). 글자가 없으면 설명 글자·색 점
+  const iSt = g(/상태/);
   const out = [];
-  for (const r of tbl.rows) {
+  for (let ri = 0; ri < tbl.rows.length; ri++) {
+    const r = tbl.rows[ri];
     const cell = sp(r[iN]).replace(/[>›]\s*$/, '').trim();
     const ph = (cell.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/) || [''])[0];
     const n = sp(ph ? cell.replace(ph, '') : cell).replace(/[>›]/g, '').trim();
@@ -155,6 +158,10 @@ function parseRiderTable(tbl) {
       lp: iL >= 0 ? num(r[iL]) : null, dp: iD >= 0 ? num(r[iD]) : null, np: iNp >= 0 ? num(r[iNp]) : null };
     const p = ph.replace(/\D/g, '');
     if (/^0\d{9,10}$/.test(p)) o.ph = p;
+    if (iSt >= 0 && iSt !== iN) {
+      const st = (sp(r[iSt]) || sp(tbl.alts && tbl.alts[ri] && tbl.alts[ri][iSt])).replace(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/g, '').slice(0, 16);
+      if (st) o.st = st;
+    }
     out.push(o);
   }
   return out.slice(0, 300);
@@ -205,6 +212,20 @@ function inWindow(ms) {
 function readTablesInPage() {
   const clean = x => String(x || '').replace(/\s+/g, ' ').replace(/[↑↓⇅↕▲▼]/g, '').trim();
   const out = [];
+  const cellAlt = td => {
+    try {
+      if (clean(td.innerText)) return '';
+      const e = td.querySelector('[aria-label],[title],img[alt]');
+      const a = e && clean(e.getAttribute('aria-label') || e.getAttribute('title') || e.getAttribute('alt'));
+      if (a) return a.slice(0, 16);
+      for (const k of td.querySelectorAll('*')) {
+        const r = k.getBoundingClientRect(); if (!r.width || r.width > 24 || r.height > 24) continue;
+        const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(getComputedStyle(k).backgroundColor || '');
+        if (m && (m[4] === undefined || +m[4] > 0.3)) return 'dot:' + m[1] + ',' + m[2] + ',' + m[3];
+      }
+    } catch (e) {}
+    return '';
+  };
   for (const tb of document.querySelectorAll('table')) {
     const grid = [];
     [...tb.querySelectorAll('thead tr')].forEach((tr, ri) => {
@@ -221,8 +242,10 @@ function readTablesInPage() {
     const cols = [];
     for (let c = 0; c < n; c++) { const p = []; grid.forEach(r => { const t = r[c] || ''; if (t && p[p.length - 1] !== t) p.push(t); }); cols.push(p.join(' ')); }
     const rows = [...tb.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => clean(td.innerText)));
+    // 1.1.35 글자 없는 칸의 대신 읽을 값(alts): 설명 글자(aria-label·title·alt) 또는 작은 색 점('dot:r,g,b'). '상태' 칸이 색 점으로만 나올 때를 위함. 숫자 칸 읽기에는 안 씀
+    const alts = [...tb.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => cellAlt(td)));
     // 머리글과 몸통이 따로 된 표(가로 스크롤 표)는 thead 만 있는 표 + tbody 만 있는 표로 나뉨 → 뒤에서 이어 붙임
-    out.push({ cols, rows });
+    out.push({ cols, rows, alts });
   }
   for (const tb of document.querySelectorAll('[role=table],[role=grid]')) {
     if (tb.tagName === 'TABLE') continue;
@@ -234,7 +257,7 @@ function readTablesInPage() {
   }
   // thead 만 있는 표 다음에 tbody 만 있는 표가 오면 합침
   for (let i = 0; i < out.length - 1; i++) {
-    if (out[i].cols.length && !out[i].rows.length && !out[i + 1].cols.length && out[i + 1].rows.length) { out[i].rows = out[i + 1].rows; out.splice(i + 1, 1); }
+    if (out[i].cols.length && !out[i].rows.length && !out[i + 1].cols.length && out[i + 1].rows.length) { out[i].rows = out[i + 1].rows; out[i].alts = out[i + 1].alts; out.splice(i + 1, 1); }
   }
   return out;
 }
