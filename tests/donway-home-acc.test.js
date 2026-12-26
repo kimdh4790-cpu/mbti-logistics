@@ -99,7 +99,7 @@ test('시간대 칸에 몇 시~몇 시 (이츠 5칸 · 배민 4칸)', () => {
 test('이츠 현황에 오늘 출근 칸 (출근·미출근·지금 접속), 배민에는 없음', () => {
   win._homeAccSt = { hub: {} };
   const h = api._homeAccHtml({ cp: cp(), bm: null });
-  assert.ok(h.includes('오늘 출근') && h.includes('미출근: 한카타'));
+  assert.ok(h.includes('오늘 출근') && h.includes('미출근</b> 한카타'));
   win._homeAccSt = { hub: {}, plat: 'bm' };
   assert.ok(!api._homeAccHtml({ cp: null, bm: { autoAt: now, siteVals: bmSites, siteRiders: bmRiders } }).includes('오늘 출근'));
   win._homeAccSt = { hub: {} };

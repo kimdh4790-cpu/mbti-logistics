@@ -29,7 +29,8 @@ test('팀장 화면: 거점 오늘·시간대별 + 오늘 나온 기사별(완�
   assert.ok(h.includes('90% 미달 1명')); // 이다라 22.4/(22.4+4.8)=82.4
   assert.ok(h.includes('82.4%') && h.includes('96.9%'));
   assert.ok(h.includes('점심 피크 10 · 저녁 피크 15 · 논피크 6'));
-  assert.ok(h.includes('미출근: 한카타'));
+  assert.ok(h.includes('미출근</b> 한카타'));
+  assert.ok(h.includes('출근</b> 김가나, 이다라'));
   assert.ok(!h.includes('지금 접속'));
   const h2 = api._clTlHtml(TL, { today: {}, hubs: [{ n: '수영중앙', online: 2 }, { n: '동래중앙(Z)', online: 5 }] }, now);
   assert.ok(/지금 접속<\/div><b[^>]*>2</.test(h2));
