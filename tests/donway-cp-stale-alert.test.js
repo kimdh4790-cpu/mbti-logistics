@@ -61,10 +61,15 @@ test('86분째 안 들어오면 알림 한 번, 같은 끊김에는 다시 안 �
   assert.ok(!again.calls.some(c => /fcm\.googleapis/.test(c.url)));
 });
 
-test('30분이 안 됐거나 이틀 넘게 안 쓰는 곳은 안 보냄', async () => {
-  const { m, calls } = load([doc({ autoAt: iso(25) }), doc({ autoAt: iso(49 * 60) }), doc({})]);
+test('20분이 안 됐거나 이틀 넘게 안 쓰는 곳은 안 보냄', async () => {
+  const { m, calls } = load([doc({ autoAt: iso(19) }), doc({ autoAt: iso(49 * 60) }), doc({})]);
   assert.strictEqual(await m.runCpStaleJob({}, NOW), 0);
   assert.ok(!calls.some(c => c.method === 'PATCH'));
+});
+
+test('20분 넘으면 보냄 (수집 두 번 연속 빠짐)', async () => {
+  const { m } = load([doc({ autoAt: iso(21) })]);
+  assert.strictEqual(await m.runCpStaleJob({}, NOW), 1);
 });
 
 test('5분에 한 번만 돈다', async () => {

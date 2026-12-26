@@ -831,14 +831,14 @@ async function _cpLoginPush(tok, did, reason, test, msg) {
 }
 // 쿠팡이츠 수집 멈춤 알림 (사용자 2026-12-26 "로그인 풀렸을 때 알림 오게 해, 86분 전 끊겼는데"):
 // 지금까지는 수집 폰이 스스로 '로그인 풀림'을 알릴 때만 알림이 갔음 → 폰이 조용히 멈추면(잠듦·브라우저 꺼짐) 아무 알림도 없었음
-// 서버가 5분마다 마지막 수집 시각(autoAt)을 보고 30분 넘게 안 들어오면 알림 받을 폰으로 한 번 보냄
+// 서버가 5분마다 마지막 수집 시각(autoAt)을 보고 20분 넘게(수집은 10분마다 → 두 번 연속 빠짐, 사용자 "30분? 길다") 안 들어오면 알림 받을 폰으로 한 번 보냄
 //  · 같은 끊김(같은 autoAt)에는 한 번만 (staleFor 에 기억)  · 밤 0~7시(한국)는 안 보내고 아침 7시 뒤에도 끊겨 있으면 그때 한 번
 //  · 그 끊김에 '로그인 풀림' 알림이 이미 폰에 간 경우는 또 보내지 않음  · 이틀 넘게 안 쓰는 대리점은 건너뜀
 function _cpStaleDue(f, nowMs) {
   const at = f.autoAt ? new Date(f.autoAt).getTime() : 0;
   if (!at || isNaN(at)) return '';
   const gap = nowMs - at;
-  if (gap < 30 * 60e3 || gap > 48 * 3600e3) return '';
+  if (gap < 20 * 60e3 || gap > 48 * 3600e3) return '';
   if (f.staleFor === f.autoAt) return '';
   const kh = new Date(nowMs + 9 * 3600e3).getUTCHours();
   if (kh < 7) return '';
