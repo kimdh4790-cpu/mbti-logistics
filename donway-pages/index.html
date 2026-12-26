@@ -21210,14 +21210,30 @@ window._clMakeKey=function(){
 };
 window._clHub=function(n){var A=window._clA;if(!A)return;A.hub=n;A.pg=0;_clAdminRender();};
 window._clPg=function(p){var A=window._clA;if(!A)return;A.pg=Math.max(0,p|0);_clAdminRender();};
+// 라이더 표 '상태' 칸 뜻 풀이 (사용자 2026-12-26 "누가 배달중인지 오프인지"). 수집 폰은 쿠팡 글자를 그대로 보냄 → 값이 다르게 나오면 여기만 고치면 됨(폰 재설치 없음)
+// k: run 배달 중 · on 온라인(대기) · off 오프 · etc 그 밖의 글자 · dot 글자 없이 색 점만(뜻 미확인 → 줄에는 안 보이고 위에 안내만)
+function _clRdSt(st){st=String(st||'').trim();if(!st)return null;
+  if(/^dot:/.test(st))return {k:'dot',t:''};
+  if(/오프|off|미접속|로그아웃|종료/i.test(st))return {k:'off',t:'오프'};
+  if(/배달|수행|운행|픽업|배차|진행|이동/.test(st))return {k:'run',t:'배달 중'};
+  if(/온라인|대기|접속|online/i.test(st))return {k:'on',t:'온라인'};
+  return {k:'etc',t:st.slice(0,8)};}
+function _clRdStBadge(o){var s=_clRdSt(o&&o.st);if(!s||!s.t)return '<span style="color:var(--text3)">-</span>';
+  var c={run:'#15803d',on:'#1d4ed8',off:'#6b7280',etc:'#92400e'}[s.k];return '<span style="display:inline-block;padding:2px 8px;border-radius:10px;border:1px solid '+c+';color:'+c+';font-size:12px;font-weight:700;white-space:nowrap">'+esc(s.t)+'</span>';}
+function _clRdStSum(L,at){var n={run:0,on:0,off:0,etc:0,dot:0},any=0;L.forEach(function(o){var s=_clRdSt(o.st);if(s){n[s.k]++;any++;}});if(!any)return '';
+  var ago=at?Math.max(0,Math.round((Date.now()-new Date(at).getTime())/60000)):null,p=[];
+  if(n.run)p.push('배달 중 '+n.run+'명');if(n.on)p.push('온라인 '+n.on+'명');if(n.off)p.push('오프 '+n.off+'명');if(n.etc)p.push('그 밖 '+n.etc+'명');
+  if(!p.length)return '<div style="font-size:12px;color:#92400e">쿠팡 표의 상태 칸이 글자 없이 색으로만 나와서 아직 뜻을 못 풀었어요.</div>';
+  return '<div style="font-size:13px;font-weight:700;color:var(--text)">지금 상태 · '+p.join(' · ')+(ago!=null?' <span style="font-weight:400;color:var(--text3);font-size:12px">('+ago+'분 전 기준)</span>':'')+'</div>';}
 function _clRidersAdminHtml(R,hub){
   var A=window._clA,L=((R&&R.list)||[]).filter(function(o){return !hub||(o.hs||[o.h]).indexOf(hub)>=0;}); // 두 거점 기사는 양쪽 거점에 모두 보이고 숫자는 합산(한 줄)if(!L.length)return '<div class="bs-st">'+(R?'이 거점에 읽힌 라이더가 없어요.':'아직 라이더 현황이 안 들어왔어요.')+'</div>';
   L=L.slice().sort(function(a,b){return (+b.done||0)-(+a.done||0);});
   var per=10,pages=Math.max(1,Math.ceil(L.length/per));if(A.pg>=pages)A.pg=pages-1;var linked=L.filter(function(o){return o.u;}).length;
-  var rows=L.slice(A.pg*per,A.pg*per+per).map(function(o){var acc=_clAcc(o);return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+'</td><td>'+esc((o.hs&&o.hs.length?o.hs:[o.h||'-']).join(' · '))+(o.hs&&o.hs.length>1?' <span class="cl-bg on">합산</span>':'')+'</td><td>'+_clF(o.done)+'</td><td style="'+(o.rej?'color:var(--red,#dc2626);font-weight:700':'')+'">'+_clF(o.rej)+'</td><td>'+_clF(o.can)+'</td><td>'+_clF(o.order)+'</td><td style="font-weight:700;color:'+_accCol(acc,'cpe')+'">'+(acc==null?'-':_clF(acc)+'%')+'</td><td>'+_clF(o.lp)+'</td><td>'+_clF(o.dp)+'</td><td>'+_clF(o.np)+'</td><td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
+  var hasSt=L.some(function(o){var s=_clRdSt(o.st);return s&&s.t;});
+  var rows=L.slice(A.pg*per,A.pg*per+per).map(function(o){var acc=_clAcc(o);return '<tr><td style="text-align:left;font-weight:600">'+esc(o.n)+'</td>'+(hasSt?'<td>'+_clRdStBadge(o)+'</td>':'')+'<td>'+esc((o.hs&&o.hs.length?o.hs:[o.h||'-']).join(' · '))+(o.hs&&o.hs.length>1?' <span class="cl-bg on">합산</span>':'')+'</td><td>'+_clF(o.done)+'</td><td style="'+(o.rej?'color:var(--red,#dc2626);font-weight:700':'')+'">'+_clF(o.rej)+'</td><td>'+_clF(o.can)+'</td><td>'+_clF(o.order)+'</td><td style="font-weight:700;color:'+_accCol(acc,'cpe')+'">'+(acc==null?'-':_clF(acc)+'%')+'</td><td>'+_clF(o.lp)+'</td><td>'+_clF(o.dp)+'</td><td>'+_clF(o.np)+'</td><td>'+(o.u?'<span style="color:#15803d;font-weight:700">연결</span>':'<span style="color:var(--text3)">미연결</span>')+'</td></tr>';}).join('');
   var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px"><button type="button" class="bs-btn ghost" style="min-height:44px" '+(A.pg?'':'disabled')+' onclick="_clPg('+(A.pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(A.pg+1)+' / '+pages+'</span><button type="button" class="bs-btn ghost" style="min-height:44px" '+(A.pg<pages-1?'':'disabled')+' onclick="_clPg('+(A.pg+1)+')">다음</button></div>':'';
-  return '<div style="font-size:12px;color:var(--text3)">'+(R.at?_blHm(R.at)+' 기준 · ':'')+L.length+'명 · DONWAY 기사 연결 '+linked+'명'+(linked<L.length?' (미연결은 기사 정보의 휴대폰번호나 같은 이름으로 연결돼요)':'')+'</div>'
-    +'<div style="overflow-x:auto"><table class="cl-t"><thead><tr><th style="text-align:left">이름</th><th>거점</th><th>완료</th><th>거절/무시</th><th>취소</th><th>순서 미준수</th><th>수락률</th><th>점심피크</th><th>저녁피크</th><th>논피크</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
+  return _clRdStSum(L,R.at)+'<div style="font-size:12px;color:var(--text3)">'+(R.at?_blHm(R.at)+' 기준 · ':'')+L.length+'명 · DONWAY 기사 연결 '+linked+'명'+(linked<L.length?' (미연결은 기사 정보의 휴대폰번호나 같은 이름으로 연결돼요)':'')+'</div>'
+    +'<div style="overflow-x:auto"><table class="cl-t"><thead><tr><th style="text-align:left">이름</th>'+(hasSt?'<th>상태</th>':'')+'<th>거점</th><th>완료</th><th>거절/무시</th><th>취소</th><th>순서 미준수</th><th>수락률</th><th>점심피크</th><th>저녁피크</th><th>논피크</th><th>연결</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nav;
 }
 function _clAdminRender(){
   var el=document.getElementById('cl-admin'),A=window._clA;if(!el||!A)return;var d=A.doc||{},v=null,R=null,S={};
