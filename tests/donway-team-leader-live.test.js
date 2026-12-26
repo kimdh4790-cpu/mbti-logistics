@@ -24,12 +24,15 @@ const TL = { at: now, hubs: ['수영중앙'], riders: [
 test('팀장 화면: 거점 오늘·시간대별 + 오늘 나온 기사별(완료 많은 순), 기록 없는 기사는 아래 한 줄', () => {
   const h = api._clTlHtml(TL, { today: {} }, now);
   assert.ok(h.includes('[오늘]') && h.includes('[시간대]'));
-  assert.ok(h.includes('오늘 나온 기사 2명'));
+  assert.ok(h.includes('출근 기사 2명') && h.includes('오늘 출근'));
   assert.ok(h.indexOf('김가나') < h.indexOf('이다라'));
   assert.ok(h.includes('90% 미달 1명')); // 이다라 22.4/(22.4+4.8)=82.4
   assert.ok(h.includes('82.4%') && h.includes('96.9%'));
   assert.ok(h.includes('점심 피크 10 · 저녁 피크 15 · 논피크 6'));
-  assert.ok(h.includes('아직 기록 없음 1명: 한카타'));
+  assert.ok(h.includes('미출근: 한카타'));
+  assert.ok(!h.includes('지금 접속'));
+  const h2 = api._clTlHtml(TL, { today: {}, hubs: [{ n: '수영중앙', online: 2 }, { n: '동래중앙(Z)', online: 5 }] }, now);
+  assert.ok(/지금 접속<\/div><b[^>]*>2</.test(h2));
 });
 test('수집이 멈췄으면 거점 카드 대신 안내, 기사별은 마지막 값', () => {
   const h = api._clTlHtml(TL, null, now);
