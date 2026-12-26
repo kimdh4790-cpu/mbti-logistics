@@ -8096,7 +8096,7 @@ service cloud.firestore {
           _clP4 = String(_clMe?.document?.fields?.phone?.stringValue||'').replace(/\D/g,'').slice(-4);
         }
         if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
-        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist&mask.fieldPaths=lvDays`,{headers:{'Authorization':`Bearer ${_clTok}`}});
+        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist&mask.fieldPaths=lvDays&mask.fieldPaths=cpSum`,{headers:{'Authorization':`Bearer ${_clTok}`}});
         if (!_clRes.ok) return new Response(JSON.stringify({ok:true,data:null,mine:[]}),{headers:_clH});
         const _clF = (await _clRes.json()).fields || {};
         let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
@@ -8178,7 +8178,24 @@ service cloud.firestore {
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', live:_clPd.live||0, upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd}),{headers:_clH});
+        // 입사부터 지금까지 (사용자 2026-12-26 "1.실시간 금일 2.주 데이터 3.입사부터 지금까지"): 대리점 화면이 달 기록으로 만든 기사별 요약(cpSum)에서 본인 것만
+        // 값 = [총 건수, 실적, 거절, 취소, 거절 자료 있는 날 수, 일수]. 본인 찾기는 날짜별 기록과 같은 방식(_clFindMe). 줄이 여럿이면(번호 변경 등) 더함
+        let _clTot = null;
+        if (!_clDealer) {
+          try {
+            const S = JSON.parse(_clF.cpSum?.stringValue || 'null');
+            if (S && S.p && typeof S.p === 'object') {
+              const mine = _clFindMe(Object.keys(S.p).map(k => ({n:k, u:S.p[k].u||''}))).map(r => S.p[r.n]).filter(Boolean);
+              if (mine.length) {
+                const add = (a, b) => { a = a || [0,0,0,0,0,0]; return [0,1,2,3,4,5].map(i => i < 4 ? Math.round(((+a[i]||0) + (+b[i]||0)) * 10) / 10 : (+a[i]||0) + (+b[i]||0)); };
+                const T = {from:S.from||'', to:S.to||'', f:'', t:null, m:{}, w:{}};
+                mine.forEach(p => { if (!T.f || (p.f && p.f < T.f)) T.f = p.f || T.f; T.t = add(T.t, p.t || []); Object.keys(p.m||{}).forEach(k => { T.m[k] = add(T.m[k], p.m[k]); }); Object.keys(p.w||{}).forEach(k => { T.w[k] = add(T.w[k], p.w[k]); }); });
+                _clTot = T;
+              }
+            }
+          } catch(e) { _clTot = null; }
+        }
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd,tot:_clTot}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 
