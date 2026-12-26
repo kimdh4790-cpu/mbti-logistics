@@ -8213,7 +8213,7 @@ service cloud.firestore {
         const _clTok = await getAccessToken(env);
         const _clBase = `https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents`;
         const _clDealer = !!(await requireDealerOf(request, env, _clDid));
-        let _clOk = _clDealer, _clCamp = '', _clNm = '', _clP4 = '';
+        let _clOk = _clDealer, _clCamp = '', _clNm = '', _clP4 = '', _clLead = false;
         if (!_clOk && _clUid) {
           const _clQ = await fetch(`${_clBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_clTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'EQUAL',value:{stringValue:_clUid}}},limit:5}})});
           const _clRows = (await _clQ.json().catch(()=>[])) || [];
@@ -8222,6 +8222,8 @@ service cloud.firestore {
           _clCamp = (_clMe?.document?.fields?.camp?.stringValue||'').trim();
           _clNm = (_clMe?.document?.fields?.name?.stringValue||'').trim();
           _clP4 = String(_clMe?.document?.fields?.phone?.stringValue||'').replace(/\D/g,'').slice(-4);
+          // 팀장 (사용자 2026-12-26): 대리점이 기사 정보에서 팀장으로 등록한 기사(drivers.dlvLeader). 삭제(퇴사)된 기사는 아님
+          _clLead = _clMe?.document?.fields?.dlvLeader?.booleanValue === true && _clMe?.document?.fields?.dlvDeleted?.booleanValue !== true;
         }
         if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
         const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist&mask.fieldPaths=lvDays&mask.fieldPaths=cpSum`,{headers:{'Authorization':`Bearer ${_clTok}`}});
@@ -8323,7 +8325,19 @@ service cloud.firestore {
             }
           } catch(e) { _clTot = null; }
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd,tot:_clTot}),{headers:_clH});
+        // 팀장 관제 (사용자 2026-12-26 "기사정보에 팀장 등록된 인원은 실시간 시간대별 목표 수락률이랑 출근기사별 내용 볼 수 있게"):
+        // 팀장에게만 본인 거점의 오늘 기사별 완료·거절·취소를 줌. 이름(끝 숫자 뺌)과 건수만 — 연락처·연결 uid·금액은 안 줌. 다른 거점 기사는 안 줌
+        let _clTl = null;
+        if (!_clDealer && _clLead) {
+          const tlMy = [_clCamp].concat(..._clMine.map(o => o.hs||[])).map(_clKey).filter(Boolean).filter(_clInReg);
+          const tlHubs = [];
+          const tlRiders = (_clR.list||[]).filter(o => o && o.n).map(o => ({o, hs:(o.hs&&o.hs.length?o.hs:(o.h?[o.h]:[])).filter(h => tlMy.includes(_clKey(h)))})).filter(x => x.hs.length)
+            .map(x => { x.hs.forEach(h => { if (!tlHubs.includes(h)) tlHubs.push(h); }); return {n:_clBase0(x.o.n), hs:x.hs, done:x.o.done, rej:x.o.rej, can:x.o.can, lp:x.o.lp, dp:x.o.dp, np:x.o.np}; });
+          Object.keys(_clSites).forEach(h => { if (!tlHubs.includes(h)) tlHubs.push(h); });
+          if (!tlHubs.length && tlMy.length && _clCamp) tlHubs.push(_clCamp);
+          _clTl = {at:_clR.at||'', hubs:tlHubs, riders:tlRiders};
+        }
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd,tot:_clTot,tl:_clTl}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 

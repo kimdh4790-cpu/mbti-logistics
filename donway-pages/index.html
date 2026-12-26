@@ -21392,7 +21392,7 @@ function _clDrvFetch(did){
   if(!did||!window._auth||!_auth.currentUser)return;var now=Date.now();if(window._clDrvAt&&now-window._clDrvAt<60000)return;window._clDrvAt=now;
   _auth.currentUser.getIdToken().then(function(tok){return fetch('/api/cp-live?dealerId='+encodeURIComponent(did),{headers:{'Authorization':'Bearer '+tok}});})
     .then(function(r){return r.json();}).then(function(res){
-      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null,mh:Array.isArray(res.myHist)?res.myHist:[],hh:Array.isArray(res.hubHist)?res.hubHist:[],hd:+res.hd||0,tot:res.tot&&Array.isArray(res.tot.t)?res.tot:null};
+      if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null,mh:Array.isArray(res.myHist)?res.myHist:[],hh:Array.isArray(res.hubHist)?res.hubHist:[],hd:+res.hd||0,tot:res.tot&&Array.isArray(res.tot.t)?res.tot:null,tl:res.tl&&Array.isArray(res.tl.riders)?res.tl:null};
       var hc=document.getElementById('dw-head-cnt');if(hc&&window._dwPLshown==='cpe')hc.outerHTML=_cpHeadCount();
       var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;var dm=document.getElementById('dw-cpmain');if(dm)dm.innerHTML=_cpDrvMainHtml()||dm.innerHTML;
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
@@ -21410,8 +21410,8 @@ function _clDrvInner(){
   var H=_cpDrvHistRows(),HH=(D.hh||[]).filter(function(x){return x&&x.date&&x.hubs&&x.hubs.length;});
   var my=[];mine.forEach(function(m){(m.hs||[m.h]).forEach(function(h){if(h&&my.indexOf(h)<0)my.push(h);});});
   var sk=Object.keys(D.sites||{}),sv=v&&sk.length?Object.assign({},D.sites[sk[0]],{hubs:v.hubs}):v,hubName=sk.length?sk[0]:(my[0]||((HH[0]||{}).hubs||[{}])[0].h||'');
-  if(!v&&!mine.length&&!H.length&&!HH.length)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
-  var T=window._clDrvT==='all'?'all':'me';
+  if(!v&&!mine.length&&!H.length&&!HH.length&&!D.tl)return '<div style="background:var(--bg2);border-radius:16px;padding:28px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">아직 쿠팡이츠 실시간 현황이 안 들어왔어요.<br>대리점이 수집하면 여기에 바로 떠요.</div>';
+  var T=window._clDrvT==='all'?'all':(window._clDrvT==='tl'&&D.tl?'tl':'me');
   var md=function(x){return (+x.slice(5,7))+'.'+(+x.slice(8,10));},dw=function(x){return _bmDow(x);};
   // 주 목록: 오늘이 든 주 + 기록이 있는 주 (최근 주 먼저)
   var wks=[_cpWkOf(td)];H.concat(HH).forEach(function(x){var w=_cpWkOf(x.date);if(wks.indexOf(w)<0)wks.push(w);});wks.sort().reverse();
@@ -21454,9 +21454,35 @@ function _clDrvInner(){
     else{var hp=HH.filter(function(x){return x.date===sel;})[0];
       body=hp?_clPvHubsHtml(Object.assign({tag:'하루 기록'},hp),null)||empty('이날 거점 기록이 없어요.'):empty(sel===td?'오늘 수집이 멈춰 있어요. 대리점 수집 폰을 확인해 주세요.':'이날은 거점 기록이 없어요.');}
   }
-  return _clCss()+'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+pill(T==='me','_clDrvTab(\'me\')','내 현황')+pill(T==='all','_clDrvTab(\'all\')','우리 거점')+'</div>'
+  var tabs=_clCss()+'<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+pill(T==='me','_clDrvTab(\'me\')','내 현황')+pill(T==='all','_clDrvTab(\'all\')','우리 거점')+(D.tl?pill(T==='tl','_clDrvTab(\'tl\')','팀장 관제'):'')+'</div>';
+  // 팀장 관제 (사용자 2026-12-26): 팀장으로 등록된 기사만. 오늘 우리 거점 수락률·시간대별 목표 + 오늘 나온 기사별. 주·날짜 고르기 없이 오늘만
+  if(T==='tl')return tabs+_clTlHtml(D.tl,_live?sv:null,D.at);
+  return tabs
     +nav+chips+(hubName&&T==='all'&&sel!=='w'?'<div style="font-size:13px;font-weight:700;color:var(--text2);margin-bottom:8px">'+esc(hubName)+' 거점 · '+(sel===td?'오늘':md(sel)+'('+dw(sel)+')')+'</div>':'')+body;
 }
+// 팀장 관제 화면. tl = 서버가 팀장에게만 주는 {at,hubs:[거점],riders:[{n,hs,done,rej,can,lp,dp,np}]} (연락처·금액 없음), sv = 우리 거점 오늘 값(수집이 살아 있을 때만)
+function _clTlHtml(tl,sv,at){
+  var box=function(t){return '<div style="background:var(--bg2);border-radius:16px;padding:22px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">'+t+'</div>';};
+  if(!(tl.hubs||[]).length)return box('팀장으로 등록돼 있지만 거점이 정해지지 않았어요.<br>대리점에 기사 정보의 거점을 넣어 달라고 해 주세요.');
+  var hn=tl.hubs.join(' · '),top=sv?_clTodayHtml(sv,at)+_clPeaksHtml(sv):box('지금 거점 수집이 멈춰 있어요. 아래는 마지막으로 받은 기사별 값이에요.');
+  var L=(tl.riders||[]).map(function(o){return {n:o.n,hs:o.hs||[],done:+o.done||0,rej:+o.rej||0,can:+o.can||0,lp:o.lp,dp:o.dp,np:o.np,acc:_clAcc(o)};});
+  var on=L.filter(function(o){return o.done||o.rej||o.can;}).sort(function(a,b){return b.done-a.done;}),off=L.filter(function(o){return !(o.done||o.rej||o.can);});
+  var per=10,pages=Math.max(1,Math.ceil(on.length/per)),pg=Math.min(Math.max(0,window._clTlPg|0),pages-1),low=on.filter(function(o){return o.acc!=null&&o.acc<90;}).length;
+  var rows=on.slice(pg*per,pg*per+per).map(function(o){var bad=o.acc!=null&&o.acc<90,pk=[['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].filter(function(x){return +x[1]>0;}).map(function(x){return x[0]+' '+_clF(x[1]);}).join(' · ');
+    return '<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border)">'
+      +'<div style="flex:1;min-width:0;display:grid;gap:2px"><div style="font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(o.n||'-')+(tl.hubs.length>1&&o.hs.length?' <span style="font-size:11px;font-weight:500;color:var(--text3)">'+esc(o.hs.join(' · '))+'</span>':'')+'</div>'
+      +'<div style="font-size:12px;color:var(--text3);font-variant-numeric:tabular-nums">완료 <b style="color:var(--text)">'+_clF(o.done)+'</b> · 거절 <b style="color:'+(o.rej?'var(--red,#dc2626)':'var(--text)')+'">'+_clF(o.rej)+'</b> · 취소 <b style="color:var(--text)">'+_clF(o.can)+'</b></div>'
+      +(pk?'<div style="font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums">'+pk+'</div>':'')+'</div>'
+      +(bad?'<span style="flex:none;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(220,38,38,.1);color:var(--red,#dc2626)">미달</span>':'')
+      +'<b style="flex:none;min-width:58px;text-align:right;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:'+_accCol(o.acc,'cpe')+'">'+(o.acc==null?'-':_clF(o.acc)+'%')+'</b></div>';}).join('');
+  var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;padding:10px"><button type="button" class="cl-pill" '+(pg?'':'disabled style="opacity:.4"')+' onclick="_clTlGo('+(pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(pg+1)+' / '+pages+'</span><button type="button" class="cl-pill" '+(pg<pages-1?'':'disabled style="opacity:.4"')+' onclick="_clTlGo('+(pg+1)+')">다음</button></div>':'';
+  return '<div style="display:grid;gap:12px"><div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(hn)+' 거점 · 오늘</div>'+top
+    +'<div><div style="font-size:12px;color:var(--text3);margin:0 2px 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+_clLive(tl.at||at,25)+'<span>오늘 나온 기사 '+on.length+'명'+(low?' · <b style="color:var(--red,#dc2626)">90% 미달 '+low+'명</b>':'')+'</span></div>'
+    +(on.length?'<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;overflow:hidden">'+rows+nav+'</div>':box('오늘 아직 배달 기록이 있는 기사가 없어요.'))
+    +(off.length?'<div style="font-size:12px;color:var(--text3);margin:8px 2px 0;line-height:1.6">아직 기록 없음 '+off.length+'명: '+esc(off.map(function(o){return o.n;}).join(', '))+'</div>':'')
+    +'<div style="font-size:12px;color:var(--text3);margin:6px 2px 0">완료 많은 순 · 수락률 = 완료 ÷ (완료 + 거절) · 팀장에게만 보여요</div></div></div>';
+}
+window._clTlGo=function(p){window._clTlPg=Math.max(0,p|0);var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 window._clPick=function(k){window._clSel=k;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 window._clWkGo=function(w){window._clWk=w;window._clSel=null;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 
@@ -22158,6 +22184,10 @@ function _ddActive(d){return d.is_active!==false&&['탈퇴','퇴직','거부'].i
 var _DD_PC={week:'주급',day:'일정산'};
 function _ddPayCycle(d){return d&&d.dlvPayCycle==='day'?'day':'week';}
 function _ddPcSeg(pre,cur){return '<div class="bs-sub">지급 방식</div><div class="bs-seg" role="group" aria-label="지급 방식">'+['week','day'].map(function(k){return '<button type="button" id="'+pre+k+'" class="'+(cur===k?'on':'')+'" aria-pressed="'+(cur===k)+'" onclick="[\'week\',\'day\'].forEach(function(x){var b=document.getElementById(\''+pre+'\'+x);b.classList.toggle(\'on\',x===\''+k+'\');b.setAttribute(\'aria-pressed\',x===\''+k+'\')})">'+_DD_PC[k]+'</button>';}).join('')+'</div><div class="bs-sub">주급: 수~화 일한 것을 금요일에 지급 · 일정산: 달력에 일정산 등록해 그때그때 지급</div>';}
+// 팀장 (사용자 2026-12-26 "기사정보에 팀장 등록된 인원은 실시간 시간대별 목표 수락률이랑 출근기사별 내용 볼 수 있게"): drivers.dlvLeader = true.
+//  팀장은 본인 기사 앱 실시간 현황에서 본인 거점의 오늘 기사별(완료·거절·취소·수락률)도 봄. 서버(/api/cp-live)가 이 값을 보고 줌. 기사 계정은 이 칸을 못 바꿈(firestore.rules)
+function _ddLeader(d){return !!(d&&d.dlvLeader===true);}
+function _ddLdSeg(cur){return '<div class="bs-sub">역할</div><div class="bs-seg" role="group" aria-label="역할">'+[['n','기사'],['y','팀장']].map(function(k){var on=(k[0]==='y')===cur;return '<button type="button" id="dd-ld-'+k[0]+'" class="'+(on?'on':'')+'" aria-pressed="'+on+'" onclick="[\'n\',\'y\'].forEach(function(x){var b=document.getElementById(\'dd-ld-\'+x);b.classList.toggle(\'on\',x===\''+k[0]+'\');b.setAttribute(\'aria-pressed\',x===\''+k[0]+'\')})">'+k[1]+'</button>';}).join('')+'</div><div class="bs-sub">팀장: 본인 앱 실시간 현황에서 우리 거점 시간대별 목표·수락률과 오늘 나온 기사별 현황을 봐요. 연락처·정산 금액은 안 보여요.</div>';}
 function _ddPcVal(pre){var b=document.getElementById(pre+'day');return b&&b.classList.contains('on')?'day':'week';}
 function _ddRender(){
   var r=document.getElementById('dd-root');if(!r)return;window._ddEditing=null;
@@ -22187,7 +22217,7 @@ function _ddRenderList(list){
     // 이름 옆 알림 스위치 (사용자 2026-12-17 '알림은? 이름 옆에다가'): 목록에서 바로 켜고 끔. 카드(버튼) 안에 버튼을 넣을 수 없어 카드 위에 겹쳐 둠
     var off=_ddPushOff(d),sw=S.tab==='off'?'':'<button type="button" role="switch" aria-checked="'+(!off)+'" aria-label="'+esc(d.name||'기사')+' 알림" onclick="_ddPushToggle(\''+esc(d._id)+'\',1)" style="position:absolute;top:4px;right:10px;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--text);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer"><span>알림 '+(off?'OFF':'ON')+'</span><span style="position:relative;width:40px;height:22px;border-radius:999px;background:'+(off?'#9ca3af':'#16a34a')+'"><span style="position:absolute;top:2px;left:'+(off?'2px':'20px')+';width:18px;height:18px;border-radius:50%;background:#fff"></span></span></button>';
     return '<div style="position:relative"><button type="button" class="bs-card" style="text-align:left;cursor:pointer;color:var(--text);font:inherit;width:100%" onclick="_ddEdit(\''+esc(d._id)+'\')">'
-      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap'+(sw?';padding-right:104px':'')+'"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'<span class="bs-badge '+(_ddPayCycle(d)==='day'?'chk':'na')+'" style="margin-left:6px">'+_DD_PC[_ddPayCycle(d)]+'</span>'+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap'+(sw?';padding-right:104px':'')+'"><b style="font-size:15px">'+esc(d.name||'(이름 없음)')+(p?'<span class="bs-plat">'+_BS_PL[p]+'</span>':'<span class="bs-badge chk" style="margin-left:6px">소속 미지정</span>')+(d.camp?'<span class="bs-badge on" style="margin-left:6px">'+esc(d.camp)+'</span>':'')+'<span class="bs-badge '+(_ddPayCycle(d)==='day'?'chk':'na')+'" style="margin-left:6px">'+_DD_PC[_ddPayCycle(d)]+'</span>'+(_ddLeader(d)?'<span class="bs-badge on" style="margin-left:6px">팀장</span>':'')+'</b><span class="bs-sub">'+(_ddJoinDate(d)?'가입 '+_ddJoinDate(d):'')+'</span></div>'
       +'<div class="bs-sub">'+[d.phone?String(d.phone).replace(/^(\d{3})(\d{3,4})(\d{4})$/,'$1-$2-$3'):'연락처 없음',d.ssn?'주민 '+_bsSsnMask(d.ssn):'주민번호 미입력',d.bmUserId?'배민 '+esc(d.bmUserId):''].filter(Boolean).map(esc).join(' · ')+'</div>'
       +'<div class="bs-sub">'+(acc?'계좌 '+esc([d.bankName||'',acc,d.accountHolder?'('+d.accountHolder+')':''].filter(Boolean).join(' ')):'<span style="color:#92400e;font-weight:700">계좌 미입력</span>')+'</div>'
       +'</button>'+sw+'</div>';}).join('')+'</div>'
@@ -22358,6 +22388,7 @@ window._ddEdit=function(id){
     +'<div class="bs-sub">소속 플랫폼</div><div class="bs-seg" role="group">'+['bm','cpe','both'].map(function(k){return '<button type="button" id="dd-p-'+k+'" class="'+(p===k?'on':'')+'" onclick="[\'bm\',\'cpe\',\'both\'].forEach(function(x){document.getElementById(\'dd-p-\'+x).classList.toggle(\'on\',x===\''+k+'\')})">'+_BS_PL[k]+'</button>';}).join('')+'</div>'
     +_ddHubSelect(d.camp)
     +_ddPcSeg('dd-pc-',_ddPayCycle(d))
+    +_ddLdSeg(_ddLeader(d))
     +inp('dd-bmid','배민 아이디',d.bmUserId,'autocomplete="off"')
     +'<label class="bs-sub" style="display:grid;gap:4px">은행<select id="dd-bank" style="max-width:none;min-height:44px;font-size:16px"><option value="">선택</option>'+_DD_BANKS.concat(d.bankName&&_DD_BANKS.indexOf(d.bankName)<0?[d.bankName]:[]).map(function(b){return '<option'+(b===d.bankName?' selected':'')+'>'+esc(b)+'</option>';}).join('')+'</select></label>'
     +inp('dd-acc','계좌번호',d.accountNumber||d.bankAccount,'inputmode="numeric" autocomplete="off"')+inp('dd-holder','예금주',d.accountHolder||'','autocomplete="off"')
@@ -22389,6 +22420,7 @@ window._ddEdit=function(id){
   ['dd-name','dd-phone','dd-bmid','dd-hub','dd-bank','dd-acc','dd-holder','dd-status','dd-ssn-in'].forEach(function(k){var el=document.getElementById(k);if(el)el.addEventListener('change',function(){_ddSave(id,true);});});
   ['bm','cpe','both'].forEach(function(k){var b=document.getElementById('dd-p-'+k);if(b)b.addEventListener('click',function(){setTimeout(function(){_ddSave(id,true);},0);});});
   ['week','day'].forEach(function(k){var b=document.getElementById('dd-pc-'+k);if(b)b.addEventListener('click',function(){setTimeout(function(){_ddSave(id,true);},0);});});
+  ['n','y'].forEach(function(k){var b=document.getElementById('dd-ld-'+k);if(b)b.addEventListener('click',function(){setTimeout(function(){_ddSave(id,true);},0);});});
 };
 // ── 퇴사 기사 삭제 (사용자 2026-12-10 "기사관리에서 퇴사인원 삭제하게") ──
 //  문서를 지우지 않고 dlvDeleted 표시만 함: 배민·이츠 정산은 이 문서로 기사 이름·거점·주민번호·계좌를 찾기 때문에
@@ -22472,6 +22504,7 @@ window._ddSave=function(id,auto){
   if(plat)upd.platform=plat;
   if(document.getElementById('dd-hub'))upd.camp=v('dd-hub');
   if(document.getElementById('dd-pc-day'))upd.dlvPayCycle=_ddPcVal('dd-pc-');
+  if(document.getElementById('dd-ld-y'))upd.dlvLeader=document.getElementById('dd-ld-y').classList.contains('on');
   var sw=document.getElementById('dd-ssn-wrap');if(sw&&sw.style.display!=='none'){
     var sc=_ddSsnCheck(v('dd-ssn-in'),d.ssn?_bsSsnFull(d.ssn):'',(window._ddAll||[]).filter(function(x){return x._id!==id;}).map(function(x){return x.ssn;}));
     if(sc&&sc.err){if(!auto){toast(sc.err);return;}if(v('dd-ssn-in'))say(sc.err+' (주민번호 말고 나머지는 저장해요)','#b45309');}else if(sc&&sc.ssn)upd.ssn=sc.ssn;}
