@@ -805,7 +805,7 @@ async function makeFirebaseCustomToken(sa, uid) {
 }
 // 쿠팡이츠 로그인 풀림 알림 (2026-12-17): 대리점 계정으로 알림을 허용한 기기(companies.fcmToken + fcmTokens)로 보냄
 //  반환 'ok n' = n대에 보냄, 'none' = 알림 받을 기기 없음, 'fail 코드' = 기기는 있는데 전송 실패(알림 꺼짐·오래된 등록)
-async function _cpLoginPush(tok, did, reason, test) {
+async function _cpLoginPush(tok, did, reason, test, msg) {
   try {
     const co = await fetch(`https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents/companies/${did}?mask.fieldPaths=fcmToken&mask.fieldPaths=fcmTokens&mask.fieldPaths=companyName&mask.fieldPaths=name`,{headers:{'Authorization':`Bearer ${tok}`}});
     const cf = co.ok ? ((await co.json()).fields||{}) : {};
@@ -816,8 +816,8 @@ async function _cpLoginPush(tok, did, reason, test) {
     if (!list.length) return 'none';
     const nm = cf.companyName?.stringValue || cf.name?.stringValue || '';
     const otp = reason === 'otp';
-    const title = (nm?'['+nm+'] ':'') + (test ? '알림 시험' : '쿠팡이츠 로그인 필요');
-    const body = test ? '이 폰으로 쿠팡이츠 로그인 풀림 알림이 와요.' : otp ? '메일로 온 쿠팡 인증번호를 DONWAY 쿠팡이츠 실시간 현황 화면에 넣어 주세요. (5분 안에)' : '수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.';
+    const title = (nm?'['+nm+'] ':'') + (msg ? msg.title : test ? '알림 시험' : '쿠팡이츠 로그인 필요');
+    const body = msg ? msg.body : test ? '이 폰으로 쿠팡이츠 로그인 풀림 알림이 와요.' : otp ? '메일로 온 쿠팡 인증번호를 DONWAY 쿠팡이츠 실시간 현황 화면에 넣어 주세요. (5분 안에)' : '수집 폰의 쿠팡이츠 로그인이 풀렸어요. 폰에서 로그인(인증번호)해 주세요.';
     let ok = 0, bad = 0;
     for (const ft of list.slice(0, 5)) {
       const r = await fetch(`https://fcm.googleapis.com/v1/projects/mbti-logistics/messages:send`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token:ft,
@@ -828,6 +828,52 @@ async function _cpLoginPush(tok, did, reason, test) {
     }
     return ok ? 'ok ' + ok : 'fail ' + bad;
   } catch (e) { return 'fail 0'; }
+}
+// 쿠팡이츠 수집 멈춤 알림 (사용자 2026-12-26 "로그인 풀렸을 때 알림 오게 해, 86분 전 끊겼는데"):
+// 지금까지는 수집 폰이 스스로 '로그인 풀림'을 알릴 때만 알림이 갔음 → 폰이 조용히 멈추면(잠듦·브라우저 꺼짐) 아무 알림도 없었음
+// 서버가 5분마다 마지막 수집 시각(autoAt)을 보고 20분 넘게(수집은 10분마다 → 두 번 연속 빠짐, 사용자 "30분? 길다") 안 들어오면 알림 받을 폰으로 한 번 보냄
+//  · 같은 끊김(같은 autoAt)에는 한 번만 (staleFor 에 기억)  · 밤 0~7시(한국)는 안 보내고 아침 7시 뒤에도 끊겨 있으면 그때 한 번
+//  · 그 끊김에 '로그인 풀림' 알림이 이미 폰에 간 경우는 또 보내지 않음  · 이틀 넘게 안 쓰는 대리점은 건너뜀
+function _cpStaleDue(f, nowMs) {
+  const at = f.autoAt ? new Date(f.autoAt).getTime() : 0;
+  if (!at || isNaN(at)) return '';
+  const gap = nowMs - at;
+  if (gap < 20 * 60e3 || gap > 48 * 3600e3) return '';
+  if (f.staleFor === f.autoAt) return '';
+  const kh = new Date(nowMs + 9 * 3600e3).getUTCHours();
+  if (kh < 7) return '';
+  const nl = f.needLoginAt ? new Date(f.needLoginAt).getTime() : 0, pa = f.pushAt ? new Date(f.pushAt).getTime() : 0;
+  if (f.needLogin && nl > at && /^ok/.test(f.pushRes || '') && pa >= nl) return 'told';
+  return 'send';
+}
+async function runCpStaleJob(env, nowMs) {
+  nowMs = nowMs || Date.now();
+  if (new Date(nowMs).getUTCMinutes() % 5 !== 0) return 0;
+  const tok = await getAccessToken(env);
+  const base = 'https://firestore.googleapis.com/v1/projects/mbti-logistics/databases/(default)/documents';
+  const q = await fetch(`${base}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'delivery_sessions'}],where:{fieldFilter:{field:{fieldPath:'type'},op:'EQUAL',value:{stringValue:'cp_live'}}},select:{fields:['dealerId','autoAt','needLogin','needLoginAt','pushRes','pushAt','staleFor'].map(p => ({fieldPath:p}))},limit:200}})});
+  const rows = await q.json().catch(() => []);
+  let sent = 0;
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    const d = r.document; if (!d) continue;
+    const x = d.fields || {};
+    const f = {autoAt:x.autoAt?.stringValue||'', needLogin:!!x.needLogin?.booleanValue, needLoginAt:x.needLoginAt?.stringValue||'', pushRes:x.pushRes?.stringValue||'', pushAt:x.pushAt?.stringValue||'', staleFor:x.staleFor?.stringValue||''};
+    const did = x.dealerId?.stringValue || '';
+    const due = _cpStaleDue(f, nowMs);
+    if (!did || !due) continue;
+    const up = {staleFor:{stringValue:f.autoAt}};
+    if (due === 'send') {
+      const min = Math.round((nowMs - new Date(f.autoAt).getTime()) / 60e3);
+      const k = new Date(new Date(f.autoAt).getTime() + 9 * 3600e3);
+      const hm = String(k.getUTCHours()).padStart(2,'0') + ':' + String(k.getUTCMinutes()).padStart(2,'0');
+      const res = await _cpLoginPush(tok, did, '', false, {title:'쿠팡이츠 수집 멈춤', body:(f.needLogin ? '수집 폰의 쿠팡이츠 로그인이 풀렸어요. ' : '') + '수집이 ' + min + '분째 안 들어와요 (마지막 ' + hm + '). 수집 폰을 확인해 주세요.'});
+      up.staleAt = {stringValue:new Date(nowMs).toISOString()}; up.staleRes = {stringValue:res};
+      sent++;
+    }
+    const mask = Object.keys(up).map(p => 'updateMask.fieldPaths=' + p).join('&');
+    await fetch(`https://firestore.googleapis.com/v1/${d.name}?${mask}`,{method:'PATCH',headers:{'Authorization':`Bearer ${tok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:up})}).catch(() => {});
+  }
+  return sent;
 }
 async function getAccessToken(env) {
   if (!env.FIREBASE_SA_KEY) throw new Error('FIREBASE_SA_KEY not set');
@@ -9425,7 +9471,8 @@ service cloud.firestore {
       runNoShowPenaltyJob(env).catch(e => console.error('[cron-noshow]', e.message)),
       runSettlementAlertJob(env).catch(e => console.error('[cron-settle]', e.message)),
       processAlimtalkQueue(env).catch(e => console.error('[cron-alimtalk]', e.message)),
-      runErrorMonitorJob(env).catch(e => console.error('[cron-error-monitor]', e.message))
+      runErrorMonitorJob(env).catch(e => console.error('[cron-error-monitor]', e.message)),
+      runCpStaleJob(env).catch(e => console.error('[cron-cp-stale]', e.message))
     ]));
   }
 };
