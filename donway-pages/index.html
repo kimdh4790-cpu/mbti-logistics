@@ -21155,7 +21155,8 @@ function _clBfHtml(){
   }
   if(w.length)t+=' 거절·취소를 다시 읽어 채운 날: '+w.slice(0,5).map(f).join(', ')+(w.length>5?' 외 '+(w.length-5)+'일':'')+'.';
   if(pk&&pk.skip&&pk.skip.length)t+=' 못 읽은 날: '+esc(pk.skip.slice(0,3).join(', '))+'.';
-  var sc=d.cpScan?'<div style="margin-top:6px"><button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_clScanCopy()">쿠팡 화면 구조 기록 복사'+(d.cpScanAt?' ('+_blHm(d.cpScanAt)+')':'')+'</button></div>':'';
+  // 구조 기록(cpScan)이 아직 안 와도 날짜 고르기 기록(cpPick)만으로 복사 버튼을 보여 줌 (2026-12-26: 1.1.34 훑기가 안 끝나 버튼이 안 떴음)
+  var sc=(d.cpScan||d.cpPick)?'<div style="margin-top:6px"><button class="bs-btn ghost" type="button" style="min-height:44px" onclick="_clScanCopy()">'+(d.cpScan?'쿠팡 화면 구조 기록 복사':'수집 폰 기록 복사')+((d.cpScanAt||d.cpPickAt)?' ('+_blHm(d.cpScanAt||d.cpPickAt)+')':'')+'</button></div>':'';
   return '<div style="font-size:12px;color:var(--text3);line-height:1.6;margin-bottom:12px"><b style="color:var(--text2)">지난 날 다시 읽기</b> '+t+sc+'</div>';
 }
 function _clScanCopy(){
