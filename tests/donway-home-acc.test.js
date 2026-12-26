@@ -11,7 +11,7 @@ function fn(name) {
   for (let k = j; k < src.length; k++) { const c = src[k]; if (c === '{') d++; else if (c === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   throw new Error(name);
 }
-const names = ['_accCol', '_clF', '_clAcc', '_clCss', '_clLive', '_clPkTm', '_clPeaksHtml', '_blHm', '_blBotCss', '_blSitesOf', '_homeAccJ', '_homeAccCp', '_homeAccBmPk', '_homeAccRows', '_homeAccRing', '_homeAccRidersHtml', '_homeAccHtml'];
+const names = ['_accCol', '_clF', '_clAcc', '_clCss', '_clLive', '_clPkTm', '_clPeaksHtml', '_blHm', '_blBotCss', '_blSitesOf', '_clAttHtml', '_homeAccJ', '_homeAccCp', '_homeAccBmPk', '_homeAccRows', '_homeAccRing', '_homeAccRidersHtml', '_homeAccHtml'];
 const win = {};
 const api = new Function('window', 'var _BL_BOTN=["아침점심피크","오후 논피크","저녁 피크","심야 논피크"];' + src.match(/\nvar _BL_SLOTS=.*;/)[0] + src.match(/\nvar _CL_PK_TM=\{.*?\};/)[0] + 'var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});},_blBotAnim=function(){};'
   + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')(win);
@@ -94,4 +94,13 @@ test('시간대 칸에 몇 시~몇 시 (이츠 5칸 · 배민 4칸)', () => {
   assert.strictEqual(api._clPkTm({ n: '밤 논피크' }), '');
   const [B] = api._homeAccRows({ cp: null, bm: { siteVals: bmSites } });
   assert.deepStrictEqual(B.hubs[0].pk.map((x) => x.tm), ['9~13시', '13~17시', '17~20시', '20~24시']);
+});
+
+test('이츠 현황에 오늘 출근 칸 (출근·미출근·지금 접속), 배민에는 없음', () => {
+  win._homeAccSt = { hub: {} };
+  const h = api._homeAccHtml({ cp: cp(), bm: null });
+  assert.ok(h.includes('오늘 출근') && h.includes('미출근: 한카타'));
+  win._homeAccSt = { hub: {}, plat: 'bm' };
+  assert.ok(!api._homeAccHtml({ cp: null, bm: { autoAt: now, siteVals: bmSites, siteRiders: bmRiders } }).includes('오늘 출근'));
+  win._homeAccSt = { hub: {} };
 });

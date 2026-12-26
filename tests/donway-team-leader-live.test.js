@@ -12,7 +12,7 @@ function fn(name) {
   for (let k = j; k < src.length; k++) { const c = src[k]; if (c === '{') d++; else if (c === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   throw new Error(name);
 }
-const names = ['_accCol', '_clF', '_clAcc', '_clLive', '_clTlHtml', '_ddLeader', '_ddLdSeg'];
+const names = ['_accCol', '_clF', '_clAcc', '_clLive', '_clAttHtml', '_clTlHtml', '_ddLeader', '_ddLdSeg'];
 const api = new Function('window', 'var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",\'"\':"&quot;"}[c];});};var _clTodayHtml=function(){return "[오늘]";},_clPeaksHtml=function(){return "[시간대]";};'
   + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')({});
 const now = new Date().toISOString();
@@ -81,4 +81,8 @@ test('서버 팀장 묶음을 실제로 돌려 봄: 내 거점 기사만, 이름
 test('기사 계정은 팀장 칸을 스스로 못 바꿈 (firestore.rules)', () => {
   const r = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
   assert.ok(r.includes("hasOnly(['fcmToken','fcmTokens','fcmUpdatedAt'])"));
+});
+test('팀장 앱 첫 화면에도 팀장 관제 자리', () => {
+  assert.strictEqual(src.split('<div id="dw-tlmain">').length - 1, 2);
+  assert.ok(src.includes("getElementById('dw-tlmain');if(tm)tm.innerHTML=_clTlMainHtml()"));
 });
