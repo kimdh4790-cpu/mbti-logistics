@@ -351,7 +351,15 @@ async function collect(force) {
   const { key, riderUrl, scout, settleWant } = await st.get(['key', 'riderUrl', 'scout', 'settleWant']);
   if (!key) { badge('키', '#c9a84c'); return; }
   // 하단 탭 읽는 중이면 이번 차례는 건너뜀 (화면을 옮기면 둘 다 망가짐)
-  if (!force && scout && !scout.done && Date.now() - scout.at < 15 * 60e3) return;
+  // 1.1.35: 화면 구조 훑기(scout)가 끝나지 않으면 15분 동안 수집을 건너뛰던 것을 고침 (2026-12-26 21:05 뒤 수집 멈춤 — 1.1.34 자동 훑기가 안 끝남)
+  //  → 4분까지만 3분 뒤로 미루고, 그래도 안 끝났으면 훑기를 접고 수집함. 자동 훑기는 다음에 다시 해 봄(버전마다 3번까지)
+  if (!force && scout && !scout.done && Date.now() - scout.at < 15 * 60e3) {
+    if (Date.now() - scout.at < 4 * 60e3) { chrome.alarms.create('cp2', { delayInMinutes: 3 }); return; }
+    const g = await st.get(['scanTry']); const v = chrome.runtime.getManifest().version;
+    const n = g.scanTry && g.scanTry.v === v ? g.scanTry.n : 0;
+    await st.set(Object.assign({ scout: Object.assign({}, scout, { done: true, gaveUp: true }), scanTry: { v, n: n + 1 } }, n + 1 < 3 ? { scanAuto: '' } : {}));
+    await hist('화면 구조 훑기가 안 끝나 접고 수집함');
+  }
   // 정산서 읽는 중(5분 안)이면 이번 차례는 5분 뒤로 미룸
   if (!force && settleWant && Date.now() - (settleWant.busy || settleWant.at) < 3 * 60e3) { chrome.alarms.create('cp2', { delayInMinutes: 4 }); return; }
   await st.set({ want: Date.now(), dash: null, riders: null, tryAt: Date.now(), diag: null, step: '', stepAt: 0, touchAt: Date.now() });
