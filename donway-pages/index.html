@@ -21483,6 +21483,13 @@ function _clTlHtml(tl,sv,at){
   var hn=tl.hubs.join(' · '),top=sv?_clTodayHtml(sv,at)+_clPeaksHtml(sv):box('지금 거점 수집이 멈춰 있어요. 아래는 마지막으로 받은 기사별 값이에요.');
   var L=(tl.riders||[]).map(function(o){return {n:o.n,hs:o.hs||[],done:+o.done||0,rej:+o.rej||0,can:+o.can||0,lp:o.lp,dp:o.dp,np:o.np,acc:_clAcc(o)};});
   var on=L.filter(function(o){return o.done||o.rej||o.can;}).sort(function(a,b){return b.done-a.done;}),off=L.filter(function(o){return !(o.done||o.rej||o.can);});
+  // 출근 (사용자 2026-12-26 "출근은?"): 오늘 완료·거절·취소가 하나라도 있으면 출근, 없으면 미출근. '지금 접속'은 쿠팡 협력사 표의 온라인 인원(수집이 살아 있을 때만)
+  var kk=function(x){return String(x||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,'');},hk=tl.hubs.map(kk),onl=null;
+  ((sv&&sv.hubs)||[]).forEach(function(h){if(h&&h.online!=null&&hk.indexOf(kk(h.n))>=0)onl=(onl||0)+(+h.online||0);});
+  var cell=function(l,n,c){return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:12px 8px;text-align:center"><div style="font-size:12px;color:var(--text3)">'+l+'</div><b style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;color:'+(c||'var(--text)')+'">'+n+'<i style="font-style:normal;font-size:12px;font-weight:700"> 명</i></b></div>';};
+  var att='<div><div style="font-size:14px;font-weight:800;margin:0 2px 8px">오늘 출근</div><div style="display:grid;grid-template-columns:repeat('+(onl==null?2:3)+',1fr);gap:8px">'+cell('출근',on.length,'#16a34a')+cell('미출근',off.length,off.length?'var(--red,#dc2626)':'')+(onl==null?'':cell('지금 접속',onl))+'</div>'
+    +(off.length?'<div style="font-size:12px;color:var(--text2);margin:8px 2px 0;line-height:1.6">미출근: '+esc(off.map(function(o){return o.n;}).join(', '))+'</div>':'')
+    +'<div style="font-size:11px;color:var(--text3);margin:4px 2px 0">오늘 배달 기록이 하나라도 있으면 출근으로 봐요</div></div>';
   var per=10,pages=Math.max(1,Math.ceil(on.length/per)),pg=Math.min(Math.max(0,window._clTlPg|0),pages-1),low=on.filter(function(o){return o.acc!=null&&o.acc<90;}).length;
   var rows=on.slice(pg*per,pg*per+per).map(function(o){var bad=o.acc!=null&&o.acc<90,pk=[['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].filter(function(x){return +x[1]>0;}).map(function(x){return x[0]+' '+_clF(x[1]);}).join(' · ');
     return '<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border)">'
@@ -21492,10 +21499,9 @@ function _clTlHtml(tl,sv,at){
       +(bad?'<span style="flex:none;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(220,38,38,.1);color:var(--red,#dc2626)">미달</span>':'')
       +'<b style="flex:none;min-width:58px;text-align:right;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:'+_accCol(o.acc,'cpe')+'">'+(o.acc==null?'-':_clF(o.acc)+'%')+'</b></div>';}).join('');
   var nav=pages>1?'<div style="display:flex;justify-content:center;align-items:center;gap:8px;padding:10px"><button type="button" class="cl-pill" '+(pg?'':'disabled style="opacity:.4"')+' onclick="_clTlGo('+(pg-1)+')">이전</button><span style="font-size:13px;color:var(--text2)">'+(pg+1)+' / '+pages+'</span><button type="button" class="cl-pill" '+(pg<pages-1?'':'disabled style="opacity:.4"')+' onclick="_clTlGo('+(pg+1)+')">다음</button></div>':'';
-  return '<div style="display:grid;gap:12px"><div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(hn)+' 거점 · 오늘</div>'+top
-    +'<div><div style="font-size:12px;color:var(--text3);margin:0 2px 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+_clLive(tl.at||at,25)+'<span>오늘 나온 기사 '+on.length+'명'+(low?' · <b style="color:var(--red,#dc2626)">90% 미달 '+low+'명</b>':'')+'</span></div>'
+  return '<div style="display:grid;gap:12px"><div style="font-size:13px;font-weight:700;color:var(--text2)">'+esc(hn)+' 거점 · 오늘</div>'+att+top
+    +'<div><div style="font-size:12px;color:var(--text3);margin:0 2px 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+_clLive(tl.at||at,25)+'<span>출근 기사 '+on.length+'명'+(low?' · <b style="color:var(--red,#dc2626)">90% 미달 '+low+'명</b>':'')+'</span></div>'
     +(on.length?'<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;overflow:hidden">'+rows+nav+'</div>':box('오늘 아직 배달 기록이 있는 기사가 없어요.'))
-    +(off.length?'<div style="font-size:12px;color:var(--text3);margin:8px 2px 0;line-height:1.6">아직 기록 없음 '+off.length+'명: '+esc(off.map(function(o){return o.n;}).join(', '))+'</div>':'')
     +'<div style="font-size:12px;color:var(--text3);margin:6px 2px 0">완료 많은 순 · 수락률 = 완료 ÷ (완료 + 거절) · 팀장에게만 보여요</div></div></div>';
 }
 window._clTlGo=function(p){window._clTlPg=Math.max(0,p|0);var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
