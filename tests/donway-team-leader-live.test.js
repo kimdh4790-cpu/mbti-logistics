@@ -29,10 +29,16 @@ test('팀장 화면: 거점 오늘·시간대별 + 오늘 나온 기사별(완�
   assert.ok(h.includes('90% 미달 1명')); // 이다라 22.4/(22.4+4.8)=82.4
   assert.ok(h.includes('82.4%') && h.includes('96.9%'));
   assert.ok(h.includes('점심 피크 10 · 저녁 피크 15 · 논피크 6'));
-  assert.ok(h.includes('출근 2명') && h.includes('미출근 1명') && h.includes('>한카타<'));
+  assert.ok(h.includes('>한카타<i') && h.includes('>미출근</i>')); // 기록 없는 기사는 이름 옆에 미출근
   assert.ok(!h.includes('지금 상태')); // 상태 값이 없으면 지어내지 않음
   const hs = api._clTlHtml({ at: now, hubs: ['수영중앙'], riders: [{ n: '김가나', hs: ['수영중앙'], done: 3, rej: 0, can: 0, st: '배달 중' }, { n: '이다라', hs: ['수영중앙'], done: 2, rej: 0, can: 0, st: '온라인' }, { n: '한카타', hs: ['수영중앙'], done: 1, rej: 0, can: 0, st: '오프라인' }] }, null, now);
-  assert.ok(hs.includes('지금 상태') && hs.includes('배달 중 1명') && hs.includes('대기 1명') && hs.includes('오프 1명'));
+  assert.ok(hs.includes('지금 상태') && hs.includes('배달 중 1명') && hs.includes('대기 중 1명') && hs.includes('오프 1명'));
+  // 구역 안에서 배달 중 · 대기 중 · 오프 줄로 따로 (사용자 2026-12-26 "제대로분리해 구역 배송중 대기중 오프")
+  const at = api._clAttHtml([{ n: '가', hs: ['A'], st: '배달중' }, { n: '나', hs: ['B'], st: '온라인' }, { n: '다', hs: ['A', 'B'], st: '오프라인' }], [{ n: '라', hs: ['B'], st: '오프라인' }], 2);
+  assert.ok(at.indexOf('>A<') < at.indexOf('>B<'));
+  const bA = at.slice(at.indexOf('>A<'), at.indexOf('>B<')), bB = at.slice(at.indexOf('>B<'));
+  assert.ok(bA.includes('배달 중 1') && bA.includes('대기 중 0') && bA.includes('오프 1') && bA.includes('가') && !bA.includes('나'));
+  assert.ok(bB.includes('배달 중 0') && bB.includes('대기 중 1') && bB.includes('오프 2') && bB.includes('>라<i'));
   assert.ok(!h.includes('지금 접속'));
   const h2 = api._clTlHtml(TL, { today: {}, hubs: [{ n: '수영중앙', online: 2 }, { n: '동래중앙(Z)', online: 5 }] }, now);
   assert.ok(/지금 접속<\/div><b[^>]*>2</.test(h2));
