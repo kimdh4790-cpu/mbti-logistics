@@ -31573,6 +31573,32 @@ var MENUS_DLV_DRIVER = [
 ];
 function _isDlvDriver(){return !!(_CU&&_CU.role==='driver'&&_CU.dlvDriver);}
 // 기사·직원 계정 (대리점·슈퍼어드민 아님) — 관리자 전용 화면·줄을 아예 그리지 않음 (사용자 2026-11-25 "기사가 관리자 내용도 다 볼 수 있다")
+// 기사·팀장 앱 스스로 새로고침 (2026-12-26, 팀장 폰이 배포 전 옛 화면을 붙잡고 있던 일):
+// 앱을 5분 넘게 내려 뒀다 다시 열었고, 화면을 받은 지 10분이 넘었으면 새로 받아 옴(= 껐다 켠 것과 같음). 기사 계정만 — 대리점·AI정산 화면은 안 건드림.
+// 입력 중이거나 사진·파일 고르기를 누르고 나갔다 온 경우(카메라·사진첩)는 안 함. 10분에 한 번까지만.
+function _dwStaleReload(o){
+  if(!o||!o.drv||o.offline||o.typing||o.picking)return false;
+  if(!(o.age>=10*60000)||!(o.hid>=5*60000))return false;
+  return !(o.last&&o.now-o.last<10*60000);
+}
+(function(){
+  if(typeof document==='undefined'||!document.addEventListener||window._dwStaleOn)return;window._dwStaleOn=1;
+  var t0=Date.now(),hidAt=0,pickAt=0;
+  document.addEventListener('click',function(e){var t=e&&e.target;if(t&&t.tagName==='INPUT'&&t.type==='file')pickAt=Date.now();},true); // 사진·파일 고르기를 누른 직후 나간 것인지
+  document.addEventListener('visibilitychange',function(){
+    try{
+      if(document.visibilityState==='hidden'){hidAt=Date.now();return;}
+      if(!hidAt)return;var now=Date.now(),ae=document.activeElement,tg=ae&&ae.tagName,last=0;
+      try{last=+sessionStorage.getItem('dwStaleAt')||0;}catch(e){}
+      var go=_dwStaleReload({drv:typeof _dwIsDriverAcct==='function'&&_dwIsDriverAcct(),offline:navigator.onLine===false,
+        typing:tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT'||!!(ae&&ae.isContentEditable),picking:!!pickAt&&Math.abs(hidAt-pickAt)<15000,
+        age:now-t0,hid:now-hidAt,now:now,last:last});
+      hidAt=0;if(!go)return;
+      try{sessionStorage.setItem('dwStaleAt',String(now));}catch(e){}
+      location.reload();
+    }catch(e){}
+  });
+})();
 function _dwIsDriverAcct(){if(typeof isSuperAdmin==='function'&&isSuperAdmin())return false;return !!(_CU&&(_CU.role==='driver'||_CU.role==='member'||_CU.dlvDriver));}
 var _DW_ADMIN_PAGES=['bank_book','delivery_settle','delivery_admin','delivery_drivers','delivery_report','delivery_platform'];
 function _driverMenus(){return _isDlvDriver()?MENUS_DLV_DRIVER:_filterMenusByServices(MENUS_DRIVER);}
