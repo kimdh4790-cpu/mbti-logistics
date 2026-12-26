@@ -8081,7 +8081,9 @@ service cloud.firestore {
             const _cpList = _cpB.riders.slice(0,300).map(R => {
               R = R || {};
               const o = {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej), can:n(R.can), done:n(R.done), order:n(R.order), lp:n(R.lp), dp:n(R.dp), np:n(R.np), pk:_cpPk(R.pk)};
-              const ph = String(R.ph||'').replace(/\D/g,'').slice(0,11);
+              // 라이더 표 '상태' 칸 글자 그대로 (사용자 2026-12-26 "누가 배달중인지 오프인지"). 뜻 풀이는 화면(_clRdSt)에서 함 → 값이 달라도 폰 재설치 없이 고침
+              const _st = t(R.st,16).replace(/[<>]/g,''); if (_st) o.st = _st;
+              const ph =String(R.ph||'').replace(/\D/g,'').slice(0,11);
               let m = ph.length >= 10 ? _cpDrv.filter(d => d.ph === ph) : [];
               if (m.length !== 1 && o.n) m = _cpDrv.filter(d => d.n === o.n);
               if (m.length === 1) { o.u = m[0].u; _cpLinked++; }
@@ -8097,8 +8099,9 @@ service cloud.firestore {
               ['rej','can','done','order','lp','dp','np'].forEach(f => { if (o[f] != null) m[f] = Math.round(((m[f]||0) + o[f]) * 10) / 10; });
               if (o.pk) { m.pk = m.pk || {}; Object.keys(o.pk).forEach(k => { m.pk[k] = Math.round(((m.pk[k]||0) + o.pk[k]) * 10) / 10; }); }
               if (o.h && !m.hs.includes(o.h)) m.hs.push(o.h);
+              if (o.st && (!m.st || /오프|off/i.test(m.st))) m.st = o.st; // 두 거점 줄 가운데 오프가 아닌 쪽
             });
-            _cpF.riders = {stringValue:JSON.stringify({at:_cpNow, list:_cpMerged})};
+            _cpF.riders ={stringValue:JSON.stringify({at:_cpNow, list:_cpMerged})};
             // ── 날짜별로 쌓기 (사용자 2026-12-15 "실시간 데이타 쌓이게(영업점·기사별), 엑셀 넣으면 추가로 변동되는 건 등록되게")
             // 쿠팡 하루 = 06:00~다음날 05:59. 화면 숫자는 그날 누적이라 그날 마지막 값이 그날 기록(끊겨도 다시 들어오면 그날 전체가 채워짐)
             // ① {did}_cplive.lvDays.{날짜} = 그날 카드(거점별·기사별, 라이더 현황 붙여넣기와 같은 모양) ② {did}_coupang_{월}.cpRej/cpRejH.{날짜} = 붙여넣기와 같은 거절·취소·실적
