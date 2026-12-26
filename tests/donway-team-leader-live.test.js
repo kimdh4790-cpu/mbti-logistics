@@ -12,7 +12,7 @@ function fn(name) {
   for (let k = j; k < src.length; k++) { const c = src[k]; if (c === '{') d++; else if (c === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   throw new Error(name);
 }
-const names = ['_accCol', '_clF', '_clAcc', '_clLive', '_clAttHtml', '_clTlHtml', '_ddLeader', '_ddLdSeg'];
+const names = ['_accCol', '_clF', '_clAcc', '_clLive', '_clRdSt', '_clAttHtml', '_clTlHtml', '_ddLeader', '_ddLdSeg'];
 const api = new Function('window', 'var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",\'"\':"&quot;"}[c];});};var _clTodayHtml=function(){return "[오늘]";},_clPeaksHtml=function(){return "[시간대]";};'
   + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')({});
 const now = new Date().toISOString();
@@ -29,8 +29,10 @@ test('팀장 화면: 거점 오늘·시간대별 + 오늘 나온 기사별(완�
   assert.ok(h.includes('90% 미달 1명')); // 이다라 22.4/(22.4+4.8)=82.4
   assert.ok(h.includes('82.4%') && h.includes('96.9%'));
   assert.ok(h.includes('점심 피크 10 · 저녁 피크 15 · 논피크 6'));
-  assert.ok(h.includes('미출근</b> 한카타'));
-  assert.ok(h.includes('출근</b> 김가나, 이다라'));
+  assert.ok(h.includes('출근 2명') && h.includes('미출근 1명') && h.includes('>한카타<'));
+  assert.ok(!h.includes('지금 상태')); // 상태 값이 없으면 지어내지 않음
+  const hs = api._clTlHtml({ at: now, hubs: ['수영중앙'], riders: [{ n: '김가나', hs: ['수영중앙'], done: 3, rej: 0, can: 0, st: '배달 중' }, { n: '이다라', hs: ['수영중앙'], done: 2, rej: 0, can: 0, st: '온라인' }, { n: '한카타', hs: ['수영중앙'], done: 1, rej: 0, can: 0, st: '오프라인' }] }, null, now);
+  assert.ok(hs.includes('지금 상태') && hs.includes('배달 중 1명') && hs.includes('대기 1명') && hs.includes('오프 1명'));
   assert.ok(!h.includes('지금 접속'));
   const h2 = api._clTlHtml(TL, { today: {}, hubs: [{ n: '수영중앙', online: 2 }, { n: '동래중앙(Z)', online: 5 }] }, now);
   assert.ok(/지금 접속<\/div><b[^>]*>2</.test(h2));
@@ -45,7 +47,7 @@ test('거점이 없으면 안내만', () => {
 test('10명 넘으면 쪽 나눔', () => {
   const many = { at: now, hubs: ['수영중앙'], riders: Array.from({ length: 13 }, (_, i) => ({ n: '기사' + i, hs: ['수영중앙'], done: 20 - i, rej: 0, can: 0 })) };
   const h = api._clTlHtml(many, null, now);
-  assert.ok(h.includes('1 / 2') && h.includes('기사9') && !h.includes('기사10<'));
+  assert.ok(h.includes('1 / 2') && h.split('완료 <b').length - 1 === 10);
 });
 test('기사 정보: 팀장 칸', () => {
   assert.strictEqual(api._ddLeader({ dlvLeader: true }), true);
@@ -58,7 +60,7 @@ test('서버: 팀장에게만, 본인 거점 기사의 이름·건수만', () =>
   const i = wk.indexOf("path === '/api/cp-live' && method === 'GET'"), blk = wk.slice(i, wk.indexOf('\n    }\n', i));
   assert.ok(blk.includes('dlvLeader?.booleanValue === true'));
   assert.ok(blk.includes('if (!_clDealer && _clLead)'));
-  assert.ok(blk.includes('return {n:_clBase0(x.o.n), hs:x.hs, done:x.o.done, rej:x.o.rej, can:x.o.can, lp:x.o.lp, dp:x.o.dp, np:x.o.np};'), '팀장에게 주는 칸이 이름·건수뿐이어야 함');
+  assert.ok(blk.includes("return {n:_clBase0(x.o.n), hs:x.hs, done:x.o.done, rej:x.o.rej, can:x.o.can, lp:x.o.lp, dp:x.o.dp, np:x.o.np, st:x.o.st||''};"), '팀장에게 주는 칸이 이름·건수·상태뿐이어야 함');
   assert.ok(blk.includes('tlMy.includes(_clKey(h))'));
 });
 test('서버 팀장 묶음을 실제로 돌려 봄: 내 거점 기사만, 이름 끝 숫자·연락처·uid 없음, 팀장 아니면 없음', () => {
@@ -73,7 +75,7 @@ test('서버 팀장 묶음을 실제로 돌려 봄: 내 거점 기사만, 이름
   const tl = run(false, true, '수영중앙', [], R, { 수영중앙: {} }, () => true);
   assert.deepStrictEqual(tl.hubs, ['수영중앙']);
   assert.deepStrictEqual(tl.riders.map((r) => r.n), ['김가나', '정자차']);
-  assert.deepStrictEqual(Object.keys(tl.riders[0]).sort(), ['can', 'done', 'dp', 'hs', 'lp', 'n', 'np', 'rej']);
+  assert.deepStrictEqual(Object.keys(tl.riders[0]).sort(), ['can', 'done', 'dp', 'hs', 'lp', 'n', 'np', 'rej', 'st']);
   assert.deepStrictEqual(tl.riders[1].hs, ['수영중앙']);
   assert.strictEqual(run(false, false, '수영중앙', [], R, {}, () => true), null); // 팀장 아님
   assert.strictEqual(run(true, true, '', [], R, {}, () => true), null); // 대리점 계정은 원래 화면
