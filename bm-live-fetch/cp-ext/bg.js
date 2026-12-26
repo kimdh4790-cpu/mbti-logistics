@@ -14,7 +14,8 @@ const st = {
 // ── 원격 설정 (2026-12-26 사용자 "재설치 그만"): 자주 바뀌는 값(간격·대기·수집 방식)을 서버 JSON에서 받아 폰 재설치 없이 고침.
 // 모질라 정책상 '코드'는 못 받지만 '설정값'(데이터)은 됨. 못 받으면 아래 기본값으로 그대로 돎(끊김 없음).
 const CONFIG_URL = 'https://raw.githubusercontent.com/kimdh4790-cpu/mbti-logistics/main/cp-live-config.json';
-const DEFAULTS = { every: 10, otpPoll: 3, menusPerCycle: 3, riderEvery: 1, loginRe: '', otpRe: '' };
+// quietFrom~quietTo (KST 시) 사이엔 '다시 로그인' 알림을 안 보냄 — 밤에 깨워도 번호를 넣을 수 없어 잠만 깨기 때문 (사용자 2026-12-26 "자는 동안 끊겼다고 연락 와서 잠을 못 자")
+const DEFAULTS = { every: 10, otpPoll: 3, menusPerCycle: 3, riderEvery: 1, loginRe: '', otpRe: '', quietFrom: 0, quietTo: 7 };
 let CFG = Object.assign({}, DEFAULTS);
 async function loadCfg() {
   try {
@@ -35,6 +36,11 @@ async function loadCfg() {
 const kstHour = () => new Date(Date.now() + 9 * 3600e3);
 function inWindow() { // 지금은 안 씀(24시간)
   const k = kstHour(), h = k.getUTCHours(), m = k.getUTCMinutes(); return h >= 9 || (h === 0 && m < 15); }
+// 밤(기본 00~07 KST)엔 로그인 풀림 알림을 보내지 않음. 시작·끝이 같으면 조용한 시간 없음. from>to 면 자정을 걸친 구간(예: 22~07)
+function quietNow() {
+  const f = CFG.quietFrom, t = CFG.quietTo; if (typeof f !== 'number' || typeof t !== 'number' || f === t) return false;
+  const h = kstHour().getUTCHours(); return f < t ? (h >= f && h < t) : (h >= f || h < t);
+}
 const quiet = p => { if (p && p.catch) p.catch(() => {}); };
 const badge = (text, color) => { try { quiet(chrome.action.setBadgeText({ text })); if (color) quiet(chrome.action.setBadgeBackgroundColor({ color })); } catch (e) {} };
 
@@ -114,10 +120,15 @@ async function hist(x) { try { const { hist: H } = await st.get('hist'); const L
 async function loginLost() {
   const { loginSentAt, needLogin: was } = await st.get(['loginSentAt', 'needLogin']);
   badge('!', '#d64545');
-  if (!was) { const { touchAt } = await st.get('touchAt'); await hist('로그인 풀림' + (touchAt ? ' (마지막 새로고침 ' + Math.round((Date.now() - touchAt) / 60e3) + '분 전)' : '')); }
+  if (!was) {
+    // 유지 시간을 기록으로 남김(짐작 금지, 사용자 2026-12-26): 로그인 성공 뒤 몇 분 만에 풀렸는지 + 마지막 새로고침 몇 분 전인지
+    const { touchAt, loginOkAt } = await st.get(['touchAt', 'loginOkAt']);
+    const live = loginOkAt ? ' (유지 ' + Math.round((Date.now() - loginOkAt) / 60e3) + '분' + (touchAt ? ', 마지막 새로고침 ' + Math.round((Date.now() - touchAt) / 60e3) + '분 전)' : ')') : (touchAt ? ' (마지막 새로고침 ' + Math.round((Date.now() - touchAt) / 60e3) + '분 전)' : '');
+    await hist('로그인 풀림' + live + (quietNow() ? ' · 밤이라 알림 안 보냄' : ''));
+  }
   await st.set({ needLogin: true });
   chrome.alarms.create('lreq', { periodInMinutes: 1 }); // 풀려 있는 동안 1분마다 DONWAY에 '다시 로그인' 요청이 있는지 물어봄
-  if (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
+  if (!quietNow() && (!loginSentAt || Date.now() - loginSentAt > 60 * 60e3)) { await post({ needLogin: true, reason: 'login' }); await st.set({ loginSentAt: Date.now() }); }
 }
 // 쿠팡 로그인 화면(xauth.coupang.com 2단계 인증 등)으로 넘어가면 우리 화면 읽기가 안 돌아서 풀린 줄 몰랐음 (2026-12-16 19:53 폰)
 // → 탭 주소만 보고 알림. 로그인 화면에서는 아무것도 누르거나 넣지 않음
@@ -215,7 +226,7 @@ async function otpWait(id) {
       // ③ 누른 뒤 로그인이 진짜 됐는지(로그인 화면을 벗어났는지) 최대 8초 확인
       let left = false;
       for (let i = 0; i < 16; i++) { await new Promise(r => setTimeout(r, 500)); let t; try { t = await chrome.tabs.get(id); } catch (e) { left = true; break; } if (!t || !isLoginUrl(t.url)) { left = true; break; } }
-      if (left) { await hist('재로그인 성공 (인증 완료까지 됨)'); return; }
+      if (left) { await st.set({ loginOkAt: Date.now() }); await hist('재로그인 성공 (인증 완료까지 됨)'); return; }
       // ④ 아직 로그인 화면 → 오류 글자·버튼 잠김 확인해 정확히 기록
       let diag = res === 'btndis' ? 'btnlock' : 'stay';
       try {
@@ -328,7 +339,8 @@ async function autoLogin(id) {
     if (res === 'clicked') { await st.set({ autoLoginAt: Date.now() }); await hist('자동 로그인 누름'); setTimeout(() => autoLogin(id), 8000); }
     else if (res === 'otp') {
       // 인증번호는 사람이 넣음 → DONWAY 앱 알림으로 대리점 폰에 바로 알림 (1시간에 1번)
-      if (!otpSentAt || Date.now() - otpSentAt > 60 * 60e3) { await hist('인증번호 화면 · 사람 필요 (앱 알림 보냄)'); await post({ needLogin: true, reason: 'otp' }); await st.set({ otpSentAt: Date.now(), loginSentAt: Date.now() }); }
+      if (quietNow()) { await hist('인증번호 화면 · 밤이라 알림 안 보냄'); }
+      else if (!otpSentAt || Date.now() - otpSentAt > 60 * 60e3) { await hist('인증번호 화면 · 사람 필요 (앱 알림 보냄)'); await post({ needLogin: true, reason: 'otp' }); await st.set({ otpSentAt: Date.now(), loginSentAt: Date.now() }); }
       await otpMail(id, asked);
       otpWait(id);
     }
@@ -405,7 +417,7 @@ async function sendBody(body, tries) {
   const ok = r.status >= 200 && r.status < 300;
   const retry = !ok && r.status === 0 && tries < 2 && !/연결 키/.test(r.text);
   await hist(ok ? '보냄' + (body.riders ? ' · 기사 ' + body.riders.length + '명' : '') : '보내기 실패');
-  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginSentAt: 0, otpSentAt: 0, reloginAt: 0, mailAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
+  await st.set({ dash: null, riders: null, want: 0, lastAt: Date.now(), lastStatus: r.status, lastText: ok ? '' : r.text + (retry ? ' → 2분 뒤 다시 보냄' : ''), lastPct: body.vals.today.pct, lastRiders: body.riders ? body.riders.length : null, needLogin: false, loginOkAt: Date.now(), loginSentAt: 0, otpSentAt: 0, reloginAt: 0, mailAt: 0, diag: null, pend: retry ? { body, tries: tries + 1 } : null });
   if (retry) chrome.alarms.create('retry', { delayInMinutes: 2 });
   cookieInfo();
   badge(ok ? '' : '오류', '#d64545');
