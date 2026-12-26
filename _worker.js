@@ -7919,6 +7919,88 @@ service cloud.firestore {
         const _cpPkOf = o => o.pk ? Object.entries(o.pk) : [['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]];
         let _cpF = {dealerId:{stringValue:_cpDid}, type:{stringValue:'cp_live'}};
         let _cpLinked = 0;
+        // ── 지난 날짜 다시 읽기 (확장 1.1.34, 사용자 2026-12-26 "풀린 시점부터 다시 끌어오게"): 수집 폰이 라이더 현황의 날짜 줄을 펼쳐 지난 날 기사별 거절·취소·완료를 읽어 날짜를 붙여 보냄
+        // past = {date, riders} → 그 날짜 lvDays·cpRej·cpRejH 를 채움(이미 더 많이 쌓인 기록은 안 덮음). pick = 날짜 고르기 진단, scan = 쿠팡 화면 구조(칸 이름·버튼만, 연락처는 가림)
+        if (_cpB.past || _cpB.pick || _cpB.scan) {
+          const _bfSafe = (x,l) => { let s = ''; try { s = JSON.stringify(x); } catch(e) {} s = String(s||'').replace(/[<>]/g,'').replace(/(?<!\d)01\d[-\s]?\d{3,4}[-\s]?\d{4}(?!\d)/g,'#'); return s.length > l ? '' : s; };
+          const _bfF = {dealerId:{stringValue:_cpDid}, type:{stringValue:'cp_live'}};
+          const _bfMask = ['dealerId','type'];
+          let _bfWrote = false;
+          if (_cpB.pick) { const s = _bfSafe(_cpB.pick, 8000); if (s) { _bfF.cpPick = {stringValue:s}; _bfF.cpPickAt = {stringValue:_cpNow}; _bfMask.push('cpPick','cpPickAt'); } }
+          if (_cpB.scan) { const s = _bfSafe(_cpB.scan, 60000); if (s) { _bfF.cpScan = {stringValue:s}; _bfF.cpScanAt = {stringValue:_cpNow}; _bfMask.push('cpScan','cpScanAt'); } }
+          const _bfP = _cpB.past;
+          if (_bfP && Array.isArray(_bfP.riders)) {
+            const _bfD = String(_bfP.date||'');
+            const _bfK = new Date(Date.now() + 9*3600e3);
+            const _bfToday = new Date(_bfK.getTime() - 6*3600e3).toISOString().slice(0,10);
+            const _bfMin = new Date(_bfK.getTime() - 62*86400e3).toISOString().slice(0,10);
+            const _bfLvMin = new Date(_bfK.getTime() - 39*86400e3).toISOString().slice(0,10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(_bfD) || !(_bfD < _bfToday) || _bfD < _bfMin) return _cpErr(400,'bad past date');
+            const R1 = x => Math.round(x*10)/10;
+            const _bfRaw = _bfP.riders.slice(0,300).map(R => { R = R || {}; const ph = String(R.ph||'').replace(/\D/g,''); return {h:t(R.h,30), n:t(R.n,30), rej:n(R.rej)||0, can:n(R.can)||0, done:n(R.done)||0, lp:n(R.lp)||0, dp:n(R.dp)||0, np:n(R.np)||0, pk:_cpPk(R.pk), ph:ph.slice(0,11), p4:ph.slice(-4)}; }).filter(o => o.n);
+            const _bfSum = _bfRaw.reduce((a,o) => a + o.done, 0);
+            if (_bfRaw.length && _bfSum > 0) {
+              const _bfYm = _bfD.slice(0,7), _bfQ = '`' + _bfD + '`';
+              const [_bfLr, _bfMr, _bfDq] = await Promise.all([
+                fetch(`${_cpBase}/delivery_sessions/${_cpDid}_cplive?mask.fieldPaths=lvDays&mask.fieldPaths=bfLog`,{headers:{'Authorization':`Bearer ${_cpTok}`}}),
+                fetch(`${_cpBase}/delivery_sessions/${_cpDid}_coupang_${_bfYm}?mask.fieldPaths=${encodeURIComponent('cpRejH.'+_bfQ)}`,{headers:{'Authorization':`Bearer ${_cpTok}`}}),
+                fetch(`${_cpBase}:runQuery`,{method:'POST',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'drivers'}],where:{fieldFilter:{field:{fieldPath:'dealerId'},op:'EQUAL',value:{stringValue:_cpDid}}},limit:1000}})})
+              ]);
+              const _bfLf = _bfLr.ok ? ((await _bfLr.json()).fields||{}) : {};
+              let _bfPrev = null; try { _bfPrev = JSON.parse(_bfLf.lvDays?.mapValue?.fields?.[_bfD]?.stringValue || 'null'); } catch(e) { _bfPrev = null; }
+              const _bfPrevSum = _bfPrev ? (_bfPrev.riders||[]).reduce((a,r) => a + (+r.done||0), 0) : 0;
+              const _bfRh = _bfMr.ok ? ((await _bfMr.json()).fields?.cpRejH?.mapValue?.fields?.[_bfD]?.mapValue?.fields || {}) : {};
+              const _bfRhSum = Object.keys(_bfRh).reduce((a,k) => { const v = (_bfRh[k].arrayValue?.values||[])[2]||{}; return a + (+(v.doubleValue ?? v.integerValue ?? 0)||0); }, 0);
+              const _bfDqJ = await _bfDq.json().catch(()=>[]);
+              const _bfDrv = (Array.isArray(_bfDqJ) ? _bfDqJ : []).map(r => r.document?.fields || null).filter(f => f && (f.platform?.stringValue||'') !== 'bm')
+                .map(f => ({u:f.uid?.stringValue||'', n:(f.name?.stringValue||'').trim(), ph:(f.phone?.stringValue||'').replace(/\D/g,'')})).filter(d => d.u);
+              let _bfLog = {}; try { _bfLog = JSON.parse(_bfLf.bfLog?.stringValue || '{}') || {}; } catch(e) { _bfLog = {}; }
+              const _bfRejSum = R1(_bfRaw.reduce((a,o) => a + o.rej, 0)), _bfCanSum = R1(_bfRaw.reduce((a,o) => a + o.can, 0));
+              // 그날 쌓인 기록(폰 실시간·붙여넣기)보다 완료 합이 적으면 덜 읽힌 것이라 안 덮음
+              if (_bfSum + 0.05 >= _bfPrevSum && _bfSum + 0.05 >= _bfRhSum) {
+                const HB = {}, HO = [], P = {}, PO = [];
+                _bfRaw.forEach(o => {
+                  const hn = o.h || '거점 미지정';
+                  let H = HB[hn]; if (!H) { H = HB[hn] = {h:hn, n:0, riders:0, pk:{}, multi:null, rej:0, can:0}; HO.push(H); }
+                  H.n += o.done; H.riders++; H.rej += o.rej; H.can += o.can;
+                  _cpPkOf(o).forEach(([k,v]) => { if (v) H.pk[k] = R1((H.pk[k]||0) + v); });
+                  let m = o.ph.length >= 10 ? _bfDrv.filter(d => d.ph === o.ph) : [];
+                  if (m.length !== 1) m = _bfDrv.filter(d => d.n === o.n);
+                  const u = m.length === 1 ? m[0].u : '';
+                  const key = u ? 'u:'+u : 'n:'+o.n+'|'+o.p4;
+                  let r = P[key]; if (!r) { r = P[key] = {n:o.n, p4:o.p4, hs:[], done:0, pk:{}, multi:null, min:null, km:null, rej:0, can:0}; if (u) r.u = u; PO.push(r); }
+                  r.done += o.done; r.rej += o.rej; r.can += o.can; if (o.h && !r.hs.includes(o.h)) r.hs.push(o.h);
+                  _cpPkOf(o).forEach(([k,v]) => { if (v) r.pk[k] = R1((r.pk[k]||0) + v); });
+                });
+                PO.forEach(r => { r.done = R1(r.done); r.rej = R1(r.rej); r.can = R1(r.can); }); PO.sort((a,b) => b.done - a.done);
+                HO.forEach(H => { H.n = R1(H.n); H.rej = R1(H.rej); H.can = R1(H.can); }); HO.sort((a,b) => b.n - a.n);
+                if (_bfD >= _bfLvMin) {
+                  _bfF.lvDays = {mapValue:{fields:{[_bfD]:{stringValue:JSON.stringify({date:_bfD, at:_cpNow, src:'paste', live:1, bf:1, upd:'05:59', hubs:HO, riders:PO})}}}};
+                  _bfMask.push('lvDays.' + _bfQ);
+                }
+                const cnt = {}; PO.forEach(r => { cnt[r.n] = (cnt[r.n]||0) + 1; });
+                const arr = a => ({arrayValue:{values:a.map(x => ({doubleValue:R1(+x||0)}))}});
+                const RJ = {}; PO.forEach(r => { const v = arr([r.rej, r.can, r.done, r.pk['점심 피크']||0, r.pk['저녁 피크']||0, r.pk['논피크']||0]); if (cnt[r.n] === 1) RJ[r.n] = v; if (r.p4.length === 4) RJ[r.n + r.p4] = v; });
+                const RH = {}; HO.forEach(H => { RH[H.h] = arr([H.rej, H.can, H.n, H.pk['점심 피크']||0, H.pk['저녁 피크']||0, H.pk['논피크']||0]); });
+                const _bfMf = {dealerId:{stringValue:_cpDid}, type:{stringValue:'coupang_settle'}, ym:{stringValue:_bfYm}, cpRej:{mapValue:{fields:{[_bfD]:{mapValue:{fields:RJ}}}}}, cpRejH:{mapValue:{fields:{[_bfD]:{mapValue:{fields:RH}}}}}};
+                const _bfMm = ['dealerId','type','ym','cpRej.'+_bfQ,'cpRejH.'+_bfQ].map(p => 'updateMask.fieldPaths=' + encodeURIComponent(p)).join('&');
+                const _bfMw = await fetch(`${_cpBase}/delivery_sessions/${_cpDid}_coupang_${_bfYm}?${_bfMm}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_bfMf})});
+                if (!_bfMw.ok) return _cpErr(500,'past save failed '+_bfMw.status);
+                _bfWrote = true;
+              }
+              // 채운 날 기록 (대리점 화면에 '다시 읽어 채운 날'로 보임). 최근 20일치만
+              _bfLog[_bfD] = {at:_cpNow, n:_bfRaw.length, done:R1(_bfSum), rej:_bfRejSum, can:_bfCanSum, w:_bfWrote?1:0};
+              Object.keys(_bfLog).sort().reverse().slice(20).forEach(k => { delete _bfLog[k]; });
+              _bfF.bfLog = {stringValue:JSON.stringify(_bfLog)}; _bfMask.push('bfLog');
+            }
+          }
+          if (_bfMask.length > 2) {
+            const _bfQs = _bfMask.map(p => 'updateMask.fieldPaths=' + encodeURIComponent(p)).join('&');
+            const _bfW = await fetch(`${_cpBase}/delivery_sessions/${_cpDid}_cplive?${_bfQs}`,{method:'PATCH',headers:{'Authorization':`Bearer ${_cpTok}`,'Content-Type':'application/json'},body:JSON.stringify({fields:_bfF})});
+            if (!_bfW.ok) return _cpErr(500,'save failed '+_bfW.status);
+          }
+          return new Response(JSON.stringify({ok:true,at:_cpNow,wrote:_bfWrote}),{headers:_cpH});
+        }
         if (_cpB.needLogin) {
           Object.assign(_cpF, {needLogin:{booleanValue:true}, needLoginAt:{stringValue:_cpNow}, autoErr:{stringValue:t(_cpB.reason||'login',60)}});
           // 로그인 풀림 → 대리점 폰에 앱 알림 (사용자 2026-12-17: 6시간마다 인증번호는 사람이 넣음 → 그 순간을 바로 알게). 확장이 1시간에 1번만 보냄
@@ -8096,7 +8178,7 @@ service cloud.firestore {
           _clP4 = String(_clMe?.document?.fields?.phone?.stringValue||'').replace(/\D/g,'').slice(-4);
         }
         if (!_clOk) return new Response(JSON.stringify({ok:false,error:'Forbidden'}),{status:403,headers:_clH});
-        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist&mask.fieldPaths=lvDays`,{headers:{'Authorization':`Bearer ${_clTok}`}});
+        const _clRes = await fetch(`${_clBase}/delivery_sessions/${_clDid}_cplive?mask.fieldPaths=vals&mask.fieldPaths=autoAt&mask.fieldPaths=riders&mask.fieldPaths=siteVals&mask.fieldPaths=prevDay&mask.fieldPaths=pdHist&mask.fieldPaths=lvDays&mask.fieldPaths=cpSum`,{headers:{'Authorization':`Bearer ${_clTok}`}});
         if (!_clRes.ok) return new Response(JSON.stringify({ok:true,data:null,mine:[]}),{headers:_clH});
         const _clF = (await _clRes.json()).fields || {};
         let _clV = null; try { _clV = JSON.parse(_clF.vals?.stringValue||'null'); } catch(e) { _clV = null; }
@@ -8178,7 +8260,24 @@ service cloud.firestore {
           const myH = [_clCamp].concat(...meR.map(r => r.hs)).map(_clKey).filter(Boolean).filter(_clInReg);
           _clPd = {date:_clPd.date, at:_clPd.at, src:_clPd.src||'', live:_clPd.live||0, upd:_clPd.upd||'', riders:meR, hubs:(Array.isArray(_clPd.hubs)?_clPd.hubs:[]).filter(h => h && myH.includes(_clKey(h.h)))};
         }
-        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd}),{headers:_clH});
+        // 입사부터 지금까지 (사용자 2026-12-26 "1.실시간 금일 2.주 데이터 3.입사부터 지금까지"): 대리점 화면이 달 기록으로 만든 기사별 요약(cpSum)에서 본인 것만
+        // 값 = [총 건수, 실적, 거절, 취소, 거절 자료 있는 날 수, 일수]. 본인 찾기는 날짜별 기록과 같은 방식(_clFindMe). 줄이 여럿이면(번호 변경 등) 더함
+        let _clTot = null;
+        if (!_clDealer) {
+          try {
+            const S = JSON.parse(_clF.cpSum?.stringValue || 'null');
+            if (S && S.p && typeof S.p === 'object') {
+              const mine = _clFindMe(Object.keys(S.p).map(k => ({n:k, u:S.p[k].u||''}))).map(r => S.p[r.n]).filter(Boolean);
+              if (mine.length) {
+                const add = (a, b) => { a = a || [0,0,0,0,0,0]; return [0,1,2,3,4,5].map(i => i < 4 ? Math.round(((+a[i]||0) + (+b[i]||0)) * 10) / 10 : (+a[i]||0) + (+b[i]||0)); };
+                const T = {from:S.from||'', to:S.to||'', f:'', t:null, m:{}, w:{}};
+                mine.forEach(p => { if (!T.f || (p.f && p.f < T.f)) T.f = p.f || T.f; T.t = add(T.t, p.t || []); Object.keys(p.m||{}).forEach(k => { T.m[k] = add(T.m[k], p.m[k]); }); Object.keys(p.w||{}).forEach(k => { T.w[k] = add(T.w[k], p.w[k]); }); });
+                _clTot = T;
+              }
+            }
+          } catch(e) { _clTot = null; }
+        }
+        return new Response(JSON.stringify({ok:true,data:_clV,sites:_clSites,at:_clF.autoAt?.stringValue||'',mine:_clMine,camp:_clCamp,prevDay:_clPd,myHist:_clMyHist,hubHist:_clHubHist,hd:_clHd,tot:_clTot}),{headers:_clH});
       } catch(e) { return new Response(JSON.stringify({ok:false,error:e.message}),{status:500,headers:_clH}); }
     }
 
