@@ -75,6 +75,8 @@ function parseDash(text) {
       const blk = lines.slice(a, nx != null ? nx : end).join(' ').slice(n.length);
       const o = v.peaks[k];
       o.pct = grab(blk, /([\d.,]+)\s*%/);
+      // 시간대 시간(화면에 '11:00 ~ 13:30' 처럼 있으면) — 사용자 2026-12-16 "몇 시부터 몇 시까지인지도"
+      const tm = blk.match(/(\d{1,2}:\d{2})\s*[~\-–]\s*(\d{1,2}:\d{2})/); if (tm) o.tm = tm[1] + '~' + tm[2];
       o.left = grab(blk, /잔여\s*([\d.,]+)/);
       const tc = blk.match(/목표\s*\/\s*완료\s*([\d.,-]+)\s*\/\s*([\d.,-]+)/);
       if (tc) { o.tg = num(tc[1]); o.done = num(tc[2]); }
@@ -158,6 +160,40 @@ function parseRiderTable(tbl) {
   return out.slice(0, 300);
 }
 
+// '피크별 상세 완료 건수' 탭 표 → 기사별 시간대 완료 건수 (사용자 2026-12-16 "내 현황이면 5개 시간대에서 내가 탄 건수가 나와야")
+// 머리글 글자로 시간대 이름을 맞춤(아침·점심 피크·점심 논피크·저녁 피크·저녁 논피크·심야). 연락처는 연결용으로만
+function pkLabel(h) {
+  const s = sp(h).replace(/\s+/g, '');
+  if (/이름|협력사|상태|합계|전체|총/.test(s)) return '';
+  if (/아침|조식|모닝/.test(s)) return '아침';
+  if (/점심/.test(s)) return /논|오후/.test(s) ? '점심 논피크' : '점심 피크';
+  if (/저녁/.test(s)) return /논|심야/.test(s) ? '저녁 논피크' : '저녁 피크';
+  if (/오후논피크/.test(s)) return '점심 논피크';
+  if (/심야|밤/.test(s)) return '저녁 논피크';
+  return '';
+}
+function parsePkTable(tbl) {
+  if (!tbl || !Array.isArray(tbl.cols) || !Array.isArray(tbl.rows)) return [];
+  const c = cleanCols(tbl.cols);
+  const iN = colIdx(c, /이름/);
+  if (iN < 0) return [];
+  const iH = colIdx(c, /협력사/), L = c.map(pkLabel);
+  if (L.filter(Boolean).length < 2) return [];
+  const out = [];
+  for (const r of tbl.rows) {
+    const cell = sp(r[iN]).replace(/[>›]\s*$/, '').trim();
+    const ph = (cell.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/) || [''])[0];
+    const n = sp(ph ? cell.replace(ph, '') : cell).replace(/[>›]/g, '').trim();
+    if (!n || n.length > 30 || /이름/.test(n) || /^(비어\s*있음|-)$/.test(n)) continue;
+    const pk = {};
+    L.forEach((l, i) => { if (!l) return; const v = num(r[i]); if (v != null) pk[l] = Math.round(((pk[l] || 0) + v) * 10) / 10; });
+    const o = { h: iH >= 0 ? sp(r[iH]).slice(0, 30) : '', n, pk };
+    const p = ph.replace(/\D/g, ''); if (/^0\d{9,10}$/.test(p)) o.ph = p;
+    out.push(o);
+  }
+  return out.slice(0, 300);
+}
+
 // 자동 수집 시간: 배민과 같이 한국 시간 09:00~24:00 (bat 로 직접 실행하면 언제든)
 function inWindow(ms) {
   const k = new Date((ms == null ? Date.now() : ms) + 9 * 3600e3);
@@ -204,6 +240,24 @@ function readTablesInPage() {
 }
 const findTable = (tables, re) => tables.find(t => re.test(t.cols.join(' | ')));
 
-const _cpApi = { PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, inWindow, readTablesInPage, findTable };
+// 1.1.26 '시간대별 기록' 표의 '피크타임' 딱지 → 시간대별 몇 시~몇 시 (사용자 2026-12-24: "12:30 끝나는 걸로 나오는데 12:59분까지", "주말은 그때그때 다르니 항상 실시간으로")
+// slots = [{ t:'HH:MM', pk:딱지 있음 }] (30분 칸, 화면 순서). 딱지가 이어진 구간: 15시 전 시작 = 점심 피크, 이후 = 저녁 피크. 끝 = 마지막 칸 + 29분.
+// 표 가장자리에 닿은 구간은 잘렸을 수 있어 버림. 못 읽은 칸은 넣지 않음(앱이 기본값을 보여 줌)
+function pkRanges(slots) {
+  const L = (slots || []).filter(x => x && /^\d{1,2}:\d{2}$/.test(x.t)).map(x => { const m = x.t.split(':'); return { m: +m[0] * 60 + +m[1], pk: !!x.pk }; });
+  const out = {}; if (L.length < 3) return out;
+  const hm = v => { v = ((v % 1440) + 1440) % 1440; return String(Math.floor(v / 60)).padStart(2, '0') + ':' + String(v % 60).padStart(2, '0'); };
+  const runs = []; let i = 0;
+  while (i < L.length) { if (!L[i].pk) { i++; continue; } let j = i; while (j + 1 < L.length && L[j + 1].pk && L[j + 1].m - L[j].m === 30) j++; if (i > 0 && j < L.length - 1) runs.push([L[i].m, L[j].m + 29]); i = j + 1; }
+  const lu = runs.find(r => r[0] < 900), di = runs.find(r => r[0] >= 900);
+  if (lu) { out['점심 피크'] = hm(lu[0]) + '~' + hm(lu[1]); if (lu[0] > 360) out['아침'] = '06:00~' + hm(lu[0] - 1); }
+  // 저녁 논피크 끝 = 이츠 하루 끝(다음 날 05:59, 사용자 2026-12-24 "익일 5:59까진데")
+  if (di) { out['저녁 피크'] = hm(di[0]) + '~' + hm(di[1]); out['저녁 논피크'] = hm(di[1] + 1) + '~05:59'; }
+  if (lu) out['점심 논피크'] = hm(lu[1] + 1) + '~' + (di ? hm(di[0] - 1) : '16:59');
+  else if (di) out['점심 논피크'] = '13:00~' + hm(di[0] - 1);
+  return out;
+}
+function applyTm(v, map) { if (v && v.peaks && map) for (const p of v.peaks) if (map[p.n]) p.tm = map[p.n]; return v; }
+const _cpApi = { pkRanges, applyTm, PEAKS, parseDash, looksValid, parseHubTable, parseRiderTable, parsePkTable, pkLabel, inWindow, readTablesInPage, findTable };
 // 노드(cp-fetch.js·시험)와 크롬 확장 프로그램(cp-ext, 화면 안에서 실행) 둘 다에서 씀
 if (typeof module !== 'undefined' && module.exports) module.exports = _cpApi; else globalThis.CpParse = _cpApi;
