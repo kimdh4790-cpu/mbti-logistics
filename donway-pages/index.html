@@ -18011,7 +18011,7 @@ function _dwRenderDriverDash(s){
       if(showBm&&showCp)html+='<div role="tablist" style="display:flex;gap:6px;margin-bottom:10px">'+[['bm','배민'],['cp','쿠팡이츠']].map(function(x){var on=LP===x[0];return '<button type="button" role="tab" aria-selected="'+on+'" onclick="window._dwLiveP=\''+x[0]+'\';window._dwRenderTab(\'live\')" style="flex:1;min-height:44px;border-radius:10px;border:1px solid '+(on?'#5b4ff5':'var(--border)')+';background:'+(on?'#5b4ff5':'var(--bg)')+';color:'+(on?'#fff':'var(--text)')+';font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">'+x[1]+'</button>';}).join('')+'</div>';
       html+=LP==='cp'?'<div id="dw-cl">'+_clDrvInner()+'</div>':'<div id="dw-bl">'+_blDrvInner()+'</div>';
     } else if(tab==='main'&&!showBm){
-      html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays)||_dwPlatEmpty('쿠팡이츠'))+'</div>'+_cpRefCard(s); // 쿠팡이츠만 하는 기사 (2026-12-06), 배달정보 누적 카드 (2026-12-11)
+      html+='<div id="dw-tlmain">'+_clTlMainHtml()+'</div><div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays)||_dwPlatEmpty('쿠팡이츠'))+'</div>'+_cpRefCard(s); // 쿠팡이츠만 하는 기사 (2026-12-06), 배달정보 누적 카드 (2026-12-11)
     } else if(tab==='main'){
       // 2×2 피크 카드 — 배민 엑셀 기준이면 어느 날짜 숫자인지 표시 (배달정보 탭은 주간 합계)
       var _lt='';try{_lt=s.bmDays?(JSON.parse(s.bmDays).latest||''):'';}catch(e){_lt='';}
@@ -18033,7 +18033,7 @@ function _dwRenderDriverDash(s){
         +'<span style="font-size:15px;font-weight:800">'+pcM.etc+'<span style="font-size:12px;font-weight:400">건</span></span>'
       +'</div>';
       html+=_bmDriverWeekCard(s.bmDays,s);
-      if(showCp)html+='<div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays))+'</div>'+_cpRefCard(s); // 배민·쿠팡이츠 둘 다 하는 기사
+      if(showCp)html+='<div id="dw-tlmain">'+_clTlMainHtml()+'</div><div id="dw-cpmain">'+(_cpDrvMainHtml()||_cpDriverWeekCard(s.cpDays))+'</div>'+_cpRefCard(s); // 배민·쿠팡이츠 둘 다 하는 기사
       // SLA 현황
       // 수락률: 배민 정산서(SLA 완료÷(완료+거절)) → 관리자 입력 수락률 → 없으면 '-' (2026-11-20)
       var accept=null,_bmS=null;try{_bmS=s.bmDays?(JSON.parse(s.bmDays).settle||null):null;}catch(e){_bmS=null;}
@@ -21411,7 +21411,7 @@ function _clDrvFetch(did){
     .then(function(r){return r.json();}).then(function(res){
       if(!res||!res.ok)return;window._clD={v:res.data||null,at:res.at||'',mine:Array.isArray(res.mine)?res.mine:[],sites:res.sites&&typeof res.sites==='object'?res.sites:{},pd:res.prevDay||null,mh:Array.isArray(res.myHist)?res.myHist:[],hh:Array.isArray(res.hubHist)?res.hubHist:[],hd:+res.hd||0,tot:res.tot&&Array.isArray(res.tot.t)?res.tot:null,tl:res.tl&&Array.isArray(res.tl.riders)?res.tl:null};
       var hc=document.getElementById('dw-head-cnt');if(hc&&window._dwPLshown==='cpe')hc.outerHTML=_cpHeadCount();
-      var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;var dm=document.getElementById('dw-cpmain');if(dm)dm.innerHTML=_cpDrvMainHtml()||dm.innerHTML;
+      var dl=document.getElementById('dw-cpdel');if(dl)dl.innerHTML=_cpDrvHistHtml()||dl.innerHTML;var dm=document.getElementById('dw-cpmain');if(dm)dm.innerHTML=_cpDrvMainHtml()||dm.innerHTML;var tm=document.getElementById('dw-tlmain');if(tm)tm.innerHTML=_clTlMainHtml();
       var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();
       else if(document.getElementById('dw-driver-dash')&&typeof window._dwRenderTab==='function'&&window._dwLastS&&_dwDrvPlat(window._dwLastS)!==window._dwPLshown)window._dwRenderTab(window._dwDashTab); // 배민으로 잘못 그려진 화면을 이츠로
     }).catch(function(){});
@@ -21478,19 +21478,36 @@ function _clDrvInner(){
     +nav+chips+(hubName&&T==='all'&&sel!=='w'?'<div style="font-size:13px;font-weight:700;color:var(--text2);margin-bottom:8px">'+esc(hubName)+' 거점 · '+(sel===td?'오늘':md(sel)+'('+dw(sel)+')')+'</div>':'')+body;
 }
 // 팀장 관제 화면. tl = 서버가 팀장에게만 주는 {at,hubs:[거점],riders:[{n,hs,done,rej,can,lp,dp,np}]} (연락처·금액 없음), sv = 우리 거점 오늘 값(수집이 살아 있을 때만)
+// 오늘 출근 칸 (팀장 관제·대리점 대시보드 공용): 출근 n · 미출근 n · 지금 접속 n, 미출근 이름
+function _clAttHtml(on,off,onl){ // on·off = [{n,st}] — 누가 출근인지 이름까지 + 지금 상태(배달 중·대기·오프, 사용자 2026-12-26 "누가출근인지까지", "여기서 배달.대기.오프")
+  var cell=function(l,n,c){return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:12px 8px;text-align:center"><div style="font-size:12px;color:var(--text3)">'+l+'</div><b style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;color:'+(c||'var(--text)')+'">'+n+'<i style="font-style:normal;font-size:12px;font-weight:700"> 명</i></b></div>';};
+  // 상태는 쿠팡 표에서 읽힌 값이 있을 때만 (없으면 이름만 — 지어내지 않음). 쿠팡 '온라인'은 여기서 '대기'로 부름
+  var SL={run:['배달 중','#15803d'],on:['대기','#1d4ed8'],off:['오프','#6b7280']},cnt={run:0,on:0,off:0},any=0;
+  var chip=function(o,dim){var x=_clRdSt(o.st),m=x&&SL[x.k];if(m){cnt[x.k]++;any++;}
+    return '<span style="display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--border);background:var(--bg2);font-size:13px;font-weight:700;color:'+(dim?'var(--text3)':'var(--text)')+'">'+esc(o.n||'-')+(m?'<i style="font-style:normal;font-size:11px;font-weight:800;color:'+m[1]+'">'+m[0]+'</i>':'')+'</span>';};
+  var wrap=function(l,c,L,dim){return L.length?'<div style="margin-top:10px"><div style="font-size:12px;font-weight:800;color:'+c+';margin:0 2px 6px">'+l+' '+L.length+'명</div><div style="display:flex;flex-wrap:wrap;gap:6px">'+L.map(function(o){return chip(o,dim);}).join('')+'</div></div>':'';};
+  var onH=wrap('출근','#16a34a',on,false),offH=wrap('미출근','var(--red,#dc2626)',off,true);
+  var sum=any?'<div style="font-size:13px;font-weight:700;margin:10px 2px 0">지금 상태 · '+[['run'],['on'],['off']].filter(function(k){return cnt[k[0]];}).map(function(k){return '<span style="color:'+SL[k[0]][1]+'">'+SL[k[0]][0]+' '+cnt[k[0]]+'명</span>';}).join(' · ')+'</div>':'';
+  return '<div><div style="font-size:14px;font-weight:800;margin:0 2px 8px">오늘 출근</div><div style="display:grid;grid-template-columns:repeat('+(onl==null?2:3)+',1fr);gap:8px">'+cell('출근',on.length,'#16a34a')+cell('미출근',off.length,off.length?'var(--red,#dc2626)':'')+(onl==null?'':cell('지금 접속',onl))+'</div>'
+    +sum+onH+offH
+    +'<div style="font-size:11px;color:var(--text3);margin:8px 2px 0">오늘 배달 기록이 하나라도 있으면 출근으로 봐요</div></div>';
+}
+// 팀장 앱 첫 화면(메인)에도 팀장 관제 (사용자 2026-12-26 "팀장도 대시보드에"): 팀장으로 등록된 기사만, 실시간 현황 탭의 팀장 관제와 같은 내용
+function _clTlMainHtml(){
+  var D=window._clD||{};if(!D.tl)return '';
+  var v=D.v,lt=D.at?new Date(D.at).getTime():0,live=!!(v&&lt&&Date.now()-lt<=90*60000),sk=Object.keys(D.sites||{}),sv=v&&sk.length?Object.assign({},D.sites[sk[0]],{hubs:v.hubs}):v;
+  return _clCss()+'<div style="font-size:16px;font-weight:800;margin:0 2px 10px">팀장 관제</div>'+_clTlHtml(D.tl,live?sv:null,D.at)+'<div style="height:16px"></div>';
+}
 function _clTlHtml(tl,sv,at){
   var box=function(t){return '<div style="background:var(--bg2);border-radius:16px;padding:22px 16px;text-align:center;color:var(--text3);font-size:13px;line-height:1.6">'+t+'</div>';};
   if(!(tl.hubs||[]).length)return box('팀장으로 등록돼 있지만 거점이 정해지지 않았어요.<br>대리점에 기사 정보의 거점을 넣어 달라고 해 주세요.');
   var hn=tl.hubs.join(' · '),top=sv?_clTodayHtml(sv,at)+_clPeaksHtml(sv):box('지금 거점 수집이 멈춰 있어요. 아래는 마지막으로 받은 기사별 값이에요.');
-  var L=(tl.riders||[]).map(function(o){return {n:o.n,hs:o.hs||[],done:+o.done||0,rej:+o.rej||0,can:+o.can||0,lp:o.lp,dp:o.dp,np:o.np,acc:_clAcc(o)};});
+  var L=(tl.riders||[]).map(function(o){return {n:o.n,hs:o.hs||[],done:+o.done||0,rej:+o.rej||0,can:+o.can||0,lp:o.lp,dp:o.dp,np:o.np,st:o.st,acc:_clAcc(o)};});
   var on=L.filter(function(o){return o.done||o.rej||o.can;}).sort(function(a,b){return b.done-a.done;}),off=L.filter(function(o){return !(o.done||o.rej||o.can);});
   // 출근 (사용자 2026-12-26 "출근은?"): 오늘 완료·거절·취소가 하나라도 있으면 출근, 없으면 미출근. '지금 접속'은 쿠팡 협력사 표의 온라인 인원(수집이 살아 있을 때만)
   var kk=function(x){return String(x||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,'');},hk=tl.hubs.map(kk),onl=null;
   ((sv&&sv.hubs)||[]).forEach(function(h){if(h&&h.online!=null&&hk.indexOf(kk(h.n))>=0)onl=(onl||0)+(+h.online||0);});
-  var cell=function(l,n,c){return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:12px 8px;text-align:center"><div style="font-size:12px;color:var(--text3)">'+l+'</div><b style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;color:'+(c||'var(--text)')+'">'+n+'<i style="font-style:normal;font-size:12px;font-weight:700"> 명</i></b></div>';};
-  var att='<div><div style="font-size:14px;font-weight:800;margin:0 2px 8px">오늘 출근</div><div style="display:grid;grid-template-columns:repeat('+(onl==null?2:3)+',1fr);gap:8px">'+cell('출근',on.length,'#16a34a')+cell('미출근',off.length,off.length?'var(--red,#dc2626)':'')+(onl==null?'':cell('지금 접속',onl))+'</div>'
-    +(off.length?'<div style="font-size:12px;color:var(--text2);margin:8px 2px 0;line-height:1.6">미출근: '+esc(off.map(function(o){return o.n;}).join(', '))+'</div>':'')
-    +'<div style="font-size:11px;color:var(--text3);margin:4px 2px 0">오늘 배달 기록이 하나라도 있으면 출근으로 봐요</div></div>';
+  var att=_clAttHtml(on,off,onl);
   var per=10,pages=Math.max(1,Math.ceil(on.length/per)),pg=Math.min(Math.max(0,window._clTlPg|0),pages-1),low=on.filter(function(o){return o.acc!=null&&o.acc<90;}).length;
   var rows=on.slice(pg*per,pg*per+per).map(function(o){var bad=o.acc!=null&&o.acc<90,pk=[['점심 피크',o.lp],['저녁 피크',o.dp],['논피크',o.np]].filter(function(x){return +x[1]>0;}).map(function(x){return x[0]+' '+_clF(x[1]);}).join(' · ');
     return '<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border)">'
@@ -21505,7 +21522,7 @@ function _clTlHtml(tl,sv,at){
     +(on.length?'<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;overflow:hidden">'+rows+nav+'</div>':box('오늘 아직 배달 기록이 있는 기사가 없어요.'))
     +'<div style="font-size:12px;color:var(--text3);margin:6px 2px 0">완료 많은 순 · 수락률 = 완료 ÷ (완료 + 거절) · 팀장에게만 보여요</div></div></div>';
 }
-window._clTlGo=function(p){window._clTlPg=Math.max(0,p|0);var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
+window._clTlGo=function(p){window._clTlPg=Math.max(0,p|0);var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();var tm=document.getElementById('dw-tlmain');if(tm)tm.innerHTML=_clTlMainHtml();};
 window._clPick=function(k){window._clSel=k;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 window._clWkGo=function(w){window._clWk=w;window._clSel=null;var el=document.getElementById('dw-cl');if(el)el.innerHTML=_clDrvInner();};
 
@@ -26381,9 +26398,9 @@ function _homeAccRows(d){
     names.forEach(function(n){
       var hv=((v&&v.hubs)||[]).filter(function(h){return h.n===n;})[0]||{},o=_homeAccCp(S[n]&&S[n].today,hv.rejP);
       if(o.acc==null&&R&&Array.isArray(R.list)){var dn=0,rj=0;R.list.forEach(function(x){if((x.hs||[x.h]).indexOf(n)>=0){dn+=+x.done||0;rj+=+x.rej||0;}});if(dn||rj){o.acc=_clAcc({done:dn,rej:rj});o.done=dn;o.rej=rj;}}
-      hubs.push({n:n,acc:o.acc,done:o.done,rej:o.rej,can:o.can,pk:(S[n]&&S[n].peaks)||[]});});
-    var all=_homeAccCp(v&&v.today,null);if(v)all.pk=v.peaks||[];
-    var rl=((R&&R.list)||[]).map(function(x){return {n:x.n,hs:(x.hs&&x.hs.length?x.hs:(x.h?[x.h]:[])),done:x.done,rej:x.rej,can:x.can,acc:_clAcc(x)};});
+      hubs.push({n:n,acc:o.acc,done:o.done,rej:o.rej,can:o.can,online:hv.online,pk:(S[n]&&S[n].peaks)||[]});});
+    var all=_homeAccCp(v&&v.today,null);if(v){all.pk=v.peaks||[];(v.hubs||[]).forEach(function(h){if(h&&h.online!=null)all.online=(all.online||0)+(+h.online||0);});}
+    var rl=((R&&R.list)||[]).map(function(x){return {n:x.n,hs:(x.hs&&x.hs.length?x.hs:(x.h?[x.h]:[])),done:x.done,rej:x.rej,can:x.can,st:x.st,acc:_clAcc(x)};});
     out.push({plat:'cpe',name:'쿠팡이츠',th:90,at:cp.autoAt,riders:rl,ridersAt:R&&R.at,needLogin:!!cp.needLogin,all:v?all:null,hubs:hubs,note:'수락률 = 처리 ÷ (처리 + 거절)'});
   }
   var bm=d&&d.bm,bv=bm&&_homeAccJ(bm.vals),bs=bm&&_blSitesOf(bm.siteVals),br=(bm&&_blSitesOf(bm.siteRiders))||{},brl=[];
@@ -26464,6 +26481,9 @@ function _homeAccHtml(d){
     +'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1;min-width:0">'+st('완료',X.done)+st('거절',X.rej,+X.rej?'color:#ff6b6b':'')+st('취소',X.can)+'</div></div>';
   else if(!P.needLogin)h+='<div style="font-size:13px;color:rgba(255,255,255,.65)">아직 들어온 숫자가 없어요.</div>';
   h+='<div style="font-size:12px;color:rgba(255,255,255,.5)">'+P.note+' · 2분마다 새로 읽어요</div></div>';
+  // 오늘 출근 (사용자 2026-12-26 "관리자 앱에도 뜨게, 대시보드에"): 이츠만. 고른 거점(또는 전체)의 기사별 현황으로 출근·미출근, 쿠팡 협력사 표의 온라인 인원
+  if(P.plat==='cpe'&&(P.riders||[]).length){var _ar=P.riders.filter(function(o){return !cur||o.hs.indexOf(cur)>=0;}),_aw=function(o){return (+o.done||0)||(+o.rej||0)||(+o.can||0);};
+    if(_ar.length)h+='<div style="margin-bottom:12px">'+_clAttHtml(_ar.filter(_aw).sort(function(a,b){return (+b.done||0)-(+a.done||0);}),_ar.filter(function(o){return !_aw(o);}),X&&X.online!=null?X.online:null)+'</div>';}
   var pk=(X&&X.pk)||[];
   h+=pk.length?_clPeaksHtml({peaks:pk}).replace('피크타임별 현황','시간대별 현황'):'<div style="font-size:13px;color:var(--text3);padding:4px 2px">'+(cur?esc(cur)+' 거점의 ':'')+'시간대별 현황이 아직 안 들어왔어요.</div>';
   return h;

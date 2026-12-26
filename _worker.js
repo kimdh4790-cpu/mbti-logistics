@@ -8335,7 +8335,7 @@ service cloud.firestore {
           const tlMy = [_clCamp].concat(..._clMine.map(o => o.hs||[])).map(_clKey).filter(Boolean).filter(_clInReg);
           const tlHubs = [];
           const tlRiders = (_clR.list||[]).filter(o => o && o.n).map(o => ({o, hs:(o.hs&&o.hs.length?o.hs:(o.h?[o.h]:[])).filter(h => tlMy.includes(_clKey(h)))})).filter(x => x.hs.length)
-            .map(x => { x.hs.forEach(h => { if (!tlHubs.includes(h)) tlHubs.push(h); }); return {n:_clBase0(x.o.n), hs:x.hs, done:x.o.done, rej:x.o.rej, can:x.o.can, lp:x.o.lp, dp:x.o.dp, np:x.o.np}; });
+            .map(x => { x.hs.forEach(h => { if (!tlHubs.includes(h)) tlHubs.push(h); }); return {n:_clBase0(x.o.n), hs:x.hs, done:x.o.done, rej:x.o.rej, can:x.o.can, lp:x.o.lp, dp:x.o.dp, np:x.o.np, st:x.o.st||''}; }); // st = 쿠팡 표의 상태 글자(배달 중·대기·오프, 사용자 2026-12-26 "여기서 배달.대기.오프"). 없으면 빈 값
           Object.keys(_clSites).forEach(h => { if (!tlHubs.includes(h)) tlHubs.push(h); });
           if (!tlHubs.length && tlMy.length && _clCamp) tlHubs.push(_clCamp);
           _clTl = {at:_clR.at||'', hubs:tlHubs, riders:tlRiders};
