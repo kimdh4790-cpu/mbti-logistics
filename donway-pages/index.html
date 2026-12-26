@@ -26224,6 +26224,8 @@ function _homeAccBmPk(v){
 }
 // 탭 (사용자 2026-12-17 '이츠 배민 탭 따로, 거기에 거점 탭 따로, 시간대별 현황까지'): 위 = 쿠팡이츠 | 배민, 그 아래 = 전체 · 거점, 고른 곳의 수락률 + 시간대별 현황
 window._homeAccTab=function(p){var S=window._homeAccSt||(window._homeAccSt={hub:{}});S.plat=p;S.pg=0;_homeAccDraw();};
+// 홈 '지금 다시 로그인' → 쿠팡이츠 정산 > 실시간 현황(재로그인 UI)로 바로. pageDeliverySettle을 직접 불러 메뉴 권한과 무관하게 열림
+window._homeAccRelogin=function(){window._dwPlatTab='coupang';window._cpSec='live';if(typeof pageDeliverySettle==='function')pageDeliverySettle();};
 window._homeAccHub=function(i){var S=window._homeAccSt||(window._homeAccSt={hub:{}}),L=window._homeAccHubs||[];S.hub[S.plat]=i<0?'':(L[i]||'');S.pg=0;_homeAccDraw();};
 window._homeAccView=function(v){var S=window._homeAccSt||(window._homeAccSt={hub:{}});S.view=v;S.pg=0;_homeAccDraw();};
 window._homeAccPg=function(p){var S=window._homeAccSt||(window._homeAccSt={hub:{}});S.pg=Math.max(0,p|0);_homeAccDraw();};
@@ -26250,7 +26252,10 @@ function _homeAccHtml(d){
   var by={};L.forEach(function(P){by[P.plat]=P;});
   if(!S.plat)S.plat=by.cpe||!by.bm?'cpe':'bm'; // 처음엔 자료가 있는 쪽
   var P=by[S.plat],nm={cpe:'쿠팡이츠',bm:'배민'};
-  var h=_clCss()+'<div role="tablist" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:4px;margin-bottom:10px">'
+  // 수집 풀림 배너 (사용자 2026-12-26 "관리자 아무나 할 수 있게 노예에서 벗어나"): 쿠팡이츠 수집이 풀리면 홈 맨 위에 빨간 안내 + [지금 다시 로그인]. 버튼이 실시간 현황 화면을 바로 열어서(메뉴 안 거침) 로그인한 관리자 누구나 처리 가능
+  var _nlCp=by.cpe&&by.cpe.needLogin;
+  var _banner=_nlCp?'<div style="background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.35);border-radius:14px;padding:12px 14px;margin-bottom:10px;display:grid;gap:8px"><div style="font-size:14px;font-weight:800;color:var(--red,#dc2626);line-height:1.5">쿠팡이츠 수집 로그인이 풀렸어요. 지금 다시 로그인하면 이어서 들어와요.</div><div style="font-size:12px;color:var(--text2);line-height:1.5">메일로 온 쿠팡 인증번호 6자리를 넣으면 집에 있는 수집 폰이 받아서 로그인해요. 관리자 누구나 할 수 있어요.</div><button type="button" onclick="window._homeAccRelogin()" style="min-height:44px;border:0;border-radius:10px;background:#08101f;color:#fff;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer">지금 다시 로그인</button></div>':'';
+  var h=_clCss()+_banner+'<div role="tablist" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:4px;margin-bottom:10px">'
     +['cpe','bm'].map(function(k){var on=k===S.plat;return '<button type="button" role="tab" aria-selected="'+on+'" onclick="_homeAccTab(\''+k+'\')" style="min-height:44px;border:0;border-radius:10px;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer;background:'+(on?'#08101f':'transparent')+';color:'+(on?'#fff':'var(--text2)')+'">'+nm[k]+'</button>';}).join('')+'</div>';
   if(!P)return h+'<div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:24px 16px;text-align:center;font-size:14px;color:var(--text2);line-height:1.6">아직 들어온 '+nm[S.plat]+' 실시간 수락률이 없어요.<br><span style="font-size:12px;color:var(--text3)">'+nm[S.plat]+' 실시간 수집이 연결되면 여기에 바로 보여요.</span></div>';
   var names=P.hubs.map(function(x){return x.n;});window._homeAccHubs=names;
