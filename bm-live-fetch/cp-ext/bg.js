@@ -514,7 +514,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         const r = await post({ past: { date: d, riders: m.riders } });
         const ok = r.status >= 200 && r.status < 300;
         await hist('지난 날 ' + d.slice(5) + (ok ? ' 다시 읽어 보냄 · 기사 ' + m.riders.length + '명' : ' 보내기 실패'));
-        if (!ok) return;
+        // 서버가 아직 못 받는 상태(배포 전 등)면 시도 횟수를 되돌려 다음 차례에 다시 읽게 함
+        if (!ok) { try { const { pastTry } = await st.get('pastTry'); if (pastTry && pastTry[d]) { pastTry[d]--; await st.set({ pastTry }); } } catch (e) {} return; }
       } else await hist('지난 날 ' + d.slice(5) + ' 기록 없음');
       const { pastDone } = await st.get('pastDone'); const done = pastDone || {};
       done[d] = Date.now();
