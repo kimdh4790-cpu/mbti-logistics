@@ -472,6 +472,8 @@ async function scanStart() {
   await st.set({ scout: { at: Date.now(), out: [], next: 0, pending: true, done: false }, dbgText: '', dbgAt: 0 });
   await openDash(false);
 }
+// 1.1.37: 그 전 버전은 라이더 표 첫 쪽(10명)만 읽었음 → 이미 '읽음'으로 표시한 지난 날을 한 번 풀어 모든 쪽으로 다시 읽게 함
+(async () => { try { const { pastVer } = await st.get('pastVer'); if (pastVer !== 'pages') await st.set({ pastVer: 'pages', pastDone: {}, pastTry: {}, pickSig: '' }); } catch (e) {} })();
 async function retrySend() { const { pend } = await st.get('pend'); if (pend && pend.body) await sendBody(pend.body, pend.tries); }
 
 chrome.alarms.onAlarm.addListener(a => {

@@ -387,6 +387,25 @@
     if (!done) await pickClose();
     return done;
   }
+  // ── 1.1.37 라이더 표가 여러 쪽(1 2 3 …)이면 모든 쪽을 읽음 (2026-12-26 사진: 쿠팡 17명인데 DONWAY 10명 — 첫 쪽 10명만 읽고 있었음. 2쪽 기사는 거절·상태가 통째로 빠짐)
+  // 쪽 번호 단추만 누름(값은 안 바꿈). 다 읽으면 1쪽으로 돌려 둠
+  const pagerBtns = () => { const m = {}; for (const e of document.querySelectorAll('button,a,li,[role=button]')) { if (e.closest('table') || !vis(e)) continue; const t = tx(e); if (/^\d{1,2}$/.test(t) && !m[+t]) m[+t] = e; } return m; };
+  async function eachPage(read) {
+    await read();
+    let pb = pagerBtns(); if (!pb[1] || !pb[2]) return 1;
+    let n = 1;
+    for (let pg = 2; pg <= 12; pg++) {
+      pb = pagerBtns(); const b = pb[pg]; if (!b) break;
+      const s0 = tblSig();
+      try { (b.querySelector('button,a') || b).click(); } catch (e) {}
+      if (!(await waitFor(() => tblSig() !== s0, 8000))) break;
+      await sleep(1200);
+      window.__dwCpExt = Date.now();
+      await read(); n = pg;
+    }
+    if (n > 1) { const b1 = pagerBtns()[1]; if (b1) { const s0 = tblSig(); try { (b1.querySelector('button,a') || b1).click(); } catch (e) {} await waitFor(() => tblSig() !== s0, 6000); await sleep(800); } }
+    return n;
+  }
   const PAST_PER = 6; // 한 차례에 지난 날 3일까지만 (오래 걸리지 않게). 못 읽은 날은 다음 차례에 이어서
   async function readPast(hdr, noData) {
     const info = { found: false, label: '', opts: [], got: [], skip: [], err: '' };
@@ -424,12 +443,15 @@
         await sleep(1500);
         const L = [], seen = new Set();
         const grab = async hub => {
-          await pickMaxRows(); await scrollAll();
-          for (const t of P.readTablesInPage()) for (const o of P.parseRiderTable(t)) {
-            if (!o.h && hub) o.h = hub;
-            const key = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
-            if (!seen.has(key)) { seen.add(key); L.push(o); }
-          }
+          await pickMaxRows();
+          await eachPage(async () => {
+            await scrollAll();
+            for (const t of P.readTablesInPage()) for (const o of P.parseRiderTable(t)) {
+              if (!o.h && hub) o.h = hub;
+              const key = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
+              if (!seen.has(key)) { seen.add(key); L.push(o); }
+            }
+          });
         };
         const still = () => { const t = curTxt(); return dlKey(t) === d && !/오늘/.test(t); };
         await grab('');
@@ -517,12 +539,15 @@
     const list = [], seen = new Set();
     const grab = async hub => {
       await pickMaxRows();
-      await scrollAll();
-      for (const t of P.readTablesInPage()) for (const o of P.parseRiderTable(t)) {
-        if (!o.h && hub) o.h = hub;
-        const k = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
-        if (!seen.has(k)) { seen.add(k); list.push(o); }
-      }
+      const pgN = await eachPage(async () => {
+        await scrollAll();
+        for (const t of P.readTablesInPage()) for (const o of P.parseRiderTable(t)) {
+          if (!o.h && hub) o.h = hub;
+          const k = (o.h || '') + '|' + o.n + '|' + (o.ph || '');
+          if (!seen.has(k)) { seen.add(k); list.push(o); }
+        }
+      });
+      if (pgN > 1) step('기사별 표 ' + pgN + '쪽 읽음 · ' + list.length + '명');
     };
     await grab('');
     // 전체에서 비면 위쪽 거점 탭마다 눌러 읽음(탭 전환만, 값은 안 바꿈)
