@@ -9435,6 +9435,8 @@ service cloud.firestore {
     }
 
     // 정적 파일 서빙 + 보안 헤더 적용
+    // 너무 긴 주소는 KV 키 한도(512바이트)를 넘어 예외 → 500 + 오류 알림이 됐음 (2026-12-27: 밖에서 '/@id/__vite-browser-external:…' 같은 없는 주소를 길게 찔러 봄 → "오류 23건 감지"). 없는 파일이므로 404
+    if (new TextEncoder().encode(url.pathname).length > 480) return new Response('404: Not Found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     const assetResp = await fetchAsset(url.pathname, request, env);
     // ★ JS 파일: application/javascript 강제 + GitHub Raw CSP 제거
     if (url.pathname.endsWith('.js')) {
