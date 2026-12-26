@@ -15,7 +15,7 @@ const st = {
 // 모질라 정책상 '코드'는 못 받지만 '설정값'(데이터)은 됨. 못 받으면 아래 기본값으로 그대로 돎(끊김 없음).
 const CONFIG_URL = 'https://raw.githubusercontent.com/kimdh4790-cpu/mbti-logistics/main/cp-live-config.json';
 // quietFrom~quietTo (KST 시) 사이엔 '다시 로그인' 알림을 안 보냄 — 밤에 깨워도 번호를 넣을 수 없어 잠만 깨기 때문 (사용자 2026-12-26 "자는 동안 끊겼다고 연락 와서 잠을 못 자")
-const DEFAULTS = { every: 10, otpPoll: 3, menusPerCycle: 3, riderEvery: 1, loginRe: '', otpRe: '', quietFrom: 0, quietTo: 7 };
+const DEFAULTS = { every: 10, otpPoll: 3, menusPerCycle: 3, riderEvery: 1, loginRe: '', otpRe: '', quietFrom: 0, quietTo: 7, dateOptRe: '' };
 let CFG = Object.assign({}, DEFAULTS);
 async function loadCfg() {
   try {

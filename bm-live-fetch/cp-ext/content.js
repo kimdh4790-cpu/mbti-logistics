@@ -279,27 +279,91 @@
   const curTxt = () => { const s = dateSel(); if (s) return s.selectedOptions[0] ? tx(s.selectedOptions[0]) : ''; const l = dateEls()[0]; return l ? tx(l) : ''; };
   const tblSig = () => { const b = [...document.querySelectorAll('table tbody')].map(e => tx(e).slice(0, 1500)).join('|'); return b || body().replace(DL_RE, '').slice(0, 3000); };
   const leafSet = () => { const s = new Set(); for (const e of document.querySelectorAll('body *')) { if (e.children.length || e.closest('table')) continue; const t = tx(e); if (t && t.length <= 24 && vis(e)) s.add(t); } return s; };
-  // 날짜 줄을 눌러 고를 수 있는 날짜 목록을 엶. info 를 주면 목록이 안 나올 때 새로 보인 글자를 단서로 남김
+  // ── 1.1.36 날짜 목록 열기·고르기를 넓힘 (2026-12-26 실제 쿠팡 화면: "날짜 줄은 찾았지만 목록이 안 열림")
+  // 여는 법: 그냥 누르기 → 손가락처럼 누르기(pointer·mouse 순서) → 글쇠(Enter·Space·↓) 를 차례로, 열렸으면 거기서 멈춤
+  // 고를 칸: 'M.D 6:00 ~ M.D 5:59' 뿐 아니라 'M.D'·'M월 D일'·'YYYY-MM-DD'·'어제', 달력(날짜 숫자 칸)도 알아봄
+  // 틀린 날을 읽지 않게 하는 장치는 그대로: 고른 뒤 날짜 줄이 그 날짜로 바뀌고 표가 바뀐 것을 확인해야만 보냄
+  let dateCfgRe = null;
+  try { chrome.storage.local.get('cfg').then(g => { try { const r = g && g.cfg && g.cfg.dateOptRe; if (r) dateCfgRe = new RegExp(r); } catch (e) {} }); } catch (e) {}
+  const dayAdd = (key, n) => new Date(Date.parse(key + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const mdKey = (mo, dd) => { mo = +mo; dd = +dd; if (!(mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31)) return ''; const td = cpToday(); let y = +td.slice(0, 4); if (mo > +td.slice(5, 7) + 1) y--; return y + '-' + String(mo).padStart(2, '0') + '-' + String(dd).padStart(2, '0'); };
+  // 글자 → 날짜(YYYY-MM-DD). 범위 글자는 앞 날짜. 오늘보다 뒤거나 62일보다 앞이면 버림
+  function optDate(t) {
+    t = String(t || ''); let d = dlKey(t), m;
+    if (!d && dateCfgRe && (m = dateCfgRe.exec(t))) d = mdKey(m[1], m[2]);
+    if (!d && /오늘/.test(t)) d = cpToday();
+    if (!d && /어제/.test(t)) d = dayAdd(cpToday(), -1);
+    if (!d && (m = /(20\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/.exec(t))) d = m[1] + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[3]).padStart(2, '0');
+    if (!d && (m = /(?:^|[^\d:])(\d{1,2})\s*[./월]\s*(\d{1,2})(?![\d:])/.exec(t))) d = mdKey(m[1], m[2]);
+    if (!d || d > cpToday() || d < dayAdd(cpToday(), -62)) return '';
+    return d;
+  }
+  const leafEls = () => { const s = []; for (const e of document.querySelectorAll('body *')) { if (e.closest('table')) continue; if (e.children.length && !/^(LI|BUTTON|A|OPTION)$/.test(e.tagName) && !e.getAttribute('role')) continue; if (e.children.length > 3) continue; const t = tx(e); if (t && t.length <= 44 && vis(e)) s.push(e); } return s; };
+  function tap(el) {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    let t = document.elementFromPoint(x, y); if (!t || !(el.contains(t) || t.contains(el))) t = el;
+    const o = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, view: window, button: 0, pointerType: 'touch', isPrimary: true };
+    try { t.dispatchEvent(new PointerEvent('pointerdown', o)); t.dispatchEvent(new MouseEvent('mousedown', o)); t.dispatchEvent(new PointerEvent('pointerup', o)); t.dispatchEvent(new MouseEvent('mouseup', o)); } catch (e) {}
+    try { t.click(); } catch (e) {}
+  }
+  function keyOpen(el, key) { try { if (el.focus) el.focus(); const o = { key, code: key === ' ' ? 'Space' : key, bubbles: true, cancelable: true }; el.dispatchEvent(new KeyboardEvent('keydown', o)); el.dispatchEvent(new KeyboardEvent('keyup', o)); } catch (e) {} }
+  // 새로 나타난 칸에서 고를 날짜들을 찾음. 달력이면 날짜 숫자 칸(이번 달)으로
+  function newOpts(had, lineTxt) {
+    const fresh = leafEls().filter(e => !had.has(e));
+    const out = [], seen = new Set();
+    for (const e of fresh) { const t = tx(e); if (t === lineTxt && !DL_RE.test(t)) continue; const d = optDate(t); if (d && !seen.has(d + '|' + t)) { seen.add(d + '|' + t); out.push({ e, txt: t.slice(0, 44), d }); } }
+    if (out.length) return { opts: out, cal: false, fresh };
+    const days = fresh.filter(e => /^\d{1,2}일?$/.test(tx(e)) && +tx(e).replace('일', '') >= 1 && +tx(e).replace('일', '') <= 31);
+    if (days.length >= 20) {
+      const td = cpToday(), tdD = +td.slice(8, 10), by = {};
+      days.forEach(e => { const n = +tx(e).replace('일', ''); (by[n] = by[n] || []).push(e); });
+      // 앞 달 끝·다음 달 처음 날짜가 같이 보이는 달력: 큰 날짜는 뒤쪽 칸, 작은 날짜는 앞쪽 칸이 이번 달
+      for (let n = 1; n <= tdD; n++) { const L = by[n]; if (!L) continue; const e = n > 15 ? L[L.length - 1] : L[0]; const d = td.slice(0, 8) + String(n).padStart(2, '0'); out.push({ e, txt: (n === tdD ? '오늘 ' : '') + d.slice(5).replace('-', '.'), d }); }
+      return { opts: out, cal: true, fresh };
+    }
+    return { opts: [], cal: false, fresh };
+  }
+  const domOf = e => { const L = []; for (let p = e, i = 0; p && p !== document.body && i < 4; p = p.parentElement, i++) L.push((p.tagName || '').toLowerCase() + (p.getAttribute('role') ? '[' + p.getAttribute('role') + ']' : '') + (typeof p.className === 'string' && p.className ? '.' + p.className.split(/\s+/)[0].slice(0, 24) : '')); return L.join(' < '); };
+  // 날짜 줄을 눌러 고를 수 있는 날짜 목록을 엶. info 를 주면 어떻게 열렸는지·안 열리면 새로 보인 글자를 단서로 남김
   async function pickOpen(info) {
     const sel = dateSel();
-    if (sel) return { sel, opts: [...sel.options].map(o => ({ o, txt: tx(o).slice(0, 44), d: dlKey(tx(o)) })).filter(x => x.d) };
+    if (sel) return { sel, opts: [...sel.options].map(o => ({ o, txt: tx(o).slice(0, 44), d: dlKey(tx(o)) || optDate(tx(o)) })).filter(x => x.d) };
     const line = dateEls()[0]; if (!line) return { opts: [] };
     // 목록이 이미 열려 있으면(닫기가 안 먹은 화면) 다시 누르지 않고 그대로 씀
     { const all = dateEls(); if (all.length > 1) return { opts: all.slice(1).map(e => ({ e, txt: tx(e).slice(0, 44), d: dlKey(tx(e)) })).filter(x => x.d) }; }
-    const lt = tx(line), had = new Set(dateEls()), leaf0 = info ? leafSet() : null;
-    let opts = [];
+    const lt = tx(line);
+    // 1.1.36 실제 쿠팡 화면(2026-12-26 기록): 날짜 줄을 누르면 '날짜 선택 · 12월 26일 · 12월 25일 … · 선택 완료' 판이 뜸. Esc 로 안 닫힐 수 있어, 이미 떠 있으면 그대로 씀
+    { const r0 = newOpts(new Set([line]), lt); if (confirmBtn() && r0.opts.length >= 3) { if (info) info.how = 'open'; return { opts: r0.opts, cal: r0.cal }; } }
+    const had = new Set(leafEls()), leaf0 = info ? leafSet() : null;
+    if (info) info.dom = domOf(line);
     const tries = [line.closest('button,[role=button],[role=combobox],a,label') || line];
+    if (tries[0] !== line) tries.push(line);
     const par = line.parentElement;
     if (par) for (const k of par.children) if (k !== line && !k.contains(line) && vis(k) && tx(k).length < 3) tries.push(k); // 옆의 펼침 화살표
+    let res = { opts: [] }, how = '';
+    const opened = async ms => { let r = null; await waitFor(() => { r = newOpts(had, lt); return r.opts.some(o => o.txt !== lt); }, ms); return r && r.opts.some(o => o.txt !== lt) ? r : null; };
+    outer:
     for (const el of tries.slice(0, 3)) {
-      try { el.click(); } catch (e) {}
-      await waitFor(() => { opts = dateEls().filter(e => !had.has(e)); return opts.some(e => tx(e) !== lt); }, 2500);
-      if (opts.length) break;
+      const ways = [['click', () => { try { el.click(); } catch (e) {} }], ['tap', () => tap(el)], ['Enter', () => keyOpen(el, 'Enter')], ['Space', () => keyOpen(el, ' ')], ['Down', () => keyOpen(el, 'ArrowDown')]];
+      for (const w of ways) {
+        w[1]();
+        const r = await opened(w[0] === 'click' || w[0] === 'tap' ? 2200 : 900);
+        if (r) { res = r; how = w[0] + (el === line ? '' : el === tries[0] ? '^' : '>'); break outer; }
+      }
     }
-    if (!opts.length && info) { const now = leafSet(); info.newTxt = [...now].filter(t => !leaf0.has(t)).slice(0, 30).map(x => mask(x)); }
-    return { opts: opts.map(e => ({ e, txt: tx(e).slice(0, 44), d: dlKey(tx(e)) })).filter(x => x.d) };
+    if (info) { info.how = how; if (res.cal) info.cal = true; }
+    if (!res.opts.length && info) { const now = leafSet(); info.newTxt = [...now].filter(t => !leaf0.has(t)).slice(0, 30).map(x => mask(x)); }
+    return { opts: res.opts, cal: res.cal };
   }
-  async function pickClose() { try { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (e) {} await sleep(400); }
+  // [선택 완료]·[확인]·[적용] 단추 (표 밖, 글자가 딱 그것인 가장 안쪽 칸)
+  const CONFIRM_RE = /^(선택\s*완료|확인|적용|조회)$/;
+  function confirmBtn() { for (const e of document.querySelectorAll('button,[role=button],a,div,span,p')) { if (e.closest('table') || !vis(e)) continue; const t = tx(e); if (t.length <= 6 && CONFIRM_RE.test(t) && ![...e.children].some(k => CONFIRM_RE.test(tx(k)))) return e.closest('button,[role=button],a') || e; } return null; }
+  // 닫기: Esc → 그래도 날짜 판이 떠 있으면 [선택 완료](아무것도 안 바꾼 채 누르면 지금 날짜 그대로)
+  async function pickClose() {
+    try { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (e) {}
+    await sleep(400);
+    const b = confirmBtn(); if (b) { try { b.click(); } catch (e) {} await sleep(600); }
+  }
   // 목록에서 want 에 맞는 날짜를 고르고, 날짜 줄이 okLine 이 될 때까지 기다림
   async function pickDate(want, okLine) {
     const pk = await pickOpen(null);
@@ -308,10 +372,22 @@
     if (pk.sel) {
       try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(pk.sel, o.o.value); } catch (e) { pk.sel.value = o.o.value; }
       pk.sel.dispatchEvent(new Event('input', { bubbles: true })); pk.sel.dispatchEvent(new Event('change', { bubbles: true }));
-    } else { try { (o.e.closest('li,[role=option],[role=menuitem],button,a,label') || o.e).click(); } catch (e) {} }
-    return await waitFor(() => { const t = curTxt(); return !!t && okLine(t); }, 7000);
+    } else {
+      const el = o.e.closest('li,[role=option],[role=menuitem],[role=gridcell],button,a,label') || o.e;
+      const ok = () => { const t = curTxt(); return !!t && okLine(t); };
+      try { el.click(); } catch (e) {}
+      // 누르면 바로 바뀌는 목록이면 여기서 끝. 아니면 [선택 완료]를 누름. 그런 단추가 없을 때만 손가락처럼 다시 눌러 봄
+      if (!(await waitFor(ok, 1200))) {
+        const b = confirmBtn();
+        if (b) { try { b.click(); } catch (e) {} }
+        else if (document.contains(el) && vis(el)) tap(el);
+      }
+    }
+    const done = await waitFor(() => { const t = curTxt(); return !!t && okLine(t); }, 7000);
+    if (!done) await pickClose();
+    return done;
   }
-  const PAST_PER = 3; // 한 차례에 지난 날 3일까지만 (오래 걸리지 않게). 못 읽은 날은 다음 차례에 이어서
+  const PAST_PER = 6; // 한 차례에 지난 날 3일까지만 (오래 걸리지 않게). 못 읽은 날은 다음 차례에 이어서
   async function readPast(hdr, noData) {
     const info = { found: false, label: '', opts: [], got: [], skip: [], err: '' };
     try {
